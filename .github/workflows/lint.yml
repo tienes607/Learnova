@@ -17,16 +17,22 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     environment: Testing
+    
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: '8.3' 
+          tools: composer:v2
 
-      - name: Add Flux Credentials Loaded From ENV
-        run: composer config http-basic.composer.fluxui.dev "${{ secrets.FLUX_USERNAME }}" "${{ secrets.FLUX_LICENSE_KEY }}"
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20' 
+          cache: 'npm'
 
       - name: Install Dependencies
         run: |
@@ -36,6 +42,7 @@ jobs:
       - name: Run Pint
         run: vendor/bin/pint
 
+      # Lệnh tự động commit code sau khi format (mở comment nếu muốn dùng)
       # - name: Commit Changes
       #   uses: stefanzweifel/git-auto-commit-action@v5
       #   with:
