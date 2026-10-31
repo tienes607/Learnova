@@ -12,14 +12,14 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('enrollments', function (Blueprint $table) {
-        $table->id();
-        $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
-        $table->foreignId('course_id')->constrained('courses')->cascadeOnDelete();
-        $table->integer('progress_percent')->default(0)->comment('Tỷ lệ phần trăm hoàn thành khóa học');
-        $table->timestamps();
-
-        $table->unique(['user_id', 'course_id'], 'unique_enrollment');
-    });
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedBigInteger('course_id');
+            $table->dateTime('enrolled_at');
+            $table->dateTime('started_at')->nullable();
+            $table->dateTime('created_at')->useCurrent();
+            $table->dateTime('updated_at')->nullable()->useCurrent()->useCurrentOnUpdate();
+        });
     }
 
     /**

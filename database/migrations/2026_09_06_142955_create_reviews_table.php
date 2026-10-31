@@ -12,13 +12,16 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('reviews', function (Blueprint $table) {
-        $table->id();
-        $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
-        $table->foreignId('course_id')->constrained('courses')->cascadeOnDelete();
-        $table->unsignedTinyInteger('rating')->comment('Từ 1 đến 5');
-        $table->text('comment')->nullable();
-        $table->enum('status', ['published', 'hidden', 'deleted'])->default('published');
-        $table->timestamps();
+            $table->id();
+            $table->unsignedBigInteger('enrollment_id');
+            $table->unsignedTinyInteger('rating');
+            $table->text('comment')->nullable();
+            $table->string('status', 100);
+            $table->dateTime('deleted_at')->nullable();
+            $table->dateTime('created_at')->useCurrent();
+            $table->dateTime('updated_at')->nullable()->useCurrent()->useCurrentOnUpdate();
+
+            $table->unique('enrollment_id', 'uq_reviews_enrollment_id');
         });
     }
 

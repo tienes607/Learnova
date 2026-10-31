@@ -22,7 +22,7 @@ jobs:
           MYSQL_DATABASE: learnova_db
           MYSQL_ROOT_PASSWORD: rootpassword
         ports:
-          - 3306:3306
+          - 3306:3307
         options: >-
           --health-cmd="mysqladmin ping"
           --health-interval=10s
@@ -36,16 +36,16 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3' 
+          php-version: "8.3"
           tools: composer:v2
           coverage: xdebug
-          extensions: pdo_mysql, mbstring, exif, pcntl, bcmath, zip, gd, xml 
+          extensions: pdo_mysql, mbstring, exif, pcntl, bcmath, zip, gd, xml
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20' 
-          cache: 'npm'
+          node-version: "20"
+          cache: "npm"
 
       - name: Install Node Dependencies & Build Assets
         run: |

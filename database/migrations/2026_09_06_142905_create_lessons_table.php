@@ -12,16 +12,18 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('lessons', function (Blueprint $table) {
-        $table->id();
-        $table->foreignId('section_id')->constrained('sections')->cascadeOnDelete();
-        $table->string('title');
-        $table->text('content')->nullable()->comment('Nội dung văn bản mô tả cho bài học');
-        $table->string('media_url')->nullable()->comment('Đường dẫn File trên AWS S3');
-        $table->enum('media_type', ['video', 'pdf', 'text'])->default('text');
-        $table->integer('duration')->default(0)->comment('Thời lượng bài học tính bằng giây');
-        $table->integer('order_index')->default(0)->comment('Dùng để sắp xếp thứ tự kéo-thả');
-        $table->timestamps();
-    });
+            $table->id();
+            $table->unsignedBigInteger('section_id');
+            $table->string('title');
+            $table->longText('content')->nullable();
+            $table->string('media_type', 100);
+            $table->unsignedInteger('duration')->nullable();
+            $table->unsignedInteger('order_index');
+            $table->dateTime('archived_at')->nullable();
+            $table->unsignedBigInteger('course_id');
+            $table->dateTime('created_at')->useCurrent();
+            $table->dateTime('updated_at')->nullable()->useCurrent()->useCurrentOnUpdate();
+        });
     }
 
     /**

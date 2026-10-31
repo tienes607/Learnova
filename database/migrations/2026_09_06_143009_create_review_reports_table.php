@@ -12,12 +12,16 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('review_reports', function (Blueprint $table) {
-        $table->id();
-        $table->foreignId('review_id')->constrained('reviews')->cascadeOnDelete();
-        $table->foreignId('user_id')->constrained('users')->cascadeOnDelete()->comment('ID của người dùng gửi báo cáo');
-        $table->text('reason');
-        $table->enum('status', ['pending', 'resolved', 'dismissed'])->default('pending');
-        $table->timestamps();
+            $table->id();
+            $table->unsignedBigInteger('review_id');
+            $table->unsignedBigInteger('user_id');
+            $table->text('reason');
+            $table->string('status', 100);
+            $table->unsignedBigInteger('resolved_by')->nullable();
+            $table->dateTime('resolved_at')->nullable();
+            $table->text('resolution')->nullable();
+            $table->dateTime('created_at')->useCurrent();
+            $table->dateTime('updated_at')->nullable()->useCurrent()->useCurrentOnUpdate();
         });
     }
 

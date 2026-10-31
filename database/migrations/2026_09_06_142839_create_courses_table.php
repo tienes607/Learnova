@@ -12,18 +12,29 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('courses', function (Blueprint $table) {
-        $table->id();
-        $table->foreignId('instructor_id')->constrained('users')->cascadeOnDelete();
-        $table->foreignId('category_id')->constrained('categories')->cascadeOnDelete();
-        $table->string('title');
-        $table->string('slug')->unique();
-        $table->text('description')->nullable()->comment('Mô tả chi tiết, mục tiêu, yêu cầu đầu vào');
-        $table->decimal('price', 10, 2)->default(0.00);
-        $table->string('thumbnail')->nullable()->comment('Đường dẫn ảnh thumbnail lưu trên AWS S3');
-        $table->enum('status', ['draft', 'pending', 'approved', 'published', 'unpublished', 'rejected'])->default('draft')->comment('Vòng đời khóa học');
-        $table->text('reject_reason')->nullable()->comment('Lý do từ chối khi quản trị viên không duyệt khóa học');
-        $table->timestamps();
-    });
+            $table->id();
+            $table->unsignedBigInteger('instructor_id');
+            $table->unsignedBigInteger('category_id');
+            $table->string('title');
+            $table->string('slug');
+            $table->text('short_description')->nullable();
+            $table->longText('description')->nullable();
+            $table->text('objectives')->nullable();
+            $table->text('prerequisites')->nullable();
+            $table->string('level', 100);
+            $table->decimal('price', 18, 2);
+            $table->char('currency', 3);
+            $table->string('thumbnail')->nullable();
+            $table->string('status', 100);
+            $table->unsignedInteger('content_version')->default(1);
+            $table->dateTime('published_at')->nullable();
+            $table->dateTime('deleted_at')->nullable();
+            $table->unsignedBigInteger('published_revision_id')->nullable();
+            $table->dateTime('created_at')->useCurrent();
+            $table->dateTime('updated_at')->nullable()->useCurrent()->useCurrentOnUpdate();
+
+            $table->unique('slug', 'uq_courses_slug');
+        });
     }
 
     /**

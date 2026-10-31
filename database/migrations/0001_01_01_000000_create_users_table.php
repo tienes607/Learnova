@@ -11,30 +11,40 @@ return new class extends Migration
      */
     public function up(): void
     {
-       Schema::create('users', function (Blueprint $table) {
-        $table->id();
-        $table->string('name');
-        $table->string('email')->unique();
-        $table->string('password');
-        $table->string('avatar')->nullable()->comment('Đường dẫn ảnh đại diện lưu trên AWS S3');
-        $table->enum('role', ['student', 'instructor', 'admin'])->default('student')->comment('Phân quyền theo 3 vai trò');
-        $table->enum('status', ['active', 'locked'])->default('active')->comment('Trạng thái hoạt động hoặc bị khóa');
-        $table->timestamps();
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('email');
+            $table->string('password');
+            $table->string('avatar')->nullable();
+            $table->string('phone')->nullable();
+            $table->text('bio')->nullable();
+            $table->text('experience')->nullable();
+            $table->string('role', 100);
+            $table->string('status', 100);
+            $table->boolean('payouts_blocked')->default(false);
+            $table->string('remember_token')->nullable();
+            $table->dateTime('email_verified_at')->nullable();
+            $table->dateTime('deleted_at')->nullable();
+            $table->dateTime('created_at')->useCurrent();
+            $table->dateTime('updated_at')->nullable()->useCurrent()->useCurrentOnUpdate();
+
+            $table->unique('email', 'uq_users_email');
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {
             $table->string('email')->primary();
             $table->string('token');
-            $table->timestamp('created_at')->nullable();
+            $table->dateTime('created_at')->nullable();
         });
 
         Schema::create('sessions', function (Blueprint $table) {
             $table->string('id')->primary();
-            $table->foreignId('user_id')->nullable()->index();
-            $table->string('ip_address', 45)->nullable();
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->string('ip_address')->nullable();
             $table->text('user_agent')->nullable();
             $table->longText('payload');
-            $table->integer('last_activity')->index();
+            $table->unsignedInteger('last_activity');
         });
     }
 

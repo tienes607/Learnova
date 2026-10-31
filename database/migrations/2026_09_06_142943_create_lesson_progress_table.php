@@ -12,14 +12,19 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('lesson_progress', function (Blueprint $table) {
-        $table->id();
-        $table->foreignId('enrollment_id')->constrained('enrollments')->cascadeOnDelete();
-        $table->foreignId('lesson_id')->constrained('lessons')->cascadeOnDelete();
-        $table->boolean('is_completed')->default(false);
-        $table->timestamps();
-
-        $table->unique(['enrollment_id', 'lesson_id'], 'unique_progress');
-    });
+            $table->id();
+            $table->unsignedBigInteger('enrollment_id');
+            $table->unsignedBigInteger('lesson_id');
+            $table->boolean('is_completed')->default(false);
+            $table->dateTime('completed_at')->nullable();
+            $table->string('completion_method', 100)->nullable();
+            $table->dateTime('last_accessed_at')->nullable();
+            $table->unsignedInteger('last_position_seconds')->default(0);
+            $table->unsignedBigInteger('last_revision_id')->nullable();
+            $table->unsignedBigInteger('completed_revision_id')->nullable();
+            $table->dateTime('created_at')->useCurrent();
+            $table->dateTime('updated_at')->nullable()->useCurrent()->useCurrentOnUpdate();
+        });
     }
 
     /**

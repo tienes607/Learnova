@@ -12,15 +12,30 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('orders', function (Blueprint $table) {
-        $table->id();
-        $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
-        $table->foreignId('course_id')->constrained('courses')->cascadeOnDelete();
-        $table->decimal('amount', 10, 2);
-        $table->string('payment_method', 50)->default('momo');
-        $table->string('transaction_id')->nullable()->comment('Mã giao dịch trả về từ MoMo Sandbox');
-        $table->enum('status', ['pending', 'success', 'failed', 'cancelled'])->default('pending');
-        $table->timestamps();
-    });
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedBigInteger('course_id');
+            $table->unsignedBigInteger('instructor_id');
+            $table->string('order_number');
+            $table->string('checkout_key')->nullable();
+            $table->string('course_title');
+            $table->decimal('list_price', 18, 2);
+            $table->decimal('discount_amount', 18, 2);
+            $table->decimal('amount', 18, 2);
+            $table->char('currency', 3);
+            $table->string('status', 100);
+            $table->dateTime('expires_at')->nullable();
+            $table->unsignedBigInteger('settled_payment_id')->nullable();
+            $table->dateTime('paid_at')->nullable();
+            $table->dateTime('cancelled_at')->nullable();
+            $table->dateTime('expired_at')->nullable();
+            $table->unsignedBigInteger('purchased_revision_id')->nullable();
+            $table->dateTime('created_at')->useCurrent();
+            $table->dateTime('updated_at')->nullable()->useCurrent()->useCurrentOnUpdate();
+
+            $table->unique('order_number', 'uq_orders_order_number');
+            $table->unique('settled_payment_id', 'uq_orders_settled_payment_id');
+        });
     }
 
     /**
