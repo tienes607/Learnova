@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Filament\Resources\Reviews;
+
+use App\Filament\Resources\Reviews\Pages\ListReviews;
+use App\Filament\Resources\Reviews\Pages\ViewReview;
+use App\Filament\Resources\Reviews\Tables\ReviewsTable;
+use App\Models\Review;
+use BackedEnum;
+use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Table;
+use UnitEnum;
+
+class ReviewResource extends Resource
+{
+    protected static ?string $model = Review::class;
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedStar;
+
+    protected static ?string $navigationLabel = 'Quản lý Đánh giá';
+
+    protected static string|UnitEnum|null $navigationGroup = 'Quản lý Nội dung';
+
+    protected static ?int $navigationSort = 3;
+
+    protected static ?string $modelLabel = 'Đánh giá';
+
+    protected static ?string $pluralModelLabel = 'Đánh giá';
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema->components([]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return ReviewsTable::configure($table);
+    }
+
+    public static function getRelations(): array
+    {
+        return [];
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => ListReviews::route('/'),
+            'view' => ViewReview::route('/{record}'),
+        ];
+    }
+}
