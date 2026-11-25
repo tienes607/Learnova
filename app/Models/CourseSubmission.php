@@ -2,56 +2,48 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CourseSubmission extends Model
 {
-    use HasFactory;
+    protected $guarded = ['*'];
 
-    protected $table = 'course_submissions';
-
-    protected $fillable = [
-        'course_id',
-        'submitted_by',
-        'status',
-        'submitted_at',
-        'reviewed_by',
-        'reviewed_at',
-        'reason',
-        'revision_id',
-    ];
+    protected $dateFormat = 'Y-m-d H:i:s.u';
 
     protected function casts(): array
     {
         return [
-            'submitted_at' => 'datetime',
-            'reviewed_at' => 'datetime',
+            'submitted_at' => 'immutable_datetime',
+            'reviewed_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
         ];
     }
 
-    /**
-     * @return BelongsTo<Course, $this>
-     */
     public function course(): BelongsTo
     {
-        return $this->belongsTo(Course::class);
+        return $this->belongsTo(Course::class, 'course_id', 'id');
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
-    public function submittedBy(): BelongsTo
+    public function revision(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'submitted_by');
+        return $this->belongsTo(CourseRevision::class, 'revision_id', 'id');
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
-    public function reviewedBy(): BelongsTo
+    public function submitter(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'reviewed_by');
+        return $this->belongsTo(User::class, 'submitted_by', 'id');
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by', 'id');
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'submission_id', 'id');
     }
 }

@@ -17,9 +17,10 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:8.4
+
         env:
-          MYSQL_DATABASE: learnova_db
+          MYSQL_DATABASE: learnova_test
           MYSQL_ROOT_PASSWORD: rootpassword
         ports:
           - 3306:3307
@@ -62,11 +63,11 @@ jobs:
       - name: Setup Laravel Environment & Database Connection
         run: |
           cp .env.example .env
-          # Ghi đè cấu hình DB để kết nối vào service MySQL 8.0 thay vì dùng SQLite
+          # Ghi đè cấu hình DB để kết nối vào service MySQL 8.4 thay vì dùng SQLite
           sed -i 's/DB_CONNECTION=.*/DB_CONNECTION=mysql/' .env
           sed -i 's/DB_HOST=.*/DB_HOST=127.0.0.1/' .env
           sed -i 's/DB_PORT=.*/DB_PORT=3306/' .env
-          sed -i 's/DB_DATABASE=.*/DB_DATABASE=learnova_db/' .env
+          sed -i 's/DB_DATABASE=.*/DB_DATABASE=learnova_test/' .env
           sed -i 's/DB_USERNAME=.*/DB_USERNAME=root/' .env
           sed -i 's/DB_PASSWORD=.*/DB_PASSWORD=rootpassword/' .env
 

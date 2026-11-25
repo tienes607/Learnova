@@ -27,3 +27,9 @@ yarn-error.log
 /.zed
 .agents/docs/
 
+
+# PHP CS Fixer configuration
+/.php-cs-fixer.cache
+/.php-cs-fixer.php
+.agents/AGENT_GUIDE.md
+.agents/rules/project-docs.md

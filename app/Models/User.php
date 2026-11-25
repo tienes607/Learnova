@@ -2,29 +2,22 @@
 
 namespace App\Models;
 
-use Filament\Models\Contracts\FilamentUser;
-use Filament\Panel;
+use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Support\Str;
 
-class User extends Authenticatable implements FilamentUser
+class User extends Authenticatable
 {
-    use HasFactory, Notifiable;
+    /** @use HasFactory<UserFactory> */
+    use HasFactory;
 
-    /**
-     * Default attributes.
-     */
-    protected $attributes = [
-        'role' => 'student',
-        'status' => 'active',
-    ];
+    use Notifiable;
+    use SoftDeletes;
 
-    /**
-     * Mass assignable attributes.
-     */
     protected $fillable = [
         'name',
         'email',
@@ -33,81 +26,131 @@ class User extends Authenticatable implements FilamentUser
         'phone',
         'bio',
         'experience',
-        'role',
-        'status',
-        'payouts_blocked',
-        'email_verified_at',
-        'deleted_at',
     ];
 
-    /**
-     * Hidden attributes.
-     */
     protected $hidden = [
         'password',
         'remember_token',
     ];
 
-    /**
-     * Attribute casting.
-     */
+    protected $dateFormat = 'Y-m-d H:i:s.u';
+
     protected function casts(): array
     {
         return [
-            'email_verified_at' => 'datetime',
-            'deleted_at' => 'datetime',
-            'password' => 'hashed',
             'payouts_blocked' => 'boolean',
+            'email_verified_at' => 'immutable_datetime',
+            'deleted_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
+            'password' => 'hashed',
         ];
     }
 
-    /**
-     * @return HasMany<Course, $this>
-     */
-    public function courses(): HasMany
+    protected function email(): Attribute
     {
-        return $this->hasMany(Course::class, 'instructor_id');
+        return Attribute::make(
+            set: fn (string $value): string => mb_strtolower(trim($value)),
+        );
     }
 
-    /**
-     * @return HasMany<Enrollment, $this>
-     */
-    public function enrollments(): HasMany
+    public function taughtCourses(): HasMany
     {
-        return $this->hasMany(Enrollment::class);
+        return $this->hasMany(Course::class, 'instructor_id', 'id');
     }
 
-    /**
-     * @return HasMany<Order, $this>
-     */
+    public function blockedCourses(): HasMany
+    {
+        return $this->hasMany(Course::class, 'blocked_by', 'id');
+    }
+
+    public function createdRevisions(): HasMany
+    {
+        return $this->hasMany(CourseRevision::class, 'created_by', 'id');
+    }
+
+    public function submittedCourseSubmissions(): HasMany
+    {
+        return $this->hasMany(CourseSubmission::class, 'submitted_by', 'id');
+    }
+
+    public function reviewedCourseSubmissions(): HasMany
+    {
+        return $this->hasMany(CourseSubmission::class, 'reviewed_by', 'id');
+    }
+
     public function orders(): HasMany
     {
-        return $this->hasMany(Order::class);
+        return $this->hasMany(Order::class, 'user_id', 'id');
     }
 
-    /**
-     * Get the user's initials.
-     */
-    public function initials(): string
+    public function soldOrders(): HasMany
     {
-        return Str::of($this->name)
-            ->explode(' ')
-            ->map(fn (string $name) => Str::of($name)->substr(0, 1))
-            ->implode('');
+        return $this->hasMany(Order::class, 'instructor_id', 'id');
     }
 
-    public function canAccessPanel(Panel $panel): bool
+    public function reconciledPayments(): HasMany
     {
-        return $panel->getId() === 'admin' && $this->role === 'admin';
+        return $this->hasMany(Payment::class, 'reconciled_by', 'id');
     }
 
-    public function isActive(): bool
+    public function enrollments(): HasMany
     {
-        return $this->status === 'active';
+        return $this->hasMany(Enrollment::class, 'user_id', 'id');
     }
 
-    public function isLocked(): bool
+    public function revokedGrants(): HasMany
     {
-        return $this->status === 'locked';
+        return $this->hasMany(EnrollmentGrant::class, 'revoked_by', 'id');
+    }
+
+    public function reviewReports(): HasMany
+    {
+        return $this->hasMany(ReviewReport::class, 'user_id', 'id');
+    }
+
+    public function resolvedReviewReports(): HasMany
+    {
+        return $this->hasMany(ReviewReport::class, 'resolved_by', 'id');
+    }
+
+    public function approvedRevenuePolicies(): HasMany
+    {
+        return $this->hasMany(RevenuePolicy::class, 'approved_by', 'id');
+    }
+
+    public function revenueAllocations(): HasMany
+    {
+        return $this->hasMany(RevenueAllocation::class, 'instructor_id', 'id');
+    }
+
+    public function approvedAdjustments(): HasMany
+    {
+        return $this->hasMany(FinancialAdjustment::class, 'approved_by', 'id');
+    }
+
+    public function payouts(): HasMany
+    {
+        return $this->hasMany(Payout::class, 'instructor_id', 'id');
+    }
+
+    public function createdPayouts(): HasMany
+    {
+        return $this->hasMany(Payout::class, 'created_by', 'id');
+    }
+
+    public function confirmedPayouts(): HasMany
+    {
+        return $this->hasMany(Payout::class, 'confirmed_by', 'id');
+    }
+
+    public function performedAuditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'actor_id', 'id');
+    }
+
+    public function subjectAuditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'subject_user_id', 'id');
     }
 }

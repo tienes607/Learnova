@@ -2,67 +2,57 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Payout extends Model
 {
-    use HasFactory;
+    protected $guarded = ['*'];
 
-    protected $table = 'payouts';
-
-    protected $fillable = [
-        'instructor_id',
-        'currency',
-        'environment',
-        'payout_number',
-        'idempotency_key',
-        'amount',
-        'method',
-        'channel_account',
-        'external_reference',
+    protected $hidden = [
         'destination_snapshot',
-        'status',
-        'created_by',
-        'confirmed_by',
-        'confirmed_at',
-        'paid_at',
         'evidence_key',
-        'failure_reason',
         'evidence_hash',
     ];
+
+    protected $dateFormat = 'Y-m-d H:i:s.u';
 
     protected function casts(): array
     {
         return [
             'amount' => 'decimal:2',
-            'confirmed_at' => 'datetime',
-            'paid_at' => 'datetime',
+            'approved_at' => 'immutable_datetime',
+            'confirmed_at' => 'immutable_datetime',
+            'paid_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
+            'destination_snapshot' => 'encrypted:array',
         ];
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
     public function instructor(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'instructor_id');
+        return $this->belongsTo(User::class, 'instructor_id', 'id');
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
-    public function createdBy(): BelongsTo
+    public function creator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'created_by');
+        return $this->belongsTo(User::class, 'created_by', 'id');
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
-    public function confirmedBy(): BelongsTo
+    public function confirmer(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'confirmed_by');
+        return $this->belongsTo(User::class, 'confirmed_by', 'id');
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(PayoutItem::class, 'payout_id', 'id');
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'payout_id', 'id');
     }
 }

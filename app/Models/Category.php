@@ -18,6 +18,14 @@ class Category extends Model
         'description',
     ];
 
+    protected function casts(): array
+    {
+        return [
+            'created_at' => 'datetime',
+            'updated_at' => 'datetime',
+        ];
+    }
+
     /**
      * @return BelongsTo<Category, $this>
      */
@@ -39,6 +47,22 @@ class Category extends Model
      */
     public function courses(): HasMany
     {
-        return $this->hasMany(Course::class);
+        return $this->hasMany(Course::class, 'category_id');
+    }
+
+    /**
+     * @return HasMany<CourseRevision, $this>
+     */
+    public function revisions(): HasMany
+    {
+        return $this->hasMany(CourseRevision::class, 'category_id');
+    }
+
+    /**
+     * @return HasMany<AuditLog, $this>
+     */
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'category_id');
     }
 }

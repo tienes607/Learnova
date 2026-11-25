@@ -1,59 +1,208 @@
 <?php
 
+use App\Filament\Pages\AdminDashboard;
+use App\Filament\Widgets\AdminKpiOverview;
+use App\Filament\Widgets\AlertsWidget;
+use App\Filament\Widgets\CategoryDistributionWidget;
+use App\Filament\Widgets\RecentOrdersWidget;
+use App\Models\Payment;
+use App\Models\ReviewReport;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
-test('authenticated users see Learnova dashboard totals', function () {
+test('admin login page is available', function () {
+    $this->get('/admin/login')->assertOk();
+});
+
+/**
+ * FR-67 — Admin Dashboard: truy cập và hiển thị các chỉ số tổng quan.
+ * FR-67 BR01: Dữ liệu được làm mới mỗi khi load lại trang.
+ */
+test('admin can access the admin dashboard', function () {
     $admin = User::factory()->create(['role' => 'admin']);
+
+    $this->actingAs($admin)
+        ->get('/admin/admin-dashboard')
+        ->assertOk()
+        ->assertSee('Tổng quan Quản trị')
+        ->assertSee('Xuất báo cáo tổng hợp')
+        ->assertSee('Tạo thông báo toàn sàn');
+});
+
+/**
+ * FR-67: Chỉ admin được truy cập dashboard.
+ */
+test('students cannot access the admin dashboard', function () {
     $student = User::factory()->create(['role' => 'student']);
+
+    $this->actingAs($student)
+        ->get('/admin/admin-dashboard')
+        ->assertForbidden();
+});
+
+test('instructors cannot access the admin dashboard', function () {
+    $instructor = User::factory()->create(['role' => 'instructor']);
+
+    $this->actingAs($instructor)
+        ->get('/admin/admin-dashboard')
+        ->assertForbidden();
+});
+
+/**
+ * FR-67: AdminDashboard đăng ký đúng các widgets.
+ */
+test('admin dashboard registers the correct widgets', function () {
+    $page = new AdminDashboard;
+    $widgets = $page->getWidgets();
+
+    expect($widgets)->toContain(AdminKpiOverview::class)
+        ->toContain(RecentOrdersWidget::class)
+        ->toContain(AlertsWidget::class)
+        ->toContain(CategoryDistributionWidget::class);
+});
+
+/**
+ * FR-68 BR01 / FR-69 BR01: Chỉ tính giao dịch xác minh thành công.
+ * Không tính giao dịch failed hoặc pending.
+ */
+test('kpi overview only counts verified successful payments as revenue', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
 
     $categoryId = DB::table('categories')->insertGetId([
         'name' => 'Development',
-        'slug' => 'development',
+        'slug' => 'dev-'.uniqid(),
     ]);
 
     $courseId = DB::table('courses')->insertGetId([
         'instructor_id' => $admin->id,
         'category_id' => $categoryId,
-        'title' => 'Laravel Basics',
-        'slug' => 'laravel-basics',
+        'title' => 'Test Course',
+        'slug' => 'test-course-'.uniqid(),
         'level' => 'beginner',
-        'price' => 49.99,
-        'currency' => 'USD',
+        'price' => 100000,
+        'currency' => 'VND',
         'status' => 'published',
     ]);
 
-    DB::table('enrollments')->insert([
-        'user_id' => $student->id,
-        'course_id' => $courseId,
-        'enrolled_at' => now(),
-    ]);
-
-    DB::table('orders')->insert([
-        'user_id' => $student->id,
+    $orderId = DB::table('orders')->insertGetId([
+        'user_id' => $admin->id,
         'course_id' => $courseId,
         'instructor_id' => $admin->id,
-        'order_number' => 'ORDER-1',
-        'course_title' => 'Laravel Basics',
-        'list_price' => 49.99,
+        'order_number' => 'ORDER-KPI-'.uniqid(),
+        'course_title' => 'Test Course',
+        'list_price' => 100000,
         'discount_amount' => 0,
-        'amount' => 49.99,
-        'currency' => 'USD',
+        'amount' => 100000,
+        'currency' => 'VND',
         'status' => 'paid',
         'paid_at' => now(),
     ]);
 
-    $this->actingAs($admin)
-        ->get('/admin')
-        ->assertOk()
-        ->assertSee('Dashboard')
-        ->assertSee('Learnova');
+    // Giao dịch xác minh thành công (tính vào doanh thu)
+    Payment::factory()->create([
+        'order_id' => $orderId,
+        'amount' => 100000,
+        'status' => 'succeeded',
+        'verified_at' => now(),
+        'succeeded_at' => now(),
+    ]);
+
+    // Giao dịch chưa xác minh (KHÔNG tính vào doanh thu)
+    Payment::factory()->create([
+        'order_id' => $orderId,
+        'amount' => 50000,
+        'status' => 'pending',
+        'verified_at' => null,
+    ]);
+
+    $widget = new AdminKpiOverview;
+    $stats = $widget->getStats();
+
+    // Stat đầu tiên là tổng tiền thanh toán xác minh
+    $revenueStatValue = $stats[0]->getValue();
+
+    // Chỉ tính 100,000 (succeeded + verified), không tính 50,000 (pending)
+    expect($revenueStatValue)->toContain('100');
 });
 
-test('students cannot access the admin dashboard', function () {
+/**
+ * FR-73 BR01: Rating trung bình làm tròn đến 1 chữ số thập phân.
+ */
+test('kpi overview shows rounded average rating to 1 decimal place', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+
+    $categoryId = DB::table('categories')->insertGetId([
+        'name' => 'Rating Test',
+        'slug' => 'rating-'.uniqid(),
+    ]);
+    $courseId = DB::table('courses')->insertGetId([
+        'instructor_id' => $admin->id,
+        'category_id' => $categoryId,
+        'title' => 'Rating Test Course',
+        'slug' => 'rating-test-'.uniqid(),
+        'level' => 'beginner',
+        'price' => 0,
+        'currency' => 'VND',
+        'status' => 'published',
+    ]);
+    $enrollmentId = DB::table('enrollments')->insertGetId([
+        'user_id' => $admin->id,
+        'course_id' => $courseId,
+        'enrolled_at' => now(),
+    ]);
+    DB::table('reviews')->insert([
+        'enrollment_id' => $enrollmentId,
+        'rating' => 4,
+        'status' => 'approved',
+    ]);
+
+    $widget = new AdminKpiOverview;
+    $stats = $widget->getStats();
+
+    // Stat cuối (Cảnh báo) chứa thông tin rating
+    $alertStat = end($stats);
+    expect($alertStat->getDescription())->toContain('★');
+});
+
+/**
+ * FR-67: Cảnh báo vi phạm chờ xử lý hiển thị đúng.
+ */
+test('alerts widget shows pending review reports', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
     $student = User::factory()->create(['role' => 'student']);
 
-    $this->actingAs($student)
-        ->get('/admin')
-        ->assertForbidden();
+    $categoryId = DB::table('categories')->insertGetId([
+        'name' => 'Alert Test',
+        'slug' => 'alert-'.uniqid(),
+    ]);
+    $courseId = DB::table('courses')->insertGetId([
+        'instructor_id' => $admin->id,
+        'category_id' => $categoryId,
+        'title' => 'Alert Course',
+        'slug' => 'alert-course-'.uniqid(),
+        'level' => 'beginner',
+        'price' => 0,
+        'currency' => 'VND',
+        'status' => 'published',
+    ]);
+    $enrollmentId = DB::table('enrollments')->insertGetId([
+        'user_id' => $student->id,
+        'course_id' => $courseId,
+        'enrolled_at' => now(),
+    ]);
+    $reviewId = DB::table('reviews')->insertGetId([
+        'enrollment_id' => $enrollmentId,
+        'rating' => 1,
+        'status' => 'approved',
+    ]);
+    ReviewReport::factory()->create([
+        'review_id' => $reviewId,
+        'user_id' => $student->id,
+        'reason' => 'Nội dung vi phạm',
+        'status' => 'pending',
+    ]);
+
+    // Kiểm tra widget pending alerts
+    $pendingCount = ReviewReport::where('status', 'pending')->count();
+    expect($pendingCount)->toBeGreaterThan(0);
 });

@@ -2,43 +2,43 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class RevenuePolicy extends Model
 {
-    use HasFactory;
+    public const UPDATED_AT = null;
 
-    protected $table = 'revenue_policies';
+    protected $guarded = ['*'];
 
-    protected $fillable = [
-        'name',
-        'description',
-        'instructor_share_pct',
-        'platform_fee_pct',
-        'is_default',
-        'effective_from',
-        'effective_until',
-        'created_by',
-    ];
+    protected $dateFormat = 'Y-m-d H:i:s.u';
 
     protected function casts(): array
     {
         return [
-            'instructor_share_pct' => 'decimal:2',
-            'platform_fee_pct' => 'decimal:2',
-            'is_default' => 'boolean',
-            'effective_from' => 'datetime',
-            'effective_until' => 'datetime',
+            'version' => 'integer',
+            'effective_from' => 'immutable_datetime',
+            'effective_to' => 'immutable_datetime',
+            'instructor_rate' => 'decimal:6',
+            'waiting_period_days' => 'integer',
+            'approved_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
         ];
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
-    public function createdBy(): BelongsTo
+    public function approver(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'created_by');
+        return $this->belongsTo(User::class, 'approved_by', 'id');
+    }
+
+    public function allocations(): HasMany
+    {
+        return $this->hasMany(RevenueAllocation::class, 'policy_id', 'id');
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'policy_id', 'id');
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,27 +10,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Order extends Model
 {
+    /** @use HasFactory<OrderFactory> */
     use HasFactory;
 
-    protected $fillable = [
-        'user_id',
-        'course_id',
-        'instructor_id',
-        'order_number',
-        'checkout_key',
-        'course_title',
-        'list_price',
-        'discount_amount',
-        'amount',
-        'currency',
-        'status',
-        'expires_at',
-        'settled_payment_id',
-        'paid_at',
-        'cancelled_at',
-        'expired_at',
-        'purchased_revision_id',
-    ];
+    protected $guarded = ['*'];
+
+    protected $dateFormat = 'Y-m-d H:i:s.u';
 
     protected function casts(): array
     {
@@ -37,42 +23,47 @@ class Order extends Model
             'list_price' => 'decimal:2',
             'discount_amount' => 'decimal:2',
             'amount' => 'decimal:2',
-            'paid_at' => 'datetime',
-            'cancelled_at' => 'datetime',
-            'expired_at' => 'datetime',
-            'expires_at' => 'datetime',
+            'expires_at' => 'immutable_datetime',
+            'paid_at' => 'immutable_datetime',
+            'cancelled_at' => 'immutable_datetime',
+            'expired_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
         ];
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
-    public function user(): BelongsTo
+    public function buyer(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'user_id', 'id');
     }
 
-    /**
-     * @return BelongsTo<Course, $this>
-     */
     public function course(): BelongsTo
     {
-        return $this->belongsTo(Course::class);
+        return $this->belongsTo(Course::class, 'course_id', 'id');
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
     public function instructor(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'instructor_id');
+        return $this->belongsTo(User::class, 'instructor_id', 'id');
     }
 
-    /**
-     * @return HasMany<Payment, $this>
-     */
+    public function purchasedRevision(): BelongsTo
+    {
+        return $this->belongsTo(CourseRevision::class, 'purchased_revision_id', 'id');
+    }
+
+    public function settledPayment(): BelongsTo
+    {
+        return $this->belongsTo(Payment::class, 'settled_payment_id', 'id');
+    }
+
     public function payments(): HasMany
     {
-        return $this->hasMany(Payment::class);
+        return $this->hasMany(Payment::class, 'order_id', 'id');
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'order_id', 'id');
     }
 }

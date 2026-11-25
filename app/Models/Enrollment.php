@@ -2,51 +2,54 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Enrollment extends Model
 {
-    use HasFactory;
+    protected $guarded = ['*'];
 
-    protected $fillable = [
-        'user_id',
-        'course_id',
-        'enrolled_at',
-        'started_at',
-    ];
+    protected $dateFormat = 'Y-m-d H:i:s.u';
 
     protected function casts(): array
     {
         return [
-            'enrolled_at' => 'datetime',
-            'started_at' => 'datetime',
+            'enrolled_at' => 'immutable_datetime',
+            'started_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
         ];
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
-    public function user(): BelongsTo
+    public function learner(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'user_id', 'id');
     }
 
-    /**
-     * @return BelongsTo<Course, $this>
-     */
     public function course(): BelongsTo
     {
-        return $this->belongsTo(Course::class);
+        return $this->belongsTo(Course::class, 'course_id', 'id');
     }
 
-    /**
-     * @return HasOne<Review, $this>
-     */
+    public function grant(): HasOne
+    {
+        return $this->hasOne(EnrollmentGrant::class, 'enrollment_id', 'id');
+    }
+
+    public function progress(): HasMany
+    {
+        return $this->hasMany(LessonProgress::class, 'enrollment_id', 'id');
+    }
+
     public function review(): HasOne
     {
-        return $this->hasOne(Review::class);
+        return $this->hasOne(Review::class, 'enrollment_id', 'id');
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'enrollment_id', 'id');
     }
 }

@@ -2,52 +2,44 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ReviewReport extends Model
 {
-    use HasFactory;
-
     protected $fillable = [
-        'review_id',
-        'user_id',
         'reason',
-        'status',
-        'resolved_by',
-        'resolved_at',
-        'resolution',
     ];
+
+    protected $dateFormat = 'Y-m-d H:i:s.u';
 
     protected function casts(): array
     {
         return [
-            'resolved_at' => 'datetime',
+            'resolved_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
         ];
     }
 
-    /**
-     * @return BelongsTo<Review, $this>
-     */
     public function review(): BelongsTo
     {
-        return $this->belongsTo(Review::class);
+        return $this->belongsTo(Review::class, 'review_id', 'id');
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
     public function reporter(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'user_id');
+        return $this->belongsTo(User::class, 'user_id', 'id');
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
     public function resolver(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'resolved_by');
+        return $this->belongsTo(User::class, 'resolved_by', 'id');
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'report_id', 'id');
     }
 }

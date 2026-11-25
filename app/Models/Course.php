@@ -2,18 +2,22 @@
 
 namespace App\Models;
 
+use Database\Factories\CourseFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Course extends Model
 {
+    /** @use HasFactory<CourseFactory> */
     use HasFactory;
 
+    use SoftDeletes;
+
     protected $fillable = [
-        'instructor_id',
-        'category_id',
         'title',
         'slug',
         'short_description',
@@ -21,90 +25,84 @@ class Course extends Model
         'objectives',
         'prerequisites',
         'level',
-        'price',
-        'currency',
         'thumbnail',
-        'status',
-        'content_version',
-        'published_at',
-        'deleted_at',
-        'published_revision_id',
     ];
+
+    protected $dateFormat = 'Y-m-d H:i:s.u';
 
     protected function casts(): array
     {
         return [
             'price' => 'decimal:2',
-            'published_at' => 'datetime',
-            'deleted_at' => 'datetime',
+            'sale_price' => 'decimal:2',
+            'content_version' => 'integer',
+            'published_at' => 'immutable_datetime',
+            'blocked_at' => 'immutable_datetime',
+            'deleted_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
         ];
     }
 
-    /**
-     * @return BelongsTo<User, $this>
-     */
+    protected function effectivePrice(): Attribute
+    {
+        return Attribute::make(
+            get: fn (): string => $this->sale_price ?? $this->price,
+        );
+    }
+
     public function instructor(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'instructor_id');
+        return $this->belongsTo(User::class, 'instructor_id', 'id');
     }
 
-    /**
-     * @return BelongsTo<Category, $this>
-     */
     public function category(): BelongsTo
     {
-        return $this->belongsTo(Category::class);
+        return $this->belongsTo(Category::class, 'category_id', 'id');
     }
 
-    /**
-     * @return HasMany<Section, $this>
-     */
+    public function blockedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'blocked_by', 'id');
+    }
+
+    public function publishedRevision(): BelongsTo
+    {
+        return $this->belongsTo(CourseRevision::class, 'published_revision_id', 'id');
+    }
+
     public function sections(): HasMany
     {
-        return $this->hasMany(Section::class);
+        return $this->hasMany(Section::class, 'course_id', 'id');
     }
 
-    /**
-     * @return HasMany<Enrollment, $this>
-     */
-    public function enrollments(): HasMany
+    public function lessons(): HasMany
     {
-        return $this->hasMany(Enrollment::class);
+        return $this->hasMany(Lesson::class, 'course_id', 'id');
     }
 
-    /**
-     * @return HasMany<Order, $this>
-     */
-    public function orders(): HasMany
+    public function revisions(): HasMany
     {
-        return $this->hasMany(Order::class);
+        return $this->hasMany(CourseRevision::class, 'course_id', 'id');
     }
 
-    /**
-     * @return HasMany<CourseSubmission, $this>
-     */
     public function submissions(): HasMany
     {
-        return $this->hasMany(CourseSubmission::class);
+        return $this->hasMany(CourseSubmission::class, 'course_id', 'id');
     }
 
-    /**
-     * Latest pending submission.
-     *
-     * @return HasMany<CourseSubmission, $this>
-     */
-    public function pendingSubmissions(): HasMany
+    public function orders(): HasMany
     {
-        return $this->hasMany(CourseSubmission::class)->where('status', 'pending');
+        return $this->hasMany(Order::class, 'course_id', 'id');
     }
 
-    public function isPublished(): bool
+    public function enrollments(): HasMany
     {
-        return $this->status === 'published';
+        return $this->hasMany(Enrollment::class, 'course_id', 'id');
     }
 
-    public function isPending(): bool
+    public function auditLogs(): HasMany
     {
-        return $this->status === 'pending';
+        return $this->hasMany(AuditLog::class, 'course_id', 'id');
     }
 }
