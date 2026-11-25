@@ -12,7 +12,9 @@ RUN apt-get update && apt-get install -y \
     zip \
     unzip
 
-RUN docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath zip gd xml
+RUN docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath zip gd xml opcache
+
+COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
 
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 

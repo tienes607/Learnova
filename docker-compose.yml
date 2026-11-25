@@ -9,6 +9,7 @@ services:
         working_dir: /var/www
         volumes:
             - .:/var/www
+            - vendor_data:/var/www/vendor
         networks:
             - learnova-network
 
@@ -20,6 +21,7 @@ services:
             - "8080:80"
         volumes:
             - .:/var/www
+            - vendor_data:/var/www/vendor
             - ./docker/nginx/conf.d:/etc/nginx/conf.d
         networks:
             - learnova-network
@@ -47,4 +49,6 @@ networks:
 
 volumes:
     dbdata:
+        driver: local
+    vendor_data:
         driver: local

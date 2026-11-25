@@ -41,10 +41,10 @@ class AdminKpiOverview extends StatsOverviewWidget
             ->whereNotNull('verified_at')
             ->sum('amount');
 
-        // FR-69 BR01: Tính riêng hoàn tiền để hiển thị rõ ràng
+        // FR-69 BR01: Tính riêng hoàn tiền / điều chỉnh để hiển thị rõ ràng
         $totalAdjustments = FinancialAdjustment::query()
-            ->whereIn('type', ['refund', 'reversal'])
-            ->sum('amount');
+            ->whereIn('kind', ['manual', 'reversal'])
+            ->sum('basis_delta');
 
         // FR-70 / FR-72: Học viên mới ghi danh (enrollment) trong tháng hiện tại
         $newEnrollmentsThisMonth = Enrollment::query()

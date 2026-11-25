@@ -206,3 +206,99 @@ test('alerts widget shows pending review reports', function () {
     $pendingCount = ReviewReport::where('status', 'pending')->count();
     expect($pendingCount)->toBeGreaterThan(0);
 });
+
+/**
+ * FR-69 BR01: Thống kê điều chỉnh tài chính sử dụng đúng cột kind và basis_delta.
+ */
+test('admin dashboard renders financial adjustments from kind and basis_delta', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $student = User::factory()->create(['role' => 'student']);
+
+    $categoryId = DB::table('categories')->insertGetId([
+        'name' => 'Finance',
+        'slug' => 'finance-'.uniqid(),
+    ]);
+
+    $courseId = DB::table('courses')->insertGetId([
+        'instructor_id' => $admin->id,
+        'category_id' => $categoryId,
+        'title' => 'Finance Course',
+        'slug' => 'finance-course-'.uniqid(),
+        'level' => 'beginner',
+        'price' => 200000,
+        'currency' => 'VND',
+        'status' => 'published',
+    ]);
+
+    $orderId = DB::table('orders')->insertGetId([
+        'user_id' => $student->id,
+        'course_id' => $courseId,
+        'instructor_id' => $admin->id,
+        'order_number' => 'ORDER-ADJ-'.uniqid(),
+        'course_title' => 'Finance Course',
+        'list_price' => 200000,
+        'discount_amount' => 0,
+        'amount' => 200000,
+        'currency' => 'VND',
+        'status' => 'paid',
+        'paid_at' => now(),
+    ]);
+
+    $paymentId = Payment::factory()->create([
+        'order_id' => $orderId,
+        'amount' => 200000,
+        'status' => 'succeeded',
+        'verified_at' => now(),
+        'succeeded_at' => now(),
+    ])->id;
+
+    $policyId = DB::table('revenue_policies')->insertGetId([
+        'version' => 'v-test-'.uniqid(),
+        'effective_from' => now()->subDay(),
+        'instructor_rate' => 0.700000,
+        'basis_rule' => 'gross_paid',
+        'fee_rule' => 'platform_absorbs',
+        'rounding_rule' => 'half_up',
+        'waiting_period_days' => 14,
+        'eligibility_basis' => 'paid_at',
+        'created_at' => now(),
+    ]);
+
+    $allocationId = DB::table('revenue_allocations')->insertGetId([
+        'payment_id' => $paymentId,
+        'instructor_id' => $admin->id,
+        'policy_id' => $policyId,
+        'basis_amount' => 200000,
+        'instructor_rate' => 0.700000,
+        'instructor_amount' => 140000,
+        'platform_amount' => 60000,
+        'rounding_delta' => 0,
+        'currency' => 'VND',
+        'recognized_at' => now(),
+        'eligible_at' => now()->addDays(14),
+        'created_at' => now(),
+    ]);
+
+    DB::table('financial_adjustments')->insert([
+        'allocation_id' => $allocationId,
+        'reverses_id' => null,
+        'idempotency_key' => 'adj-manual-'.uniqid(),
+        'kind' => 'manual',
+        'instructor_delta' => -35000,
+        'platform_delta' => -15000,
+        'basis_delta' => -50000,
+        'gateway_fee_delta' => 0,
+        'reason' => 'Điều chỉnh hoàn tiền thử nghiệm',
+        'approved_by' => $admin->id,
+        'approved_at' => now(),
+        'effective_at' => now(),
+        'evidence_key' => 'test-proof',
+        'evidence_hash' => str_repeat('a', 64),
+        'created_at' => now(),
+    ]);
+
+    $this->actingAs($admin)
+        ->get('/admin/admin-dashboard')
+        ->assertOk()
+        ->assertSee('-50.000');
+});

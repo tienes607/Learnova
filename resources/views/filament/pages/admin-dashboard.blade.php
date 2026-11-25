@@ -21,7 +21,7 @@
                         href="{{ route('filament.admin.pages.admin-dashboard') }}"
                         class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition"
                     >
-                        <x-heroicon-o-arrow-down-tray class="w-3.5 h-3.5" />
+                        <x-filament::icon icon="heroicon-o-arrow-down-tray" class="w-3.5 h-3.5" />
                         Xuất báo cáo tổng hợp (PDF/Excel)
                     </a>
 
@@ -30,7 +30,7 @@
                         type="button"
                         class="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-primary-500 transition"
                     >
-                        <x-heroicon-o-megaphone class="w-3.5 h-3.5" />
+                        <x-filament::icon icon="heroicon-o-megaphone" class="w-3.5 h-3.5" />
                         + Tạo thông báo toàn sàn
                     </button>
                 </div>
