@@ -21,9 +21,9 @@ class RevenuePolicyResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
 
-    protected static ?string $navigationLabel = 'Chính sách Doanh thu';
+    protected static ?string $navigationLabel = 'Chính sách doanh thu';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Quản lý Doanh thu';
+    protected static string|UnitEnum|null $navigationGroup = 'Tài chính';
 
     protected static ?int $navigationSort = 1;
 

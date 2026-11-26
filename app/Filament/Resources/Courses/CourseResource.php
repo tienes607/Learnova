@@ -21,17 +21,34 @@ class CourseResource extends Resource
 {
     protected static ?string $model = Course::class;
 
+    protected static ?string $recordTitleAttribute = 'title';
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBookOpen;
 
-    protected static ?string $navigationLabel = 'Quản lý Khóa học';
+    protected static ?string $navigationLabel = 'Tất cả khóa học';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Quản lý Nội dung';
+    protected static string|UnitEnum|null $navigationGroup = 'Khóa học';
 
     protected static ?int $navigationSort = 1;
 
     protected static ?string $modelLabel = 'Khóa học';
 
     protected static ?string $pluralModelLabel = 'Khóa học';
+
+    public static function getNavigationBadge(): ?string
+    {
+        $count = static::getModel()::query()
+            ->whereNull('deleted_at')
+            ->where('status', 'pending')
+            ->count();
+
+        return $count > 0 ? (string) $count : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'warning';
+    }
 
     public static function form(Schema $schema): Schema
     {

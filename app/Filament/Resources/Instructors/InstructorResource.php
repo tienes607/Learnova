@@ -18,11 +18,13 @@ class InstructorResource extends Resource
 {
     protected static ?string $model = User::class;
 
+    protected static ?string $recordTitleAttribute = 'name';
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedAcademicCap;
 
-    protected static ?string $navigationLabel = 'Quản lý Giảng viên';
+    protected static ?string $navigationLabel = 'Giảng viên';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Quản lý Người dùng';
+    protected static string|UnitEnum|null $navigationGroup = 'Người dùng';
 
     protected static ?int $navigationSort = 2;
 

@@ -5,13 +5,7 @@ namespace Database\Factories;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-<<<<<<< HEAD
-/**
- * @extends Factory<User>
- */
-=======
 /** @extends Factory<User> */
->>>>>>> origin/feat/learnova-models-du-lieu-mau
 class UserFactory extends Factory
 {
     protected $model = User::class;
@@ -26,13 +20,6 @@ class UserFactory extends Factory
             'role' => 'student',
             'status' => 'active',
             'email_verified_at' => now(),
-<<<<<<< HEAD
-            'password' => static::$password ??= Hash::make('password'),
-            'remember_token' => Str::random(10),
-            'role' => 'student',
-            'status' => 'active',
-=======
->>>>>>> origin/feat/learnova-models-du-lieu-mau
         ];
     }
 

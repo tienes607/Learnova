@@ -32,33 +32,55 @@ class RevenueChartWidget extends ChartWidget
     protected function getData(): array
     {
         [$start, $end, $groupBy] = $this->getDateRange();
+        $periodExpression = match ($groupBy) {
+            'week' => 'YEARWEEK(succeeded_at, 3)',
+            'month' => "DATE_FORMAT(succeeded_at, '%Y-%m')",
+            default => 'DATE(succeeded_at)',
+        };
 
         $payments = Payment::query()
             ->where('status', 'succeeded')
+            ->whereNotNull('verified_at')
             ->whereBetween('succeeded_at', [$start, $end])
-            ->selectRaw('DATE(succeeded_at) as date, SUM(amount) as total')
-            ->groupBy('date')
-            ->orderBy('date')
+            ->selectRaw("{$periodExpression} as period, SUM(amount) as total")
+            ->groupBy('period')
+            ->orderBy('period')
             ->get()
-            ->keyBy('date');
+            ->keyBy('period');
 
         $labels = [];
-        $data = [];
+        $revenueAmounts = [];
 
-        $current = $start->copy();
+        $current = match ($groupBy) {
+            'week' => $start->copy()->startOfWeek(),
+            'month' => $start->copy()->startOfMonth(),
+            default => $start->copy(),
+        };
 
         while ($current->lte($end)) {
-            $key = $current->format('Y-m-d');
-            $labels[] = $current->format('d/m');
-            $data[] = isset($payments[$key]) ? (float) $payments[$key]->total : 0;
-            $current->addDay();
+            $key = match ($groupBy) {
+                'week' => (string) $current->format('oW'),
+                'month' => $current->format('Y-m'),
+                default => $current->format('Y-m-d'),
+            };
+            $labels[] = match ($groupBy) {
+                'week' => $current->format('d/m'),
+                'month' => $current->format('m/Y'),
+                default => $current->format('d/m'),
+            };
+            $revenueAmounts[] = isset($payments[$key]) ? (float) $payments[$key]->total : 0;
+            $current = match ($groupBy) {
+                'week' => $current->addWeek(),
+                'month' => $current->addMonth(),
+                default => $current->addDay(),
+            };
         }
 
         return [
             'datasets' => [
                 [
-                    'label' => 'Doanh thu (₫)',
-                    'data' => $data,
+                    'label' => 'Thanh toán đã xác minh (₫)',
+                    'data' => $revenueAmounts,
                     'backgroundColor' => 'rgba(34, 197, 94, 0.5)',
                     'borderColor' => 'rgb(34, 197, 94)',
                     'borderWidth' => 1,
@@ -78,12 +100,12 @@ class RevenueChartWidget extends ChartWidget
      */
     private function getDateRange(): array
     {
-        $end = Carbon::today();
+        $end = Carbon::now();
 
         return match ($this->filter) {
-            'quarter' => [Carbon::today()->subDays(89), $end, 'week'],
-            'year' => [Carbon::today()->subDays(364), $end, 'month'],
-            default => [Carbon::today()->subDays(29), $end, 'day'],
+            'quarter' => [Carbon::today()->subDays(89)->startOfDay(), $end, 'week'],
+            'year' => [Carbon::today()->subDays(364)->startOfDay(), $end, 'month'],
+            default => [Carbon::today()->subDays(29)->startOfDay(), $end, 'day'],
         };
     }
 }

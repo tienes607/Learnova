@@ -18,11 +18,13 @@ class OrderResource extends Resource
 {
     protected static ?string $model = Order::class;
 
+    protected static ?string $recordTitleAttribute = 'order_number';
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShoppingCart;
 
-    protected static ?string $navigationLabel = 'Quản lý Đơn hàng';
+    protected static ?string $navigationLabel = 'Đơn hàng';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Quản lý Giao dịch';
+    protected static string|UnitEnum|null $navigationGroup = 'Bán hàng';
 
     protected static ?int $navigationSort = 1;
 

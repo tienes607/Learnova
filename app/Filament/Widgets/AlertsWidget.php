@@ -32,7 +32,7 @@ class AlertsWidget extends BaseWidget
             ->query(
                 ReviewReport::query()
                     ->where('status', 'pending')
-                    ->with(['review.enrollment.user:id,name', 'review.enrollment.course:id,title'])
+                    ->with(['review.enrollment.learner:id,name', 'review.enrollment.course:id,title'])
                     ->latest()
             )
             ->columns([

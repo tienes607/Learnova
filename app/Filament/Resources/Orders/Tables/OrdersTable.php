@@ -20,7 +20,7 @@ class OrdersTable
                     ->sortable()
                     ->copyable(),
 
-                TextColumn::make('user.name')
+                TextColumn::make('buyer.name')
                     ->label('Học viên')
                     ->searchable()
                     ->sortable(),

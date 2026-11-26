@@ -9,10 +9,11 @@ RUN apt-get update && apt-get install -y \
     libonig-dev \
     libxml2-dev \
     libzip-dev \
+    libicu-dev \
     zip \
     unzip
 
-RUN docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath zip gd xml opcache
+RUN docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath zip gd xml opcache intl
 
 COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
 

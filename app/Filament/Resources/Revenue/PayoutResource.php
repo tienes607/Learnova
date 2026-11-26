@@ -17,17 +17,33 @@ class PayoutResource extends Resource
 {
     protected static ?string $model = Payout::class;
 
+    protected static ?string $recordTitleAttribute = 'payout_number';
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowUpTray;
 
-    protected static ?string $navigationLabel = 'Lịch sử Chi trả';
+    protected static ?string $navigationLabel = 'Chi trả';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Quản lý Doanh thu';
+    protected static string|UnitEnum|null $navigationGroup = 'Tài chính';
 
     protected static ?int $navigationSort = 3;
 
     protected static ?string $modelLabel = 'Chi trả';
 
     protected static ?string $pluralModelLabel = 'Lịch sử Chi trả';
+
+    public static function getNavigationBadge(): ?string
+    {
+        $count = static::getModel()::query()
+            ->whereIn('status', ['requested', 'unknown'])
+            ->count();
+
+        return $count > 0 ? (string) $count : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'warning';
+    }
 
     public static function form(Schema $schema): Schema
     {

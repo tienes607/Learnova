@@ -19,9 +19,9 @@ class ReviewResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedStar;
 
-    protected static ?string $navigationLabel = 'Quản lý Đánh giá';
+    protected static ?string $navigationLabel = 'Tất cả review';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Quản lý Nội dung';
+    protected static string|UnitEnum|null $navigationGroup = 'Đánh giá';
 
     protected static ?int $navigationSort = 3;
 

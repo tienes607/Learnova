@@ -44,10 +44,10 @@ class ViewOrder extends ViewRecord
                             default => 'secondary',
                         }),
 
-                    TextEntry::make('user.name')
+                    TextEntry::make('buyer.name')
                         ->label('Học viên'),
 
-                    TextEntry::make('user.email')
+                    TextEntry::make('buyer.email')
                         ->label('Email học viên'),
 
                     TextEntry::make('course_title')

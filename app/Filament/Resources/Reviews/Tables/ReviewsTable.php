@@ -21,7 +21,7 @@ class ReviewsTable
                     ->label('ID')
                     ->sortable(),
 
-                TextColumn::make('enrollment.user.name')
+                TextColumn::make('enrollment.learner.name')
                     ->label('Học viên')
                     ->searchable()
                     ->sortable(),

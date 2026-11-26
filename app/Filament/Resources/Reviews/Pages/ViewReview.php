@@ -79,10 +79,10 @@ class ViewReview extends ViewRecord
             Section::make('Thông tin Học viên')
                 ->columns(2)
                 ->schema([
-                    TextEntry::make('enrollment.user.name')
+                    TextEntry::make('enrollment.learner.name')
                         ->label('Họ và tên'),
 
-                    TextEntry::make('enrollment.user.email')
+                    TextEntry::make('enrollment.learner.email')
                         ->label('Email'),
                 ]),
 

@@ -142,7 +142,7 @@ class ViewReviewReport extends ViewRecord
             Section::make('Review bị báo cáo')
                 ->columns(2)
                 ->schema([
-                    TextEntry::make('review.enrollment.user.name')
+                    TextEntry::make('review.enrollment.learner.name')
                         ->label('Học viên đánh giá')
                         ->placeholder('Review đã bị xóa'),
 

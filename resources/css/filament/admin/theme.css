@@ -1,0 +1,16 @@
+@import '../../../../vendor/filament/filament/resources/css/theme.css';
+
+@utility wrap-anywhere {
+    overflow-wrap: anywhere;
+}
+
+@utility wrap-break-word {
+    overflow-wrap: break-word;
+}
+
+@utility wrap-normal {
+    overflow-wrap: normal;
+}
+
+@source '../../../../app/Filament/**/*';
+@source '../../../../resources/views/filament/**/*';

@@ -2,12 +2,16 @@
 
 use App\Filament\Pages\AdminDashboard;
 use App\Filament\Widgets\AdminKpiOverview;
+use App\Filament\Widgets\AlertsGovernanceWidget;
 use App\Filament\Widgets\AlertsWidget;
 use App\Filament\Widgets\CategoryDistributionWidget;
 use App\Filament\Widgets\RecentOrdersWidget;
+use App\Models\AuditLog;
 use App\Models\Payment;
 use App\Models\ReviewReport;
 use App\Models\User;
+use App\Services\FormatAdminDashboardAlerts;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 test('admin login page is available', function () {
@@ -58,7 +62,27 @@ test('admin dashboard registers the correct widgets', function () {
     expect($widgets)->toContain(AdminKpiOverview::class)
         ->toContain(RecentOrdersWidget::class)
         ->toContain(AlertsWidget::class)
-        ->toContain(CategoryDistributionWidget::class);
+        ->toContain(CategoryDistributionWidget::class)
+        ->toContain(AlertsGovernanceWidget::class);
+});
+
+test('admin dashboard alert service formats model results without querying them', function () {
+    $securityLog = new AuditLog;
+    $securityLog->id = 12;
+    $securityLog->action = 'auth.failed';
+    $securityLog->reason = 'Repeated failed login';
+
+    $alerts = app(FormatAdminDashboardAlerts::class)->handle(
+        new Collection,
+        new Collection,
+        new Collection,
+        (new AuditLog)->newCollection([$securityLog]),
+    );
+
+    expect($alerts)->toHaveCount(1)
+        ->and($alerts[0]['code'])->toBe('#SEC-012')
+        ->and($alerts[0]['title'])->toBe('auth.failed')
+        ->and($alerts[0]['description'])->toBe('Repeated failed login');
 });
 
 /**
@@ -301,4 +325,27 @@ test('admin dashboard renders financial adjustments from kind and basis_delta', 
         ->get('/admin/admin-dashboard')
         ->assertOk()
         ->assertSee('-50.000');
+});
+
+/**
+ * FR-67: Cảnh báo bảo mật / kiểm toán hệ thống đọc từ cột action của bảng audit_logs.
+ */
+test('admin dashboard renders recent security audit log alerts from action', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+
+    DB::table('audit_logs')->insert([
+        'actor_id' => $admin->id,
+        'subject_user_id' => $admin->id,
+        'action' => 'auth.failed',
+        'idempotency_key' => 'audit-test-'.uniqid(),
+        'reason' => 'Đăng nhập thất bại nhiều lần',
+        'occurred_at' => now(),
+        'created_at' => now(),
+    ]);
+
+    $this->actingAs($admin)
+        ->get('/admin/admin-dashboard')
+        ->assertOk()
+        ->assertSee('auth.failed')
+        ->assertSee('Đăng nhập thất bại nhiều lần');
 });

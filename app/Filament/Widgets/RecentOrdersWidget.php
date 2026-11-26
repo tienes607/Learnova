@@ -29,7 +29,7 @@ class RecentOrdersWidget extends BaseWidget
         return $table
             ->query(
                 Order::query()
-                    ->with(['user:id,name,email', 'course:id,title'])
+                    ->with(['buyer:id,name,email', 'course:id,title'])
                     ->latest()
                     ->limit(10)
             )
@@ -46,9 +46,9 @@ class RecentOrdersWidget extends BaseWidget
                     ->limit(40)
                     ->tooltip(fn (Order $record): string => $record->course_title),
 
-                Tables\Columns\TextColumn::make('user.name')
+                Tables\Columns\TextColumn::make('buyer.name')
                     ->label('Học viên')
-                    ->description(fn (Order $record): ?string => $record->user?->email)
+                    ->description(fn (Order $record): ?string => $record->buyer?->email)
                     ->searchable(),
 
                 Tables\Columns\TextColumn::make('amount')

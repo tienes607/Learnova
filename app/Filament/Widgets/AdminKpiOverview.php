@@ -48,8 +48,8 @@ class AdminKpiOverview extends StatsOverviewWidget
 
         // FR-70 / FR-72: Học viên mới ghi danh (enrollment) trong tháng hiện tại
         $newEnrollmentsThisMonth = Enrollment::query()
-            ->whereMonth('created_at', now()->month)
-            ->whereYear('created_at', now()->year)
+            ->whereMonth('enrolled_at', now()->month)
+            ->whereYear('enrolled_at', now()->year)
             ->count();
 
         $totalStudents = User::query()

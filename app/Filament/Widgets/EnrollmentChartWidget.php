@@ -32,30 +32,47 @@ class EnrollmentChartWidget extends ChartWidget
 
     protected function getData(): array
     {
-        [$start, $labelFormat] = $this->getDateRange();
+        [$start, $groupBy] = $this->getDateRange();
+        $end = now();
+        $periodExpression = match ($groupBy) {
+            'week' => 'YEARWEEK(enrolled_at, 3)',
+            'month' => "DATE_FORMAT(enrolled_at, '%Y-%m')",
+            default => 'DATE(enrolled_at)',
+        };
 
-        $enrollments = Enrollment::query()
-            ->whereBetween('created_at', [$start, now()])
-            ->selectRaw('DATE(created_at) as date, COUNT(*) as total')
-            ->groupBy('date')
-            ->orderBy('date')
+        $enrollmentsByDate = Enrollment::query()
+            ->whereBetween('enrolled_at', [$start, $end])
+            ->selectRaw("{$periodExpression} as period, COUNT(*) as total")
+            ->groupBy('period')
+            ->orderBy('period')
             ->get()
-            ->keyBy('date');
+            ->keyBy('period');
 
         $labels = [];
         $data = [];
-        $current = $start->copy();
+        $current = match ($groupBy) {
+            'week' => $start->copy()->startOfWeek(),
+            'month' => $start->copy()->startOfMonth(),
+            default => $start->copy(),
+        };
 
-        while ($current->lte(now())) {
-            $key = $current->format('Y-m-d');
-            $labels[] = $current->format($labelFormat);
-            $data[] = isset($enrollments[$key]) ? (int) $enrollments[$key]->total : 0;
+        while ($current->lte($end)) {
+            $key = match ($groupBy) {
+                'week' => (string) $current->format('oW'),
+                'month' => $current->format('Y-m'),
+                default => $current->format('Y-m-d'),
+            };
+            $labels[] = match ($groupBy) {
+                'month' => $current->format('m/Y'),
+                default => $current->format('d/m'),
+            };
+            $data[] = isset($enrollmentsByDate[$key]) ? (int) $enrollmentsByDate[$key]->total : 0;
 
-            if ($this->filter === 'year') {
-                $current->addMonth();
-            } else {
-                $current->addDay();
-            }
+            $current = match ($groupBy) {
+                'week' => $current->addWeek(),
+                'month' => $current->addMonth(),
+                default => $current->addDay(),
+            };
         }
 
         return [
@@ -83,9 +100,9 @@ class EnrollmentChartWidget extends ChartWidget
     private function getDateRange(): array
     {
         return match ($this->filter) {
-            'quarter' => [now()->subDays(90)->startOfDay(), 'd/m'],
-            'year' => [now()->subYear()->startOfMonth(), 'm/Y'],
-            default => [now()->subDays(30)->startOfDay(), 'd/m'],
+            'quarter' => [now()->subDays(89)->startOfDay(), 'week'],
+            'year' => [now()->subDays(364)->startOfDay(), 'month'],
+            default => [now()->subDays(29)->startOfDay(), 'day'],
         };
     }
 }

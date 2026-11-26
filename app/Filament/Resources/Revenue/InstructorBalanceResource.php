@@ -22,9 +22,9 @@ class InstructorBalanceResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
 
-    protected static ?string $navigationLabel = 'Số dư Giảng viên';
+    protected static ?string $navigationLabel = 'Số dư giảng viên';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Quản lý Doanh thu';
+    protected static string|UnitEnum|null $navigationGroup = 'Tài chính';
 
     protected static ?int $navigationSort = 2;
 

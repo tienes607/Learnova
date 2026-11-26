@@ -19,13 +19,15 @@ class CategoryResource extends Resource
 {
     protected static ?string $model = Category::class;
 
+    protected static ?string $recordTitleAttribute = 'name';
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
 
-    protected static ?string $navigationLabel = 'Quản lý Danh mục';
+    protected static ?string $navigationLabel = 'Danh mục';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Quản lý Nội dung';
+    protected static string|UnitEnum|null $navigationGroup = 'Khóa học';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 3;
 
     protected static ?string $modelLabel = 'Danh mục';
 
