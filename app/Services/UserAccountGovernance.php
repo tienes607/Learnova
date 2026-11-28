@@ -1,0 +1,138 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+
+class UserAccountGovernance
+{
+    public function lock(User $actor, User $target, ?string $reason = null): void
+    {
+        $cleanReason = filled($reason) ? trim($reason) : null;
+
+        DB::transaction(function () use ($actor, $target, $cleanReason): void {
+            $fromStatus = $target->status;
+
+            $target->forceFill([
+                'status' => 'locked',
+                'remember_token' => null,
+            ])->save();
+
+            if (Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $target->id)->delete();
+            }
+
+            $this->recordAuditLog(
+                actor: $actor,
+                target: $target,
+                action: $target->role === 'instructor' ? 'instructor.locked' : 'user.locked',
+                fromStatus: $fromStatus,
+                toStatus: 'locked',
+                reason: $cleanReason,
+            );
+        });
+    }
+
+    public function unlock(User $actor, User $target): void
+    {
+        DB::transaction(function () use ($actor, $target): void {
+            $fromStatus = $target->status;
+
+            $target->forceFill([
+                'status' => 'active',
+            ])->save();
+
+            $this->recordAuditLog(
+                actor: $actor,
+                target: $target,
+                action: $target->role === 'instructor' ? 'instructor.unlocked' : 'user.unlocked',
+                fromStatus: $fromStatus,
+                toStatus: 'active',
+            );
+        });
+    }
+
+    public function changeRole(User $actor, User $target, string $newRole): void
+    {
+        if ($actor->id === $target->id) {
+            throw new InvalidArgumentException('Admin không thể tự thay đổi vai trò của chính mình.');
+        }
+
+        if (! in_array($newRole, ['student', 'instructor', 'admin'], true)) {
+            throw new InvalidArgumentException('Vai trò không hợp lệ.');
+        }
+
+        if ($target->role === $newRole) {
+            throw new InvalidArgumentException('Vai trò mới phải khác vai trò hiện tại.');
+        }
+
+        DB::transaction(function () use ($actor, $target, $newRole): void {
+            $oldRole = $target->role;
+
+            $target->forceFill([
+                'role' => $newRole,
+            ])->save();
+
+            $this->recordAuditLog(
+                actor: $actor,
+                target: $target,
+                action: 'user.role_changed',
+                beforeData: ['role' => $oldRole],
+                afterData: ['role' => $newRole],
+            );
+        });
+    }
+
+    public function hasStudentDeletionConstraints(User $student): bool
+    {
+        return $student->orders()->exists()
+            || $student->enrollments()->exists()
+            || $student->reviewReports()->exists();
+    }
+
+    public function hasInstructorDeletionConstraints(User $instructor): bool
+    {
+        return $instructor->taughtCourses()
+            ->whereNull('deleted_at')
+            ->where(function ($query): void {
+                $query->where('status', 'published')
+                    ->orWhereHas('enrollments');
+            })
+            ->exists();
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $beforeData
+     * @param  array<string, mixed>|null  $afterData
+     */
+    protected function recordAuditLog(
+        User $actor,
+        User $target,
+        string $action,
+        ?string $fromStatus = null,
+        ?string $toStatus = null,
+        ?string $reason = null,
+        ?array $beforeData = null,
+        ?array $afterData = null,
+    ): void {
+        $now = now();
+
+        DB::table('audit_logs')->insert([
+            'actor_id' => $actor->id,
+            'subject_user_id' => $target->id,
+            'action' => $action,
+            'idempotency_key' => $action.'-'.$target->id.'-'.Str::uuid(),
+            'from_status' => $fromStatus,
+            'to_status' => $toStatus,
+            'reason' => $reason,
+            'before_data' => $beforeData !== null ? json_encode($beforeData, JSON_THROW_ON_ERROR) : null,
+            'after_data' => $afterData !== null ? json_encode($afterData, JSON_THROW_ON_ERROR) : null,
+            'occurred_at' => $now,
+            'created_at' => $now,
+        ]);
+    }
+}

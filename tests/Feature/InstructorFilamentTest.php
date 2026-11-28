@@ -4,10 +4,12 @@ use App\Filament\Resources\Instructors\Pages\CreateInstructor;
 use App\Filament\Resources\Instructors\Pages\EditInstructor;
 use App\Filament\Resources\Instructors\Pages\ListInstructors;
 use App\Filament\Resources\Instructors\Pages\ViewInstructor;
+use App\Models\AuditLog;
 use App\Models\Course;
 use App\Models\CourseRevision;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 uses(DatabaseTransactions::class);
@@ -173,6 +175,112 @@ test('admin cannot delete an instructor who has active published courses', funct
         'status' => 'published',
         'published_revision_id' => $revision->id,
     ])->save();
+
+    Livewire::actingAs($admin)
+        ->test(ListInstructors::class)
+        ->callTableAction('delete', $instructor);
+
+    expect($instructor->fresh()->deleted_at)->toBeNull();
+});
+
+test('non-admin and locked admin cannot access instructor management routes', function (string $role, string $status) {
+    $user = User::factory()->create([
+        'role' => $role,
+        'status' => $status,
+    ]);
+
+    $this->actingAs($user)
+        ->get('/admin/instructors')
+        ->assertForbidden();
+})->with([
+    'student' => ['student', 'active'],
+    'instructor' => ['instructor', 'active'],
+    'locked admin' => ['admin', 'locked'],
+]);
+
+test('view instructor shows taught courses list and redirects when instructor does not exist', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+
+    $course = Course::factory()->create([
+        'instructor_id' => $instructor->id,
+        'title' => 'Kiến trúc Microservices với Laravel',
+        'status' => 'draft',
+    ]);
+    $revision = CourseRevision::factory()->for($course)->create([
+        'title' => 'Kiến trúc Microservices với Laravel',
+    ]);
+    $course->forceFill([
+        'status' => 'published',
+        'published_revision_id' => $revision->id,
+    ])->save();
+
+    Livewire::actingAs($admin)
+        ->test(ViewInstructor::class, ['record' => $instructor->getRouteKey()])
+        ->assertOk()
+        ->assertSee('Danh sách khóa học của giảng viên')
+        ->assertSee('Kiến trúc Microservices với Laravel');
+
+    $this->actingAs($admin)
+        ->get('/admin/instructors/99999999')
+        ->assertRedirect('/admin/instructors');
+});
+
+test('locking instructor stores optional reason in audit logs and blocks course editing until unlocked', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create([
+        'status' => 'active',
+    ]);
+
+    expect($instructor->canEditCourses())->toBeTrue();
+
+    Livewire::actingAs($admin)
+        ->test(ListInstructors::class)
+        ->callTableAction('lock', $instructor, data: [
+            'reason' => 'Nội dung khóa học chưa đạt chuẩn',
+        ])
+        ->assertHasNoTableActionErrors();
+
+    $lockedInstructor = $instructor->fresh();
+
+    expect($lockedInstructor->status)->toBe('locked')
+        ->and($lockedInstructor->canEditCourses())->toBeFalse();
+
+    $lockLog = AuditLog::query()
+        ->where('subject_user_id', $instructor->id)
+        ->where('action', 'instructor.locked')
+        ->latest('id')
+        ->first();
+
+    expect($lockLog)->not->toBeNull()
+        ->and($lockLog->reason)->toBe('Nội dung khóa học chưa đạt chuẩn');
+
+    Livewire::actingAs($admin)
+        ->test(ListInstructors::class)
+        ->callTableAction('unlock', $lockedInstructor)
+        ->assertHasNoTableActionErrors();
+
+    expect($instructor->fresh()->status)->toBe('active')
+        ->and($instructor->fresh()->canEditCourses())->toBeTrue();
+});
+
+test('admin cannot delete an instructor whose unpublished course still has enrolled students', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+    $student = User::factory()->create();
+
+    $course = Course::factory()->create([
+        'instructor_id' => $instructor->id,
+        'status' => 'unpublished',
+    ]);
+
+    DB::table('enrollments')->insert([
+        'user_id' => $student->id,
+        'course_id' => $course->id,
+        'enrolled_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
 
     Livewire::actingAs($admin)
         ->test(ListInstructors::class)

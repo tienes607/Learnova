@@ -16,6 +16,7 @@ use App\Filament\Pages\SystemAuditLog;
 use App\Filament\Pages\SystemStats;
 use App\Filament\Pages\UserStats;
 use App\Filament\Resources\Courses\CourseResource;
+use App\Http\Middleware\EnsureUserIsActive;
 use App\Services\AdminDashboardNavigationMetrics;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -148,6 +149,7 @@ class AdminPanelProvider extends PanelProvider
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
                 AuthenticateSession::class,
+                EnsureUserIsActive::class,
                 ShareErrorsFromSession::class,
                 VerifyCsrfToken::class,
                 SubstituteBindings::class,

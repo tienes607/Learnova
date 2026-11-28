@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\Schemas;
 
+use App\Models\User;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -57,6 +58,9 @@ class UserForm
                             'instructor' => 'Giảng viên',
                             'admin' => 'Quản trị viên',
                         ])
+                        ->default('student')
+                        ->disabled(fn (?User $record): bool => $record !== null && $record->id === auth()->id())
+                        ->dehydrated()
                         ->required()
                         ->helperText('Thay đổi vai trò có hiệu lực ở lần đăng nhập tiếp theo.')
                         ->columnSpan(1),

@@ -3,11 +3,8 @@
 namespace App\Filament\Resources\Instructors\Pages;
 
 use App\Filament\Resources\Instructors\InstructorResource;
-use App\Models\User;
-use Filament\Actions\Action;
-use Filament\Actions\DeleteAction;
+use App\Filament\Support\UserAccountActions;
 use Filament\Actions\ViewAction;
-use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 
 class EditInstructor extends EditRecord
@@ -18,64 +15,34 @@ class EditInstructor extends EditRecord
     {
         return [
             ViewAction::make()->label('Xem'),
-
-            Action::make('lockAccount')
-                ->label('Khóa tài khoản')
-                ->icon('heroicon-o-lock-closed')
-                ->color('danger')
-                ->requiresConfirmation()
-                ->modalHeading('Khóa tài khoản giảng viên')
-                ->modalDescription('Giảng viên sẽ không thể đăng nhập hoặc chỉnh sửa khóa học.')
-                ->modalSubmitActionLabel('Khóa tài khoản')
-                ->visible(fn (User $record): bool => $record->status === 'active')
-                ->action(function (User $record): void {
-                    $record->update(['status' => 'locked']);
-                    Notification::make()
-                        ->title('Đã khóa tài khoản giảng viên thành công.')
-                        ->success()
-                        ->send();
-                    $this->refreshFormData(['status']);
-                }),
-
-            Action::make('unlockAccount')
-                ->label('Mở khóa tài khoản')
-                ->icon('heroicon-o-lock-open')
-                ->color('success')
-                ->requiresConfirmation()
-                ->modalHeading('Mở khóa tài khoản giảng viên')
-                ->modalDescription('Các quyền thao tác trên khóa học sẽ được khôi phục ngay lập tức.')
-                ->modalSubmitActionLabel('Mở khóa')
-                ->visible(fn (User $record): bool => $record->status === 'locked')
-                ->action(function (User $record): void {
-                    $record->update(['status' => 'active']);
-                    Notification::make()
-                        ->title('Mở khóa tài khoản giảng viên thành công.')
-                        ->success()
-                        ->send();
-                    $this->refreshFormData(['status']);
-                }),
-
-            DeleteAction::make()
-                ->label('Xóa giảng viên')
-                ->modalHeading('Xóa giảng viên')
-                ->modalDescription('Hành động này không thể hoàn tác. Giảng viên có khóa học đang hoạt động sẽ không thể xóa.')
-                ->before(function (User $record, DeleteAction $action): void {
-                    $hasActiveCourses = $record->taughtCourses()
-                        ->whereNull('deleted_at')
-                        ->where('status', 'published')
-                        ->exists();
-
-                    if ($hasActiveCourses) {
-                        Notification::make()
-                            ->title('Không thể xóa giảng viên đang có khóa học hoạt động.')
-                            ->danger()
-                            ->send();
-
-                        $action->cancel();
-                    }
-                })
-                ->successNotificationTitle('Xóa giảng viên thành công.'),
+            UserAccountActions::changeRoleAction(
+                afterAction: fn () => $this->refreshFormData(['role']),
+            ),
+            UserAccountActions::lockAction(
+                name: 'lockAccount',
+                isInstructor: true,
+                afterAction: fn () => $this->refreshFormData(['status']),
+            ),
+            UserAccountActions::unlockAction(
+                name: 'unlockAccount',
+                isInstructor: true,
+                afterAction: fn () => $this->refreshFormData(['status']),
+            ),
+            UserAccountActions::deleteInstructorAction(label: 'Xóa giảng viên'),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        if ($this->getRecord()->id === auth()->id()) {
+            $data['role'] = $this->getRecord()->role;
+        }
+
+        return $data;
     }
 
     protected function getRedirectUrl(): string

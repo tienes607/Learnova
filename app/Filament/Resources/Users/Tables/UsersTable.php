@@ -2,10 +2,10 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Filament\Support\UserAccountActions;
 use App\Models\User;
-use Filament\Actions\Action;
+use App\Services\UserAccountGovernance;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -16,6 +16,7 @@ use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Collection;
 
 class UsersTable
 {
@@ -146,72 +147,35 @@ class UsersTable
             ->actions([
                 ViewAction::make()->label('Xem'),
                 EditAction::make()->label('Sửa'),
-
-                Action::make('lock')
-                    ->label('Khóa')
-                    ->icon('heroicon-o-lock-closed')
-                    ->color('danger')
-                    ->requiresConfirmation()
-                    ->modalHeading('Khóa tài khoản học viên')
-                    ->modalDescription('Học viên sẽ không thể đăng nhập vào hệ thống sau khi bị khóa.')
-                    ->modalSubmitActionLabel('Khóa tài khoản')
-                    ->visible(fn (User $record): bool => $record->status === 'active')
-                    ->action(function (User $record): void {
-                        $record->update(['status' => 'locked']);
-                        Notification::make()
-                            ->title('Đã khóa tài khoản thành công.')
-                            ->success()
-                            ->send();
-                    }),
-
-                Action::make('unlock')
-                    ->label('Mở khóa')
-                    ->icon('heroicon-o-lock-open')
-                    ->color('success')
-                    ->requiresConfirmation()
-                    ->modalHeading('Mở khóa tài khoản học viên')
-                    ->modalDescription('Tài khoản sẽ được khôi phục trạng thái hoạt động bình thường.')
-                    ->modalSubmitActionLabel('Mở khóa')
-                    ->visible(fn (User $record): bool => $record->status === 'locked')
-                    ->action(function (User $record): void {
-                        $record->update(['status' => 'active']);
-                        Notification::make()
-                            ->title('Mở khóa tài khoản học viên thành công.')
-                            ->success()
-                            ->send();
-                    }),
-
-                DeleteAction::make()
-                    ->label('Xóa')
-                    ->modalHeading('Xóa học viên')
-                    ->modalDescription('Hành động này không thể hoàn tác. Học viên có lịch sử đơn hàng hoặc khóa học đã mua sẽ không thể xóa.')
-                    ->using(function (User $record): void {
-                        $hasOrders = $record->orders()->exists();
-
-                        if ($hasOrders) {
-                            Notification::make()
-                                ->title('Không thể xóa do tài khoản có ràng buộc dữ liệu lịch sử.')
-                                ->danger()
-                                ->send();
-
-                            return;
-                        }
-
-                        $record->delete();
-                        Notification::make()
-                            ->title('Xóa người dùng thành công.')
-                            ->success()
-                            ->send();
-                    }),
+                UserAccountActions::changeRoleAction(),
+                UserAccountActions::lockAction(),
+                UserAccountActions::unlockAction(),
+                UserAccountActions::deleteStudentAction(),
             ])
             ->bulkActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make()
                         ->label('Xóa đã chọn')
                         ->modalHeading('Xóa các học viên đã chọn')
-                        ->modalDescription('Chỉ những học viên không có ràng buộc dữ liệu mới bị xóa.'),
+                        ->modalDescription('Chỉ những học viên không có ràng buộc dữ liệu mới có thể xóa.')
+                        ->before(function (Collection $records, DeleteBulkAction $action): void {
+                            $governance = app(UserAccountGovernance::class);
+                            $hasConstraints = $records->contains(
+                                fn (User $record): bool => $governance->hasStudentDeletionConstraints($record)
+                            );
+
+                            if ($hasConstraints) {
+                                Notification::make()
+                                    ->title('Không thể xóa do tài khoản có ràng buộc dữ liệu lịch sử.')
+                                    ->danger()
+                                    ->send();
+
+                                $action->cancel();
+                            }
+                        }),
                 ]),
             ])
-            ->defaultSort('created_at', 'desc');
+            ->defaultSort('created_at', 'desc')
+            ->emptyStateHeading('Không có kết quả phù hợp.');
     }
 }

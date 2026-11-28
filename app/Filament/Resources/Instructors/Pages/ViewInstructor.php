@@ -3,13 +3,14 @@
 namespace App\Filament\Resources\Instructors\Pages;
 
 use App\Filament\Resources\Instructors\InstructorResource;
+use App\Filament\Support\UserAccountActions;
 use App\Models\Enrollment;
 use App\Models\User;
-use Filament\Actions\Action;
-use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\ImageEntry;
+use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
@@ -17,10 +18,27 @@ use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 class ViewInstructor extends ViewRecord
 {
     protected static string $resource = InstructorResource::class;
+
+    public function mount(int|string $record): void
+    {
+        try {
+            parent::mount($record);
+        } catch (ModelNotFoundException) {
+            Notification::make()
+                ->title('Không tìm thấy thông tin giảng viên.')
+                ->danger()
+                ->send();
+
+            throw new HttpResponseException(redirect(static::getResource()::getUrl('index')));
+        }
+    }
 
     public function infolist(Schema $schema): Schema
     {
@@ -59,7 +77,7 @@ class ViewInstructor extends ViewRecord
                     ->schema([
                         TextEntry::make('courses_count')
                             ->label('Số khóa học')
-                            ->state(fn (User $record): int => $record->taughtCourses()->count()),
+                            ->state(fn (User $record): int => $record->taughtCourses()->whereNull('deleted_at')->count()),
 
                         TextEntry::make('students_count')
                             ->label('Số học viên')
@@ -145,6 +163,61 @@ class ViewInstructor extends ViewRecord
                             ->columnSpanFull(),
                     ]),
             ])->columnSpan(1),
+
+            Section::make('Danh sách khóa học của giảng viên')
+                ->columnSpanFull()
+                ->schema([
+                    RepeatableEntry::make('taughtCourses')
+                        ->hiddenLabel()
+                        ->state(fn (User $record): Collection => $record->taughtCourses()
+                            ->whereNull('deleted_at')
+                            ->with('category')
+                            ->withCount('enrollments')
+                            ->latest('created_at')
+                            ->get())
+                        ->table([
+                            TableColumn::make('Tên khóa học'),
+                            TableColumn::make('Danh mục'),
+                            TableColumn::make('Trạng thái'),
+                            TableColumn::make('Giá'),
+                            TableColumn::make('Học viên'),
+                            TableColumn::make('Ngày tạo'),
+                        ])
+                        ->schema([
+                            TextEntry::make('title'),
+
+                            TextEntry::make('category.name')
+                                ->placeholder('Chưa phân loại'),
+
+                            TextEntry::make('status')
+                                ->badge()
+                                ->color(fn (string $state): string => match ($state) {
+                                    'published' => 'success',
+                                    'pending' => 'warning',
+                                    'approved' => 'info',
+                                    'unpublished', 'rejected' => 'danger',
+                                    default => 'gray',
+                                })
+                                ->formatStateUsing(fn (string $state): string => match ($state) {
+                                    'draft' => 'Nháp',
+                                    'pending' => 'Chờ duyệt',
+                                    'approved' => 'Đã duyệt',
+                                    'published' => 'Đã xuất bản',
+                                    'unpublished' => 'Đã gỡ',
+                                    'rejected' => 'Từ chối',
+                                    default => $state,
+                                }),
+
+                            TextEntry::make('price')
+                                ->money('VND'),
+
+                            TextEntry::make('enrollments_count'),
+
+                            TextEntry::make('created_at')
+                                ->dateTime('d/m/Y H:i'),
+                        ])
+                        ->placeholder('Giảng viên chưa có khóa học nào.'),
+                ]),
         ]);
     }
 
@@ -152,61 +225,10 @@ class ViewInstructor extends ViewRecord
     {
         return [
             EditAction::make()->label('Chỉnh sửa'),
-
-            Action::make('lockAccount')
-                ->label('Khóa tài khoản')
-                ->icon('heroicon-o-lock-closed')
-                ->color('danger')
-                ->requiresConfirmation()
-                ->modalHeading('Khóa tài khoản giảng viên')
-                ->modalDescription('Giảng viên sẽ không thể đăng nhập hoặc chỉnh sửa khóa học.')
-                ->modalSubmitActionLabel('Khóa tài khoản')
-                ->visible(fn (User $record): bool => $record->status === 'active')
-                ->action(function (User $record): void {
-                    $record->update(['status' => 'locked']);
-                    Notification::make()
-                        ->title('Đã khóa tài khoản giảng viên thành công.')
-                        ->success()
-                        ->send();
-                }),
-
-            Action::make('unlockAccount')
-                ->label('Mở khóa tài khoản')
-                ->icon('heroicon-o-lock-open')
-                ->color('success')
-                ->requiresConfirmation()
-                ->modalHeading('Mở khóa tài khoản giảng viên')
-                ->modalDescription('Các quyền thao tác trên khóa học sẽ được khôi phục ngay lập tức.')
-                ->modalSubmitActionLabel('Mở khóa')
-                ->visible(fn (User $record): bool => $record->status === 'locked')
-                ->action(function (User $record): void {
-                    $record->update(['status' => 'active']);
-                    Notification::make()
-                        ->title('Mở khóa tài khoản giảng viên thành công.')
-                        ->success()
-                        ->send();
-                }),
-
-            DeleteAction::make()
-                ->label('Xóa giảng viên')
-                ->modalHeading('Xóa giảng viên')
-                ->modalDescription('Hành động này không thể hoàn tác. Giảng viên có khóa học đang hoạt động sẽ không thể xóa.')
-                ->before(function (User $record, DeleteAction $action): void {
-                    $hasActiveCourses = $record->taughtCourses()
-                        ->whereNull('deleted_at')
-                        ->where('status', 'published')
-                        ->exists();
-
-                    if ($hasActiveCourses) {
-                        Notification::make()
-                            ->title('Không thể xóa giảng viên đang có khóa học hoạt động.')
-                            ->danger()
-                            ->send();
-
-                        $action->cancel();
-                    }
-                })
-                ->successNotificationTitle('Xóa giảng viên thành công.'),
+            UserAccountActions::changeRoleAction(),
+            UserAccountActions::lockAction(name: 'lockAccount', isInstructor: true),
+            UserAccountActions::unlockAction(name: 'unlockAccount', isInstructor: true),
+            UserAccountActions::deleteInstructorAction(label: 'Xóa giảng viên'),
         ];
     }
 }
