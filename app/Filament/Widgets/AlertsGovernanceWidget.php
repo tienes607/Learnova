@@ -7,10 +7,13 @@ use App\Models\CourseSubmission;
 use App\Models\Payout;
 use App\Models\ReviewReport;
 use App\Services\FormatAdminDashboardAlerts;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\Widget;
 
 class AlertsGovernanceWidget extends Widget
 {
+    use InteractsWithPageFilters;
+
     protected static ?int $sort = 7;
 
     protected int|string|array $columnSpan = 'full';

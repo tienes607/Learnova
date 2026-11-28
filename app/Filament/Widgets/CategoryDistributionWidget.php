@@ -2,9 +2,10 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\Category;
 use App\Models\Enrollment;
+use Carbon\Carbon;
 use Filament\Widgets\ChartWidget;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
 /**
  * FR-71 — Thống kê Khóa học / Phân bố chuyên ngành đào tạo
@@ -13,9 +14,17 @@ use Filament\Widgets\ChartWidget;
  */
 class CategoryDistributionWidget extends ChartWidget
 {
+    use InteractsWithPageFilters;
+
     protected ?string $heading = 'Phân bổ Tỷ trọng Chuyên ngành Đào tạo';
 
-    protected ?string $subheading = 'Cơ cấu ghi danh theo danh mục khóa học';
+    protected ?string $description = 'Cơ cấu ghi danh theo danh mục khóa học';
+
+    protected ?string $maxHeight = '300px';
+
+    protected ?string $emptyStateHeading = 'Chưa có dữ liệu ghi danh';
+
+    protected ?string $emptyStateDescription = 'Chưa có lượt ghi danh nào cho các khóa học đã xuất bản.';
 
     protected string $color = 'info';
 
@@ -27,20 +36,27 @@ class CategoryDistributionWidget extends ChartWidget
 
     protected function getData(): array
     {
-        // FR-71: Phân nhóm theo danh mục chính (parent = null), tính số enrollment
-        $categories = Category::query()
-            ->whereNull('parent_id')
-            ->with([
-                'courses' => fn ($q) => $q->whereNull('deleted_at')->where('status', 'published'),
-            ])
+        $startDate = $this->pageFilters['startDate'] ?? null;
+        $endDate = $this->pageFilters['endDate'] ?? null;
+        $categoryId = $this->pageFilters['categoryId'] ?? null;
+
+        // FR-71: Thống kê lượt ghi danh theo danh mục chính của khóa học đã xuất bản
+        $rows = Enrollment::query()
+            ->join('courses', 'enrollments.course_id', '=', 'courses.id')
+            ->join('categories', 'courses.category_id', '=', 'categories.id')
+            ->whereNull('courses.deleted_at')
+            ->where('courses.status', 'published')
+            ->when(filled($startDate), fn ($query) => $query->where('enrollments.enrolled_at', '>=', Carbon::parse((string) $startDate)->startOfDay()))
+            ->when(filled($endDate), fn ($query) => $query->where('enrollments.enrolled_at', '<=', Carbon::parse((string) $endDate)->endOfDay()))
+            ->when(filled($categoryId), fn ($query) => $query->where('categories.id', $categoryId))
+            ->selectRaw('categories.id as category_id, categories.name as category_name, COUNT(enrollments.id) as total_enrollments')
+            ->groupBy('categories.id', 'categories.name')
+            ->orderByDesc('total_enrollments')
             ->get();
 
-        if ($categories->isEmpty()) {
-            // FR-71 MS01: Dữ liệu khóa học trống
-            return [
-                'datasets' => [['label' => 'Chưa có dữ liệu', 'data' => [], 'backgroundColor' => []]],
-                'labels' => [],
-            ];
+        if ($rows->isEmpty()) {
+            // FR-71 MS01: Trả về mảng rỗng để Filament hiển thị empty state thay vì canvas trắng
+            return [];
         }
 
         $colors = [
@@ -57,26 +73,11 @@ class CategoryDistributionWidget extends ChartWidget
         $labels = [];
         $data = [];
         $bgColors = [];
-        $i = 0;
 
-        foreach ($categories as $category) {
-            $courseIds = $category->courses->pluck('id');
-            if ($courseIds->isEmpty()) {
-                continue;
-            }
-
-            $enrollmentCount = Enrollment::query()
-                ->whereIn('course_id', $courseIds)
-                ->count();
-
-            if ($enrollmentCount === 0) {
-                continue;
-            }
-
-            $labels[] = $category->name;
-            $data[] = $enrollmentCount;
-            $bgColors[] = $colors[$i % count($colors)];
-            $i++;
+        foreach ($rows as $index => $row) {
+            $labels[] = $row->category_name;
+            $data[] = (int) $row->total_enrollments;
+            $bgColors[] = $colors[$index % count($colors)];
         }
 
         return [

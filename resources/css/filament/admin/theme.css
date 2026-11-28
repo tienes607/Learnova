@@ -12,5 +12,28 @@
     overflow-wrap: normal;
 }
 
+/*
+ * Đảm bảo các widget chart trong cùng một hàng grid có chiều cao bằng nhau.
+ * fi-wi-chart là Livewire component nên cần target wrapper bên trong.
+ */
+.fi-wi-chart > .fi-section {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.fi-wi-chart > .fi-section > .fi-section-content-ctn {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.fi-wi-chart > .fi-section > .fi-section-content-ctn > .fi-section-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';

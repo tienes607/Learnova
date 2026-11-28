@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Instructors\Pages;
 
 use App\Filament\Resources\Instructors\InstructorResource;
+use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 
 class ListInstructors extends ListRecords
@@ -11,6 +12,8 @@ class ListInstructors extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [
+            CreateAction::make()->label('Thêm giảng viên'),
+        ];
     }
 }

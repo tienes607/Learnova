@@ -3,9 +3,11 @@
 namespace App\Filament\Widgets;
 
 use App\Models\ReviewReport;
+use Carbon\Carbon;
 use Filament\Support\Enums\FontWeight;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\TableWidget as BaseWidget;
 
 /**
@@ -16,6 +18,8 @@ use Filament\Widgets\TableWidget as BaseWidget;
  */
 class AlertsWidget extends BaseWidget
 {
+    use InteractsWithPageFilters;
+
     protected static ?string $heading = 'Cảnh báo cần xử lý gấp';
 
     protected static ?string $subheading = 'Các tác vụ tồn đọng cần thẩm định & xử lý (SLA < 4H)';
@@ -28,11 +32,21 @@ class AlertsWidget extends BaseWidget
 
     public function table(Table $table): Table
     {
+        $startDate = $this->pageFilters['startDate'] ?? null;
+        $endDate = $this->pageFilters['endDate'] ?? null;
+        $categoryId = $this->pageFilters['categoryId'] ?? null;
+
         return $table
             ->query(
                 ReviewReport::query()
                     ->where('status', 'pending')
                     ->with(['review.enrollment.learner:id,name', 'review.enrollment.course:id,title'])
+                    ->when(filled($startDate), fn ($query) => $query->where('created_at', '>=', Carbon::parse((string) $startDate)->startOfDay()))
+                    ->when(filled($endDate), fn ($query) => $query->where('created_at', '<=', Carbon::parse((string) $endDate)->endOfDay()))
+                    ->when(filled($categoryId), fn ($query) => $query->whereHas(
+                        'review.enrollment.course',
+                        fn ($courseQuery) => $courseQuery->where('category_id', $categoryId),
+                    ))
                     ->latest()
             )
             ->columns([

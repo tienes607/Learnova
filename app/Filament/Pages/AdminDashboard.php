@@ -9,13 +9,21 @@ use App\Filament\Widgets\CategoryDistributionWidget;
 use App\Filament\Widgets\EnrollmentChartWidget;
 use App\Filament\Widgets\RecentOrdersWidget;
 use App\Filament\Widgets\RevenueChartWidget;
+use App\Models\Category;
 use App\Services\CreateAdminAnnouncement;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Pages\Page;
+use Filament\Pages\Dashboard;
+use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
+use Filament\Support\Enums\Alignment;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\Widget;
 
@@ -25,8 +33,12 @@ use Filament\Widgets\Widget;
  * Trang tổng quan hiển thị các chỉ số vận hành chính của toàn hệ thống.
  * Chỉ dành cho Quản trị viên.
  */
-class AdminDashboard extends Page
+class AdminDashboard extends Dashboard
 {
+    use HasFiltersForm;
+
+    protected static string $routePath = '/admin-dashboard';
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBarSquare;
 
     protected static ?string $navigationLabel = 'Dashboard';
@@ -42,11 +54,69 @@ class AdminDashboard extends Page
         return false;
     }
 
-    protected string $view = 'filament.pages.admin-dashboard';
-
     public static function canAccess(): bool
     {
         return auth()->check() && auth()->user()->role === 'admin';
+    }
+
+    public function filtersForm(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Section::make()
+                    ->schema([
+                        DatePicker::make('startDate')
+                            ->label('Từ ngày')
+                            ->maxDate(fn (Get $get): mixed => $get('endDate') ?: now()),
+                        DatePicker::make('endDate')
+                            ->label('Đến ngày')
+                            ->minDate(fn (Get $get): mixed => $get('startDate') ?: null)
+                            ->maxDate(now()),
+                        Select::make('orderStatus')
+                            ->label('Trạng thái đơn hàng')
+                            ->placeholder('Chọn trạng thái')
+                            ->options([
+                                'paid' => 'Đã thanh toán',
+                                'pending' => 'Chờ thanh toán',
+                                'cancelled' => 'Đã hủy',
+                                'expired' => 'Hết hạn',
+                            ]),
+                        Select::make('categoryId')
+                            ->label('Danh mục khóa học')
+                            ->placeholder('Chọn danh mục')
+                            ->options(fn (): array => Category::query()
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all())
+                            ->searchable(),
+                    ])
+                    ->columns([
+                        'md' => 2,
+                        'xl' => 4,
+                    ])
+                    ->footerActions([
+                        Action::make('clearFilters')
+                            ->label('Xóa bộ lọc')
+                            ->icon(Heroicon::OutlinedXMark)
+                            ->color('gray')
+                            ->size('sm')
+                            ->disabled(fn (): bool => collect($this->filters ?? [])->filter(fn (mixed $value): bool => filled($value))->isEmpty())
+                            ->action(fn () => $this->clearFilters()),
+                    ])
+                    ->footerActionsAlignment(Alignment::End)
+                    ->columnSpanFull(),
+            ]);
+    }
+
+    public function clearFilters(): void
+    {
+        $this->filters = null;
+
+        if ($this->persistsFiltersInSession()) {
+            session()->forget($this->getFiltersSessionKey());
+        }
+
+        $this->getFiltersForm()->fill();
     }
 
     /**
@@ -109,7 +179,7 @@ class AdminDashboard extends Page
         ];
     }
 
-    public function getColumns(): int|string|array
+    public function getColumns(): int|array
     {
         return 2;
     }

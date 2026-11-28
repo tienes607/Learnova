@@ -2,8 +2,11 @@
 
 namespace App\Filament\Resources\Instructors;
 
+use App\Filament\Resources\Instructors\Pages\CreateInstructor;
+use App\Filament\Resources\Instructors\Pages\EditInstructor;
 use App\Filament\Resources\Instructors\Pages\ListInstructors;
 use App\Filament\Resources\Instructors\Pages\ViewInstructor;
+use App\Filament\Resources\Instructors\Schemas\InstructorForm;
 use App\Filament\Resources\Instructors\Tables\InstructorsTable;
 use App\Models\User;
 use BackedEnum;
@@ -36,7 +39,7 @@ class InstructorResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        return $schema->components([]);
+        return InstructorForm::configure($schema);
     }
 
     public static function table(Table $table): Table
@@ -58,7 +61,9 @@ class InstructorResource extends Resource
     {
         return [
             'index' => ListInstructors::route('/'),
+            'create' => CreateInstructor::route('/create'),
             'view' => ViewInstructor::route('/{record}'),
+            'edit' => EditInstructor::route('/{record}/edit'),
         ];
     }
 }
