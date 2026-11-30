@@ -2,8 +2,8 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\EnrollmentReportDateRange;
 use App\Models\Enrollment;
-use Carbon\Carbon;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
@@ -36,9 +36,11 @@ class CategoryDistributionWidget extends ChartWidget
 
     protected function getData(): array
     {
-        $startDate = $this->pageFilters['startDate'] ?? null;
-        $endDate = $this->pageFilters['endDate'] ?? null;
+        [$start, $end] = EnrollmentReportDateRange::fromFilters($this->pageFilters);
         $categoryId = $this->pageFilters['categoryId'] ?? null;
+        $hasDateFilter = filled($this->pageFilters['startDate'] ?? null)
+            || filled($this->pageFilters['endDate'] ?? null)
+            || filled($this->pageFilters['period'] ?? null);
 
         // FR-71: Thống kê lượt ghi danh theo danh mục chính của khóa học đã xuất bản
         $rows = Enrollment::query()
@@ -46,8 +48,7 @@ class CategoryDistributionWidget extends ChartWidget
             ->join('categories', 'courses.category_id', '=', 'categories.id')
             ->whereNull('courses.deleted_at')
             ->where('courses.status', 'published')
-            ->when(filled($startDate), fn ($query) => $query->where('enrollments.enrolled_at', '>=', Carbon::parse((string) $startDate)->startOfDay()))
-            ->when(filled($endDate), fn ($query) => $query->where('enrollments.enrolled_at', '<=', Carbon::parse((string) $endDate)->endOfDay()))
+            ->when($hasDateFilter, fn ($query) => $query->whereBetween('enrollments.enrolled_at', [$start, $end]))
             ->when(filled($categoryId), fn ($query) => $query->where('categories.id', $categoryId))
             ->selectRaw('categories.id as category_id, categories.name as category_name, COUNT(enrollments.id) as total_enrollments')
             ->groupBy('categories.id', 'categories.name')

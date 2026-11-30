@@ -186,6 +186,27 @@ class ViewCourse extends ViewRecord
                     ]),
             ])->columnSpan(1),
 
+            Section::make('Yêu cầu kiểm duyệt đang chờ')
+                ->columnSpanFull()
+                ->columns(3)
+                ->visible(fn (Course $record): bool => $record->hasPendingSubmission())
+                ->schema([
+                    TextEntry::make('pendingSubmission.revision.version_no')
+                        ->label('Phiên bản gửi duyệt')
+                        ->badge()
+                        ->color('warning')
+                        ->formatStateUsing(fn (?int $state): string => $state !== null ? 'v'.$state : '—'),
+
+                    TextEntry::make('pendingSubmission.submitter.name')
+                        ->label('Người gửi duyệt')
+                        ->placeholder('—'),
+
+                    TextEntry::make('pendingSubmission.submitted_at')
+                        ->label('Thời gian gửi')
+                        ->dateTime('d/m/Y H:i')
+                        ->placeholder('—'),
+                ]),
+
             Section::make('Xem trước nội dung chương trình học')
                 ->columnSpanFull()
                 ->schema([

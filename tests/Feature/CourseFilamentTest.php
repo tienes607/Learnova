@@ -14,10 +14,13 @@ use App\Models\LessonAsset;
 use App\Models\Order;
 use App\Models\Section;
 use App\Models\User;
+use App\Notifications\CourseApprovedNotification;
+use App\Notifications\CourseRejectedNotification;
 use App\Policies\CoursePolicy;
 use App\Services\CourseGovernance;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 uses(DatabaseTransactions::class);
@@ -563,4 +566,100 @@ test('admin can soft-delete clean courses and cannot delete courses with enrollm
         ->callTableBulkAction('delete', [$orderedCourse]);
 
     expect($orderedCourse->fresh()->deleted_at)->toBeNull();
+});
+
+test('pending courses tab and navigation filter only courses with pending submissions', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+
+    $pendingCourse = Course::factory()->for($instructor, 'instructor')->create([
+        'title' => 'Pending Review Course',
+        'status' => 'draft',
+    ]);
+    $pendingRevision = CourseRevision::factory()->for($pendingCourse)->create();
+    $pendingSubmission = new CourseSubmission;
+    $pendingSubmission->forceFill([
+        'course_id' => $pendingCourse->id,
+        'revision_id' => $pendingRevision->id,
+        'submitted_by' => $instructor->id,
+        'status' => 'pending',
+        'submitted_at' => now(),
+    ])->save();
+
+    $draftCourse = Course::factory()->for($instructor, 'instructor')->create([
+        'title' => 'Plain Draft Course',
+        'status' => 'draft',
+    ]);
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class, ['activeTab' => 'pending'])
+        ->assertCanSeeTableRecords([$pendingCourse])
+        ->assertCanNotSeeTableRecords([$draftCourse]);
+
+    $this->actingAs($admin)
+        ->get('/admin/courses?tab=pending')
+        ->assertOk()
+        ->assertSee('Pending Review Course')
+        ->assertSee(route('filament.admin.resources.courses.index', ['tab' => 'pending'], false));
+});
+
+test('approving pending course notifies instructor via database and mail channels', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+    $course = Course::factory()->for($instructor, 'instructor')->create([
+        'title' => 'Approved Notification Course',
+        'status' => 'draft',
+        'price' => 450000,
+    ]);
+    $revision = CourseRevision::factory()->for($course)->create();
+    $submission = new CourseSubmission;
+    $submission->forceFill([
+        'course_id' => $course->id,
+        'revision_id' => $revision->id,
+        'submitted_by' => $instructor->id,
+        'status' => 'pending',
+        'submitted_at' => now(),
+    ])->save();
+
+    Notification::fake();
+
+    app(CourseGovernance::class)->approve($admin, $course);
+
+    Notification::assertSentTo(
+        $instructor,
+        CourseApprovedNotification::class,
+        function (CourseApprovedNotification $notification, array $channels) use ($course, $submission): bool {
+            return $channels === ['database', 'mail']
+                && $notification->course->id === $course->id
+                && $notification->submission->id === $submission->id;
+        },
+    );
+});
+
+test('rejecting pending course persists feedback notification and notifies instructor with reason', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+    $course = Course::factory()->for($instructor, 'instructor')->create([
+        'title' => 'Rejected Notification Course',
+        'status' => 'draft',
+    ]);
+    $revision = CourseRevision::factory()->for($course)->create();
+    $submission = new CourseSubmission;
+    $submission->forceFill([
+        'course_id' => $course->id,
+        'revision_id' => $revision->id,
+        'submitted_by' => $instructor->id,
+        'status' => 'pending',
+        'submitted_at' => now(),
+    ])->save();
+
+    app(CourseGovernance::class)->reject($admin, $course, 'Can bo sung bai tap thuc hanh');
+
+    $dbNotification = $instructor->notifications()->latest('created_at')->first();
+
+    expect($dbNotification)->not->toBeNull()
+        ->and($dbNotification->type)->toBe(CourseRejectedNotification::class)
+        ->and($dbNotification->data['course_id'])->toBe($course->id)
+        ->and($dbNotification->data['status'])->toBe('rejected')
+        ->and($dbNotification->data['reason'])->toBe('Can bo sung bai tap thuc hanh');
 });

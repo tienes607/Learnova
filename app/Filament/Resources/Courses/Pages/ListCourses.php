@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\Widgets\CourseManagementOverview;
 use App\Models\CourseSubmission;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -15,6 +16,13 @@ class ListCourses extends ListRecords
     protected function getHeaderActions(): array
     {
         return [];
+    }
+
+    protected function getHeaderWidgets(): array
+    {
+        return [
+            CourseManagementOverview::class,
+        ];
     }
 
     public function getTabs(): array

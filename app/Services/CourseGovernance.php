@@ -9,6 +9,9 @@ use App\Models\Lesson;
 use App\Models\LessonAsset;
 use App\Models\Section;
 use App\Models\User;
+use App\Notifications\CourseApprovedNotification;
+use App\Notifications\CourseRejectedNotification;
+use Illuminate\Notifications\Notification as BaseNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -19,7 +22,7 @@ class CourseGovernance
     {
         $this->assertActiveAdmin($actor);
 
-        return DB::transaction(function () use ($actor, $course, $submission): CourseSubmission {
+        $approvedSubmission = DB::transaction(function () use ($actor, $course, $submission): CourseSubmission {
             $freshCourse = Course::query()
                 ->whereKey($course->id)
                 ->whereNull('deleted_at')
@@ -98,6 +101,17 @@ class CourseGovernance
 
             return $pendingSubmission;
         });
+
+        $approvedSubmission->loadMissing(['course.instructor', 'submitter']);
+
+        if ($approvedSubmission->course instanceof Course) {
+            $this->notifySubmissionRecipients(
+                $approvedSubmission,
+                new CourseApprovedNotification($approvedSubmission->course, $approvedSubmission),
+            );
+        }
+
+        return $approvedSubmission;
     }
 
     public function reject(User $actor, Course $course, string $reason, ?CourseSubmission $submission = null): CourseSubmission
@@ -110,7 +124,7 @@ class CourseGovernance
             throw new InvalidArgumentException('Vui lòng nhập lý do từ chối khóa học.');
         }
 
-        return DB::transaction(function () use ($actor, $course, $cleanReason, $submission): CourseSubmission {
+        $rejectedSubmission = DB::transaction(function () use ($actor, $course, $cleanReason, $submission): CourseSubmission {
             $freshCourse = Course::query()
                 ->whereKey($course->id)
                 ->whereNull('deleted_at')
@@ -160,6 +174,17 @@ class CourseGovernance
 
             return $pendingSubmission;
         });
+
+        $rejectedSubmission->loadMissing(['course.instructor', 'submitter']);
+
+        if ($rejectedSubmission->course instanceof Course) {
+            $this->notifySubmissionRecipients(
+                $rejectedSubmission,
+                new CourseRejectedNotification($rejectedSubmission->course, $rejectedSubmission, $cleanReason),
+            );
+        }
+
+        return $rejectedSubmission;
     }
 
     public function publish(User $actor, Course $course): Course
@@ -519,5 +544,16 @@ class CourseGovernance
             'occurred_at' => $now,
             'created_at' => $now,
         ]);
+    }
+
+    protected function notifySubmissionRecipients(CourseSubmission $submission, BaseNotification $notification): void
+    {
+        $recipients = collect([$submission->course?->instructor, $submission->submitter])
+            ->filter(fn (?User $user): bool => $user instanceof User && $user->deleted_at === null)
+            ->unique('id');
+
+        foreach ($recipients as $recipient) {
+            $recipient->notify($notification);
+        }
     }
 }

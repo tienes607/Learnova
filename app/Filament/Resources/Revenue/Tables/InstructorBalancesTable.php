@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Revenue\Tables;
 use App\Models\Payout;
 use App\Models\RevenueAllocation;
 use App\Models\User;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\BadgeColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -63,7 +64,9 @@ class InstructorBalancesTable
                     ]),
             ])
             ->actions([
-                ViewAction::make()->label('Chi tiết'),
+                ActionGroup::make([
+                    ViewAction::make()->label('Chi tiết'),
+                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->defaultSort('name');
     }

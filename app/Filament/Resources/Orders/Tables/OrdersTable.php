@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Orders\Tables;
 
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\BadgeColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -90,7 +91,9 @@ class OrdersTable
                     ]),
             ])
             ->actions([
-                ViewAction::make()->label('Chi tiết'),
+                ActionGroup::make([
+                    ViewAction::make()->label('Chi tiết'),
+                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->defaultSort('created_at', 'desc')
             ->recordUrl(fn ($record) => route('filament.admin.resources.orders.view', ['record' => $record]));

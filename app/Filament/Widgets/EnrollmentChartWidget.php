@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\EnrollmentReportDateRange;
 use App\Models\Enrollment;
 use Carbon\Carbon;
 use Filament\Widgets\ChartWidget;
@@ -17,25 +18,17 @@ class EnrollmentChartWidget extends ChartWidget
 
     protected ?string $maxHeight = '300px';
 
+    protected ?string $emptyStateHeading = 'Chưa có lượt ghi danh trong kỳ';
+
+    protected ?string $emptyStateDescription = 'Chọn khoảng thời gian khác để xem xu hướng ghi danh.';
+
     protected string $color = 'primary';
 
     protected static ?int $sort = 5;
 
-    protected int|string|array $columnSpan = 1;
+    protected int|string|array $columnSpan = 'full';
 
     protected static bool $isLazy = true;
-
-    // Mặc định 30 ngày theo FR-72 error state
-    public ?string $filter = 'month';
-
-    protected function getFilters(): ?array
-    {
-        return [
-            'month' => '30 ngày',
-            'quarter' => '3 tháng',
-            'year' => '12 tháng',
-        ];
-    }
 
     protected function getData(): array
     {
@@ -59,6 +52,10 @@ class EnrollmentChartWidget extends ChartWidget
             ->orderBy('period')
             ->get()
             ->keyBy('period');
+
+        if ($enrollmentsByDate->isEmpty()) {
+            return [];
+        }
 
         $labels = [];
         $data = [];
@@ -173,31 +170,14 @@ class EnrollmentChartWidget extends ChartWidget
      */
     private function getDateRange(): array
     {
-        $startDate = $this->pageFilters['startDate'] ?? null;
-        $endDate = $this->pageFilters['endDate'] ?? null;
-
-        if (filled($startDate) || filled($endDate)) {
-            $end = filled($endDate) ? Carbon::parse((string) $endDate)->endOfDay() : Carbon::now();
-            $start = filled($startDate)
-                ? Carbon::parse((string) $startDate)->startOfDay()
-                : $end->copy()->subDays(29)->startOfDay();
-            $days = $start->diffInDays($end);
-
-            $groupBy = match (true) {
-                $days > 180 => 'month',
-                $days > 45 => 'week',
-                default => 'day',
-            };
-
-            return [$start, $end, $groupBy];
-        }
-
-        $end = Carbon::now();
-
-        return match ($this->filter) {
-            'quarter' => [now()->subDays(89)->startOfDay(), $end, 'week'],
-            'year' => [now()->subDays(364)->startOfDay(), $end, 'month'],
-            default => [now()->subDays(29)->startOfDay(), $end, 'day'],
+        [$start, $end] = EnrollmentReportDateRange::fromFilters($this->pageFilters);
+        $days = $start->diffInDays($end);
+        $groupBy = match (true) {
+            $days > 180 => 'month',
+            $days > 45 => 'week',
+            default => 'day',
         };
+
+        return [$start, $end, $groupBy];
     }
 }

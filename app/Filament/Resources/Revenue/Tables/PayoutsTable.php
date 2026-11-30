@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Revenue\Tables;
 
 use App\Models\Payout;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\BadgeColumn;
@@ -86,30 +87,32 @@ class PayoutsTable
                     ]),
             ])
             ->actions([
-                ViewAction::make()->label('Chi tiết'),
+                ActionGroup::make([
+                    ViewAction::make()->label('Chi tiết'),
 
-                Action::make('confirm_payout')
-                    ->label('Xác nhận đã chi')
-                    ->icon('heroicon-o-check-circle')
-                    ->color('success')
-                    ->visible(fn (Payout $record): bool => $record->status === 'pending')
-                    ->requiresConfirmation()
-                    ->modalHeading('Xác nhận đã chi trả')
-                    ->modalDescription('Xác nhận rằng khoản chi trả này đã được thực hiện thành công?')
-                    ->modalSubmitActionLabel('Xác nhận')
-                    ->action(function (Payout $record): void {
-                        $record->update([
-                            'status' => 'completed',
-                            'confirmed_by' => auth()->id(),
-                            'confirmed_at' => now(),
-                            'paid_at' => now(),
-                        ]);
+                    Action::make('confirm_payout')
+                        ->label('Xác nhận đã chi')
+                        ->icon('heroicon-o-check-circle')
+                        ->color('success')
+                        ->visible(fn (Payout $record): bool => $record->status === 'pending')
+                        ->requiresConfirmation()
+                        ->modalHeading('Xác nhận đã chi trả')
+                        ->modalDescription('Xác nhận rằng khoản chi trả này đã được thực hiện thành công?')
+                        ->modalSubmitActionLabel('Xác nhận')
+                        ->action(function (Payout $record): void {
+                            $record->update([
+                                'status' => 'completed',
+                                'confirmed_by' => auth()->id(),
+                                'confirmed_at' => now(),
+                                'paid_at' => now(),
+                            ]);
 
-                        Notification::make()
-                            ->title('Đã xác nhận chi trả thành công.')
-                            ->success()
-                            ->send();
-                    }),
+                            Notification::make()
+                                ->title('Đã xác nhận chi trả thành công.')
+                                ->success()
+                                ->send();
+                        }),
+                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->defaultSort('created_at', 'desc');
     }

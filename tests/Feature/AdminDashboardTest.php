@@ -35,6 +35,19 @@ test('admin can access the admin dashboard', function () {
         ->assertSee('Tạo thông báo toàn sàn');
 });
 
+test('admin layout places search and the authenticated name in the sidebar without a topbar', function () {
+    $admin = User::factory()->admin()->create([
+        'name' => 'Le Minh Anh',
+    ]);
+
+    $response = $this->actingAs($admin)->get('/admin/admin-dashboard');
+
+    $response->assertOk()
+        ->assertSee('Le Minh Anh')
+        ->assertDontSee('fi-topbar')
+        ->assertSee('fi-sidebar-header-controls');
+});
+
 /**
  * FR-67: Chỉ admin được truy cập dashboard.
  */

@@ -26,6 +26,7 @@ class CourseManagementActions
             ->modalHeading('Duyệt khóa học')
             ->modalDescription('Khóa học sẽ được duyệt và tự động xuất bản công khai cho học viên.')
             ->modalSubmitActionLabel('Xác nhận duyệt')
+            ->authorize('approve')
             ->visible(fn (Course $record): bool => $record->hasPendingSubmission())
             ->action(function (Course $record) use ($afterAction): void {
                 $actor = auth()->user();
@@ -79,6 +80,7 @@ class CourseManagementActions
                         'required' => 'Vui lòng nhập lý do từ chối khóa học.',
                     ]),
             ])
+            ->authorize('reject')
             ->visible(fn (Course $record): bool => $record->hasPendingSubmission())
             ->action(function (Course $record, array $data) use ($afterAction): void {
                 $actor = auth()->user();

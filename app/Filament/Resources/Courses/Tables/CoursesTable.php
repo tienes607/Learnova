@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Course;
 use App\Models\User;
 use App\Services\CourseGovernance;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -203,13 +204,15 @@ class CoursesTable
                     ]),
             ])
             ->actions([
-                ViewAction::make()->label('Xem'),
-                EditAction::make()->label('Sửa'),
-                CourseManagementActions::approveAction(),
-                CourseManagementActions::rejectAction(),
-                CourseManagementActions::publishAction(),
-                CourseManagementActions::unpublishAction(),
-                CourseManagementActions::deleteAction(),
+                ActionGroup::make([
+                    ViewAction::make()->label('Xem'),
+                    EditAction::make()->label('Sửa'),
+                    CourseManagementActions::approveAction(),
+                    CourseManagementActions::rejectAction(),
+                    CourseManagementActions::publishAction(),
+                    CourseManagementActions::unpublishAction(),
+                    CourseManagementActions::deleteAction(),
+                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->bulkActions([
                 BulkActionGroup::make([

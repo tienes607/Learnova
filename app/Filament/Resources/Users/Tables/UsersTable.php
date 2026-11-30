@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Users\Tables;
 use App\Filament\Support\UserAccountActions;
 use App\Models\User;
 use App\Services\UserAccountGovernance;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -145,12 +146,14 @@ class UsersTable
                     ]),
             ])
             ->actions([
-                ViewAction::make()->label('Xem'),
-                EditAction::make()->label('Sửa'),
-                UserAccountActions::changeRoleAction(),
-                UserAccountActions::lockAction(),
-                UserAccountActions::unlockAction(),
-                UserAccountActions::deleteStudentAction(),
+                ActionGroup::make([
+                    ViewAction::make()->label('Xem'),
+                    EditAction::make()->label('Sửa'),
+                    UserAccountActions::changeRoleAction(),
+                    UserAccountActions::lockAction(),
+                    UserAccountActions::unlockAction(),
+                    UserAccountActions::deleteStudentAction(),
+                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->bulkActions([
                 BulkActionGroup::make([

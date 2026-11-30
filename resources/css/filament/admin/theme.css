@@ -35,5 +35,30 @@
     justify-content: center;
 }
 
+.fi-sidebar-nav {
+    scrollbar-color: rgb(120 120 130 / 45%) transparent;
+    scrollbar-width: thin;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar {
+    width: 8px;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background: rgb(120 120 130 / 45%);
+    background-clip: padding-box;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-thumb:hover {
+    background: rgb(160 160 170 / 70%);
+    background-clip: padding-box;
+}
+
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';

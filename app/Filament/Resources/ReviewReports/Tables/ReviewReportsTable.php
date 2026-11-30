@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ReviewReports\Tables;
 
 use App\Models\ReviewReport;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
@@ -74,61 +75,63 @@ class ReviewReportsTable
                     ]),
             ])
             ->actions([
-                ViewAction::make()->label('Xem'),
+                ActionGroup::make([
+                    ViewAction::make()->label('Xem'),
 
-                Action::make('resolve_remove')
-                    ->label('Gỡ Review')
-                    ->icon('heroicon-o-trash')
-                    ->color('danger')
-                    ->modalHeading('Gỡ Review vi phạm')
-                    ->modalDescription('Review sẽ bị ẩn. Vui lòng nhập kết quả xử lý.')
-                    ->form([
-                        Textarea::make('resolution')
-                            ->label('Kết quả xử lý')
-                            ->required()
-                            ->rows(3)
-                            ->placeholder('Mô tả kết quả xử lý báo cáo...'),
-                    ])
-                    ->visible(fn (ReviewReport $record): bool => $record->status === 'pending')
-                    ->action(function (ReviewReport $record, array $data): void {
-                        $record->update([
-                            'status' => 'resolved',
-                            'resolved_by' => auth()->id(),
-                            'resolved_at' => now(),
-                            'resolution' => $data['resolution'],
-                        ]);
+                    Action::make('resolve_remove')
+                        ->label('Gỡ Review')
+                        ->icon('heroicon-o-trash')
+                        ->color('danger')
+                        ->modalHeading('Gỡ Review vi phạm')
+                        ->modalDescription('Review sẽ bị ẩn. Vui lòng nhập kết quả xử lý.')
+                        ->form([
+                            Textarea::make('resolution')
+                                ->label('Kết quả xử lý')
+                                ->required()
+                                ->rows(3)
+                                ->placeholder('Mô tả kết quả xử lý báo cáo...'),
+                        ])
+                        ->visible(fn (ReviewReport $record): bool => $record->status === 'pending')
+                        ->action(function (ReviewReport $record, array $data): void {
+                            $record->update([
+                                'status' => 'resolved',
+                                'resolved_by' => auth()->id(),
+                                'resolved_at' => now(),
+                                'resolution' => $data['resolution'],
+                            ]);
 
-                        if ($record->review && $record->review->deleted_at === null) {
-                            $record->review->update(['deleted_at' => now()]);
-                        }
+                            if ($record->review && $record->review->deleted_at === null) {
+                                $record->review->update(['deleted_at' => now()]);
+                            }
 
-                        Notification::make()
-                            ->title('Xử lý báo cáo thành công.')
-                            ->success()
-                            ->send();
-                    }),
+                            Notification::make()
+                                ->title('Xử lý báo cáo thành công.')
+                                ->success()
+                                ->send();
+                        }),
 
-                Action::make('dismiss')
-                    ->label('Bỏ qua')
-                    ->icon('heroicon-o-x-circle')
-                    ->color('secondary')
-                    ->requiresConfirmation()
-                    ->modalHeading('Bỏ qua báo cáo')
-                    ->modalDescription('Báo cáo này sẽ được đánh dấu là không hợp lệ.')
-                    ->modalSubmitActionLabel('Bỏ qua')
-                    ->visible(fn (ReviewReport $record): bool => $record->status === 'pending')
-                    ->action(function (ReviewReport $record): void {
-                        $record->update([
-                            'status' => 'dismissed',
-                            'resolved_by' => auth()->id(),
-                            'resolved_at' => now(),
-                        ]);
+                    Action::make('dismiss')
+                        ->label('Bỏ qua')
+                        ->icon('heroicon-o-x-circle')
+                        ->color('secondary')
+                        ->requiresConfirmation()
+                        ->modalHeading('Bỏ qua báo cáo')
+                        ->modalDescription('Báo cáo này sẽ được đánh dấu là không hợp lệ.')
+                        ->modalSubmitActionLabel('Bỏ qua')
+                        ->visible(fn (ReviewReport $record): bool => $record->status === 'pending')
+                        ->action(function (ReviewReport $record): void {
+                            $record->update([
+                                'status' => 'dismissed',
+                                'resolved_by' => auth()->id(),
+                                'resolved_at' => now(),
+                            ]);
 
-                        Notification::make()
-                            ->title('Đã bỏ qua báo cáo.')
-                            ->success()
-                            ->send();
-                    }),
+                            Notification::make()
+                                ->title('Đã bỏ qua báo cáo.')
+                                ->success()
+                                ->send();
+                        }),
+                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->defaultSort('created_at', 'desc');
     }

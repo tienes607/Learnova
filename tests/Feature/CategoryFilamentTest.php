@@ -1,0 +1,198 @@
+<?php
+
+use App\Filament\Resources\Categories\Pages\CreateCategory;
+use App\Filament\Resources\Categories\Pages\EditCategory;
+use App\Filament\Resources\Categories\Pages\ListCategories;
+use App\Models\Category;
+use App\Models\Course;
+use App\Models\User;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Livewire\Livewire;
+
+uses(DatabaseTransactions::class);
+
+test('non-admin cannot access category management', function (): void {
+    $student = User::factory()->create(['role' => 'student']);
+
+    $this->actingAs($student)
+        ->get('/admin/categories')
+        ->assertForbidden();
+});
+
+test('admin can list categories with tree structure info', function (): void {
+    $admin = User::factory()->admin()->create();
+    $root = Category::factory()->create(['name' => 'Lập trình']);
+    $child = Category::factory()->create(['name' => 'PHP', 'parent_id' => null]);
+    $child->parent_id = $root->id;
+    $child->save();
+
+    Livewire::actingAs($admin)
+        ->test(ListCategories::class)
+        ->assertOk()
+        ->assertCanSeeTableRecords([$root, $child]);
+});
+
+test('admin can create a root category and slug is unique', function (): void {
+    $admin = User::factory()->admin()->create();
+
+    Livewire::actingAs($admin)
+        ->test(CreateCategory::class)
+        ->fillForm([
+            'name' => 'Thiết kế đồ họa',
+            'slug' => 'thiet-ke-do-hoa',
+            'description' => 'Danh mục về thiết kế',
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $category = Category::query()->where('slug', 'thiet-ke-do-hoa')->first();
+
+    expect($category)->not->toBeNull()
+        ->and($category->name)->toBe('Thiết kế đồ họa')
+        ->and($category->parent_id)->toBeNull();
+});
+
+test('admin can create a subcategory with a valid parent', function (): void {
+    $admin = User::factory()->admin()->create();
+    $root = Category::factory()->create(['name' => 'Công nghệ']);
+
+    Livewire::actingAs($admin)
+        ->test(CreateCategory::class)
+        ->fillForm([
+            'name' => 'Web Development',
+            'slug' => 'web-development',
+            'parent_id' => $root->id,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $sub = Category::query()->where('slug', 'web-development')->first();
+
+    expect($sub)->not->toBeNull()
+        ->and($sub->parent_id)->toBe($root->id);
+});
+
+test('category name and slug are required on create', function (): void {
+    $admin = User::factory()->admin()->create();
+
+    Livewire::actingAs($admin)
+        ->test(CreateCategory::class)
+        ->fillForm(['name' => '', 'slug' => ''])
+        ->call('create')
+        ->assertHasFormErrors(['name', 'slug']);
+});
+
+test('slug must be unique across categories', function (): void {
+    $admin = User::factory()->admin()->create();
+    Category::factory()->create(['name' => 'Existing', 'slug' => 'existing-slug']);
+
+    Livewire::actingAs($admin)
+        ->test(CreateCategory::class)
+        ->fillForm(['name' => 'Another', 'slug' => 'existing-slug'])
+        ->call('create')
+        ->assertHasFormErrors(['slug']);
+});
+
+test('admin can edit category name and description', function (): void {
+    $admin = User::factory()->admin()->create();
+    $category = Category::factory()->create(['name' => 'Old Name', 'slug' => 'old-name']);
+
+    Livewire::actingAs($admin)
+        ->test(EditCategory::class, ['record' => $category->getRouteKey()])
+        ->fillForm([
+            'name' => 'New Name',
+            'slug' => 'new-name',
+            'description' => 'Updated description',
+            'parent_id' => null,
+        ])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($category->fresh()->name)->toBe('New Name')
+        ->and($category->fresh()->description)->toBe('Updated description');
+});
+
+test('slug must remain unique when editing a different category', function (): void {
+    $admin = User::factory()->admin()->create();
+    Category::factory()->create(['name' => 'Other', 'slug' => 'taken-slug']);
+    $category = Category::factory()->create(['name' => 'Mine', 'slug' => 'mine-slug']);
+
+    Livewire::actingAs($admin)
+        ->test(EditCategory::class, ['record' => $category->getRouteKey()])
+        ->fillForm([
+            'name' => 'Mine Updated',
+            'slug' => 'taken-slug',
+            'parent_id' => null,
+        ])
+        ->call('save')
+        ->assertHasFormErrors(['slug']);
+});
+
+test('admin cannot delete a category that has courses', function (): void {
+    $admin = User::factory()->admin()->create();
+    $category = Category::factory()->create(['name' => 'Has Courses']);
+    Course::factory()->create(['category_id' => $category->id]);
+
+    Livewire::actingAs($admin)
+        ->test(ListCategories::class)
+        ->callTableAction('delete', $category)
+        ->assertNotified();
+
+    expect(Category::find($category->id))->not->toBeNull();
+});
+
+test('admin can delete an empty category with no courses or children', function (): void {
+    $admin = User::factory()->admin()->create();
+    $category = Category::factory()->create(['name' => 'Empty Category']);
+
+    Livewire::actingAs($admin)
+        ->test(ListCategories::class)
+        ->callTableAction('delete', $category)
+        ->assertHasNoTableActionErrors();
+
+    expect(Category::find($category->id))->toBeNull();
+});
+
+test('deleting a parent category moves children to root (parent_id becomes null)', function (): void {
+    $admin = User::factory()->admin()->create();
+    $parent = Category::factory()->create(['name' => 'Parent']);
+    $child = Category::factory()->create(['name' => 'Child']);
+    $child->parent_id = $parent->id;
+    $child->save();
+
+    Livewire::actingAs($admin)
+        ->test(ListCategories::class)
+        ->callTableAction('delete', $parent)
+        ->assertHasNoTableActionErrors();
+
+    expect(Category::find($parent->id))->toBeNull()
+        ->and($child->fresh()->parent_id)->toBeNull();
+});
+
+test('bulk delete is blocked when any selected category has courses', function (): void {
+    $admin = User::factory()->admin()->create();
+    $occupied = Category::factory()->create(['name' => 'Occupied']);
+    $empty = Category::factory()->create(['name' => 'Empty']);
+    Course::factory()->create(['category_id' => $occupied->id]);
+
+    Livewire::actingAs($admin)
+        ->test(ListCategories::class)
+        ->callTableBulkAction('delete', [$occupied, $empty])
+        ->assertNotified();
+
+    expect(Category::find($occupied->id))->not->toBeNull()
+        ->and(Category::find($empty->id))->not->toBeNull();
+});
+
+test('delete action on edit page blocks deletion if category has courses', function (): void {
+    $admin = User::factory()->admin()->create();
+    $category = Category::factory()->create(['name' => 'Protected']);
+    Course::factory()->create(['category_id' => $category->id]);
+
+    Livewire::actingAs($admin)
+        ->test(EditCategory::class, ['record' => $category->getRouteKey()])
+        ->callAction('delete')
+        ->assertNotified();
+
+    expect(Category::find($category->id))->not->toBeNull();
+});

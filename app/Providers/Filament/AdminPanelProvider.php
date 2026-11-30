@@ -7,7 +7,6 @@ use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\CashFlowHistory;
 use App\Filament\Pages\CourseStats;
 use App\Filament\Pages\EnrollmentManagement;
-use App\Filament\Pages\EnrollmentStats;
 use App\Filament\Pages\InstructorQuality;
 use App\Filament\Pages\MomoPayments;
 use App\Filament\Pages\RevenueStats;
@@ -15,9 +14,9 @@ use App\Filament\Pages\ReviewStats;
 use App\Filament\Pages\SystemAuditLog;
 use App\Filament\Pages\SystemStats;
 use App\Filament\Pages\UserStats;
-use App\Filament\Resources\Courses\CourseResource;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Services\AdminDashboardNavigationMetrics;
+use Filament\Enums\GlobalSearchPosition;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -46,6 +45,8 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->brandName('Learnova')
             ->login(Login::class)
+            ->topbar(false)
+            ->globalSearch(position: GlobalSearchPosition::Sidebar)
             ->colors([
                 'primary' => Color::Amber,
             ])
@@ -54,7 +55,6 @@ class AdminPanelProvider extends PanelProvider
                 'Thống kê & Báo cáo',
                 'Người dùng',
                 'Khóa học',
-                'Ghi danh',
                 'Bán hàng',
                 'Đánh giá',
                 'Tài chính',
@@ -85,11 +85,12 @@ class AdminPanelProvider extends PanelProvider
                     ->icon(Heroicon::OutlinedBookOpen)
                     ->sort(4)
                     ->url(fn (): string => CourseStats::getUrl()),
-                NavigationItem::make('Ghi danh')
+                NavigationItem::make('Thống kê ghi danh')
                     ->group('Thống kê & Báo cáo')
                     ->icon(Heroicon::OutlinedAcademicCap)
                     ->sort(5)
-                    ->url(fn (): string => EnrollmentStats::getUrl()),
+                    ->isActiveWhen(fn (): bool => request()->routeIs('filament.admin.pages.enrollment-management'))
+                    ->url(fn (): string => EnrollmentManagement::getUrl()),
                 NavigationItem::make('Đánh giá')
                     ->group('Thống kê & Báo cáo')
                     ->icon(Heroicon::OutlinedStar)
@@ -100,16 +101,6 @@ class AdminPanelProvider extends PanelProvider
                     ->icon(Heroicon::OutlinedAcademicCap)
                     ->sort(7)
                     ->url(fn (): string => InstructorQuality::getUrl()),
-                NavigationItem::make('Chờ duyệt')
-                    ->group('Khóa học')
-                    ->icon(Heroicon::OutlinedClock)
-                    ->sort(2)
-                    ->url(fn (): string => CourseResource::getUrl('index', ['activeTab' => 'pending'])),
-                NavigationItem::make('Quản lý ghi danh')
-                    ->group('Ghi danh')
-                    ->icon(Heroicon::OutlinedAcademicCap)
-                    ->sort(1)
-                    ->url(fn (): string => EnrollmentManagement::getUrl()),
                 NavigationItem::make('Thanh toán MoMo')
                     ->group('Bán hàng')
                     ->icon(Heroicon::OutlinedCreditCard)

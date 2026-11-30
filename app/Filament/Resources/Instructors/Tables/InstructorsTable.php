@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Instructors\Tables;
 use App\Filament\Support\UserAccountActions;
 use App\Models\User;
 use App\Services\UserAccountGovernance;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -101,12 +102,14 @@ class InstructorsTable
                     ]),
             ])
             ->actions([
-                ViewAction::make()->label('Xem'),
-                EditAction::make()->label('Sửa'),
-                UserAccountActions::changeRoleAction(),
-                UserAccountActions::lockAction(isInstructor: true),
-                UserAccountActions::unlockAction(isInstructor: true),
-                UserAccountActions::deleteInstructorAction(),
+                ActionGroup::make([
+                    ViewAction::make()->label('Xem'),
+                    EditAction::make()->label('Sửa'),
+                    UserAccountActions::changeRoleAction(),
+                    UserAccountActions::lockAction(isInstructor: true),
+                    UserAccountActions::unlockAction(isInstructor: true),
+                    UserAccountActions::deleteInstructorAction(),
+                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->bulkActions([
                 BulkActionGroup::make([

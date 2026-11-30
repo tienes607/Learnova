@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Revenue\Tables;
 
 use App\Models\RevenuePolicy;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\BadgeColumn;
@@ -59,11 +60,13 @@ class RevenuePoliciesTable
                     ->sortable(),
             ])
             ->actions([
-                EditAction::make()->label('Sửa'),
+                ActionGroup::make([
+                    EditAction::make()->label('Sửa'),
 
-                DeleteAction::make()
-                    ->label('Xóa')
-                    ->disabled(fn (RevenuePolicy $record): bool => $record->is_default),
+                    DeleteAction::make()
+                        ->label('Xóa')
+                        ->disabled(fn (RevenuePolicy $record): bool => $record->is_default),
+                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->defaultSort('created_at', 'desc');
     }

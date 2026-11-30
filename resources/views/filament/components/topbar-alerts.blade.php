@@ -5,17 +5,23 @@
     $pendingPayouts = (int) ($counts['pendingPayouts'] ?? 0);
 @endphp
 
-<x-filament::dropdown placement="bottom-end" teleport>
+<x-filament::dropdown placement="top-end" teleport>
     <x-slot name="trigger">
-        <x-filament::icon-button
-            color="gray"
-            icon="heroicon-o-bell"
-            icon-size="lg"
-            :badge="$totalAlerts > 0 ? $totalAlerts : null"
-            badge-color="danger"
-            label="Cảnh báo vận hành"
-            tooltip="Cảnh báo vận hành"
-        />
+        <button
+            type="button"
+            aria-label="Thông báo vận hành"
+            class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-sm font-medium text-gray-700 transition hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 dark:text-gray-200 dark:hover:bg-white/5"
+        >
+            <x-filament::icon icon="heroicon-o-bell" class="size-5 shrink-0 text-gray-500 dark:text-gray-400" />
+
+            <span x-show="$store.sidebar.isOpen" class="min-w-0 flex-1 truncate">Thông báo</span>
+
+            @if ($totalAlerts > 0)
+                <span class="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:bg-rose-400/15 dark:text-rose-300">
+                    {{ $totalAlerts }}
+                </span>
+            @endif
+        </button>
     </x-slot>
 
     <x-filament::dropdown.header icon="heroicon-o-bell-alert" :color="$totalAlerts > 0 ? 'warning' : 'gray'">
@@ -25,7 +31,7 @@
     <x-filament::dropdown.list>
         <x-filament::dropdown.list.item
             tag="a"
-            :href="route('filament.admin.resources.courses.index', ['activeTab' => 'pending'])"
+            :href="route('filament.admin.resources.courses.index', ['tab' => 'pending'])"
             icon="heroicon-o-book-open"
             :badge="$pendingCourses"
             :badge-color="$pendingCourses > 0 ? 'warning' : 'gray'"
