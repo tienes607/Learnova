@@ -27,7 +27,10 @@ class ViewReview extends ViewRecord
                 ->modalSubmitActionLabel('Xóa')
                 ->visible(fn (): bool => $this->record->deleted_at === null)
                 ->action(function (): void {
-                    $this->record->update(['deleted_at' => now()]);
+                    $this->record->update([
+                        'status' => 'deleted',
+                        'deleted_at' => now(),
+                    ]);
                     Notification::make()
                         ->title('Đã xóa review vi phạm thành công.')
                         ->success()
@@ -53,11 +56,13 @@ class ViewReview extends ViewRecord
                         ->formatStateUsing(fn (string $state): string => match ($state) {
                             'published' => 'Hiển thị',
                             'hidden' => 'Đã ẩn',
+                            'deleted' => 'Đã gỡ',
                             default => $state,
                         })
                         ->color(fn (string $state): string => match ($state) {
                             'published' => 'success',
                             'hidden' => 'danger',
+                            'deleted' => 'gray',
                             default => 'secondary',
                         }),
 

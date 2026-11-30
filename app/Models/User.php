@@ -60,7 +60,11 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->role === 'admin' && $this->status === 'active';
+        return $this->status === 'active' && match ($panel->getId()) {
+            'admin' => $this->role === 'admin',
+            'instructor' => $this->role === 'instructor',
+            default => false,
+        };
     }
 
     public function isActive(): bool

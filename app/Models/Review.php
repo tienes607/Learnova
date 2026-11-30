@@ -14,7 +14,7 @@ class Review extends Model
     use SoftDeletes;
 
     /**
-     * The status/deleted_at transition and moderation restoration are not approved yet.
+     * Moderation removal must update `status` and `deleted_at` together.
      */
     public function delete(): ?bool
     {

@@ -101,7 +101,10 @@ class ReviewReportsTable
                             ]);
 
                             if ($record->review && $record->review->deleted_at === null) {
-                                $record->review->update(['deleted_at' => now()]);
+                                $record->review->update([
+                                    'status' => 'deleted',
+                                    'deleted_at' => now(),
+                                ]);
                             }
 
                             Notification::make()

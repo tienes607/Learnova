@@ -4,7 +4,6 @@ namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Widgets\CourseManagementOverview;
-use App\Models\CourseSubmission;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,10 +26,7 @@ class ListCourses extends ListRecords
 
     public function getTabs(): array
     {
-        $pendingCount = CourseSubmission::query()
-            ->where('status', 'pending')
-            ->whereHas('course', fn (Builder $query): Builder => $query->whereNull('deleted_at'))
-            ->count();
+        $pendingCount = CourseResource::getPendingSubmissionCount();
 
         return [
             'all' => Tab::make('Tất cả'),

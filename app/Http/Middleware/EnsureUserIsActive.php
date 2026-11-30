@@ -25,9 +25,11 @@ class EnsureUserIsActive
                 return response()->json(['message' => 'Tài khoản của bạn đã bị khóa.'], 403);
             }
 
-            $redirectTo = $request->is('admin', 'admin/*')
-                ? route('filament.admin.auth.login')
-                : route('home');
+            $redirectTo = match (true) {
+                $request->is('admin', 'admin/*') => route('filament.admin.auth.login'),
+                $request->is('instructor', 'instructor/*') => route('filament.instructor.auth.login'),
+                default => route('home'),
+            };
 
             return redirect($redirectTo)->withErrors([
                 'email' => 'Tài khoản của bạn đã bị khóa.',

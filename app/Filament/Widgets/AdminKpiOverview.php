@@ -6,9 +6,9 @@ use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\FinancialAdjustment;
 use App\Models\Payment;
-use App\Models\Review;
 use App\Models\ReviewReport;
 use App\Models\User;
+use App\Services\ReviewStatsMetrics;
 use Carbon\Carbon;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget;
@@ -133,18 +133,10 @@ class AdminKpiOverview extends StatsOverviewWidget
             ))
             ->count();
 
-        // FR-73 BR01: Rating trung bình làm tròn đến 1 chữ số thập phân
-        $reviewsQuery = Review::query()
-            ->whereNull('deleted_at')
-            ->when($start, fn ($query) => $query->where('created_at', '>=', $start))
-            ->when($end, fn ($query) => $query->where('created_at', '<=', $end))
-            ->when(filled($categoryId), fn ($query) => $query->whereHas(
-                'enrollment.course',
-                fn ($courseQuery) => $courseQuery->where('category_id', $categoryId),
-            ));
-
-        $avgRating = round((clone $reviewsQuery)->avg('rating') ?? 0, 1);
-        $totalReviews = (clone $reviewsQuery)->count();
+        // FR-73 BR01: Dùng chung cách tính và làm tròn với báo cáo đánh giá.
+        $reviewSummary = app(ReviewStatsMetrics::class)->summary($start, $end, $categoryId);
+        $avgRating = $reviewSummary['average_rating'];
+        $totalReviews = $reviewSummary['total_reviews'];
 
         // Sparkline: Doanh thu 12 tháng gần nhất (theo tháng)
         $revenueChart = $this->getMonthlyRevenueChart($orderStatus, $categoryId);

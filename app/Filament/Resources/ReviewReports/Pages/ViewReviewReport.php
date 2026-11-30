@@ -39,7 +39,10 @@ class ViewReviewReport extends ViewRecord
                     ]);
 
                     if ($this->record->review && $this->record->review->deleted_at === null) {
-                        $this->record->review->update(['deleted_at' => now()]);
+                        $this->record->review->update([
+                            'status' => 'deleted',
+                            'deleted_at' => now(),
+                        ]);
                     }
 
                     Notification::make()

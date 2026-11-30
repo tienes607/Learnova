@@ -19,15 +19,15 @@ class ReviewReportResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedFlag;
 
-    protected static ?string $navigationLabel = 'Report review';
+    protected static ?string $navigationLabel = 'Báo cáo vi phạm';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Đánh giá';
+    protected static string|UnitEnum|null $navigationGroup = 'Kiểm duyệt đánh giá';
 
     protected static ?int $navigationSort = 4;
 
     protected static ?string $modelLabel = 'Báo cáo';
 
-    protected static ?string $pluralModelLabel = 'Báo cáo Review';
+    protected static ?string $pluralModelLabel = 'Báo cáo vi phạm';
 
     public static function getNavigationBadge(): ?string
     {

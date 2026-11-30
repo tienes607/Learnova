@@ -21,7 +21,7 @@ class PayoutResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowUpTray;
 
-    protected static ?string $navigationLabel = 'Chi trả';
+    protected static ?string $navigationLabel = 'Chi trả giảng viên';
 
     protected static string|UnitEnum|null $navigationGroup = 'Tài chính';
 

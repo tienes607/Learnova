@@ -2,27 +2,36 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\Review;
+use App\Services\ReviewStatsMetrics;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class ReviewStatsWidget extends StatsOverviewWidget
 {
+    protected ?string $heading = 'Tổng quan đánh giá';
+
+    protected int|string|array $columnSpan = 'full';
+
     protected static ?int $sort = 6;
 
     protected static bool $isLazy = true;
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
-        $totalReviews = Review::query()->whereNull('deleted_at')->count();
-        $avgRating = round(Review::query()->whereNull('deleted_at')->avg('rating') ?? 0, 1);
+        $summary = app(ReviewStatsMetrics::class)->summary();
+        $totalReviews = $summary['total_reviews'];
 
         return [
-            Stat::make('Tổng Đánh giá', number_format($totalReviews))
+            Stat::make('Tổng số đánh giá', number_format($totalReviews, 0, ',', '.'))
+                ->description($totalReviews > 0 ? 'Đánh giá trong toàn hệ thống.' : 'Chưa có dữ liệu đánh giá.')
                 ->descriptionIcon('heroicon-o-star')
                 ->color('info'),
 
-            Stat::make('Rating Trung bình (★)', $avgRating)
+            Stat::make('Điểm đánh giá trung bình', number_format($summary['average_rating'], 1, ',', '.').' / 5 sao')
+                ->description('Điểm trung bình trên thang 5 sao.')
                 ->descriptionIcon('heroicon-o-chart-bar')
                 ->color('warning'),
         ];

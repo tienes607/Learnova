@@ -11,7 +11,7 @@ class SystemAuditLog extends AdminPlaceholderPage
 
     protected static ?string $slug = 'system-audit-log';
 
-    protected static ?string $navigationLabel = 'Nhật ký hệ thống';
+    protected static ?string $navigationLabel = 'Nhật ký hoạt động';
 
     protected static string|UnitEnum|null $navigationGroup = 'Hệ thống';
 

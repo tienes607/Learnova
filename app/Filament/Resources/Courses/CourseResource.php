@@ -17,6 +17,8 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
+use function Filament\Support\original_request;
+
 class CourseResource extends Resource
 {
     protected static ?string $model = Course::class;
@@ -35,12 +37,17 @@ class CourseResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Khóa học';
 
-    public static function getNavigationBadge(): ?string
+    public static function getPendingSubmissionCount(): int
     {
-        $count = CourseSubmission::query()
+        return CourseSubmission::query()
             ->where('status', 'pending')
             ->whereHas('course', fn (Builder $query): Builder => $query->whereNull('deleted_at'))
             ->count();
+    }
+
+    public static function getNavigationBadge(): ?string
+    {
+        $count = static::getPendingSubmissionCount();
 
         return $count > 0 ? (string) $count : null;
     }
@@ -48,6 +55,16 @@ class CourseResource extends Resource
     public static function getNavigationBadgeColor(): ?string
     {
         return 'warning';
+    }
+
+    public static function getNavigationItems(): array
+    {
+        $items = parent::getNavigationItems();
+
+        $items[0]->isActiveWhen(fn (): bool => original_request()->routeIs(static::getNavigationItemActiveRoutePattern())
+            && original_request()->query('tab') !== 'pending');
+
+        return $items;
     }
 
     public static function form(Schema $schema): Schema

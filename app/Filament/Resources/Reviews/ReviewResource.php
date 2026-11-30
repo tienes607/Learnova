@@ -11,6 +11,8 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use UnitEnum;
 
 class ReviewResource extends Resource
@@ -19,9 +21,9 @@ class ReviewResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedStar;
 
-    protected static ?string $navigationLabel = 'Tất cả review';
+    protected static ?string $navigationLabel = 'Tất cả đánh giá';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Đánh giá';
+    protected static string|UnitEnum|null $navigationGroup = 'Kiểm duyệt đánh giá';
 
     protected static ?int $navigationSort = 3;
 
@@ -37,6 +39,16 @@ class ReviewResource extends Resource
     public static function table(Table $table): Table
     {
         return ReviewsTable::configure($table);
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()
+            ->withTrashed()
+            ->with([
+                'enrollment.learner' => fn (BelongsTo $relation): Builder => $relation->getQuery()->withTrashed(),
+                'enrollment.course' => fn (BelongsTo $relation): Builder => $relation->getQuery()->withTrashed(),
+            ]);
     }
 
     public static function getRelations(): array

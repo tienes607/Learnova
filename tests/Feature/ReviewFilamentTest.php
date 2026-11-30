@@ -82,4 +82,26 @@ test('alerts widget and review filament pages resolve enrollment learner relatio
 
     expect($review->fresh(['enrollment.learner'])->enrollment->learner->is($learner))->toBeTrue();
     expect($report->fresh(['review.enrollment.learner'])->review->enrollment->learner->is($learner))->toBeTrue();
+
+    $learner->delete();
+    $course->delete();
+
+    $this->actingAs($admin)
+        ->get(route('filament.admin.resources.reviews.index'))
+        ->assertSee('Tran Thi Hoc Vien')
+        ->assertSee('Laravel Review Course');
 });
+
+test('reviews use a configured page size or fall back to the default', function (int|string $requestedPageSize, int $expectedPageSize) {
+    $admin = User::factory()->admin()->create();
+
+    $reviews = Livewire::actingAs($admin)->test(ListReviews::class);
+    $reviews->set('tableRecordsPerPage', $requestedPageSize);
+
+    expect($reviews->instance()->getTableRecords()->perPage())->toBe($expectedPageSize);
+})->with([
+    'valid page size' => [5, 5],
+    'page size from the selector' => ['25', 25],
+    'unconfigured page size' => [100, 10],
+    'all records' => ['all', 10],
+]);

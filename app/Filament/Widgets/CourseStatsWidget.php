@@ -2,16 +2,24 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\Course;
+use App\Filament\Support\CourseReportMetrics;
 use Filament\Widgets\ChartWidget;
 
 class CourseStatsWidget extends ChartWidget
 {
-    protected ?string $heading = 'Thống kê Khóa học theo Trạng thái';
+    protected ?string $heading = 'Số khóa học theo trạng thái';
+
+    protected ?string $description = 'Khóa học có yêu cầu duyệt đang chờ được tính vào Chờ duyệt.';
+
+    protected ?string $maxHeight = '300px';
+
+    protected ?string $emptyStateHeading = 'Dữ liệu khóa học trống.';
+
+    protected ?string $emptyStateDescription = 'Chưa có khóa học để tổng hợp.';
 
     protected string $color = 'warning';
 
-    protected static ?int $sort = 4;
+    protected static ?int $sort = 1;
 
     protected int|string|array $columnSpan = 1;
 
@@ -19,35 +27,29 @@ class CourseStatsWidget extends ChartWidget
 
     protected function getData(): array
     {
-        $statuses = ['draft', 'pending', 'approved', 'published', 'unpublished', 'rejected'];
-        $labels = ['Nháp', 'Chờ duyệt', 'Đã duyệt', 'Đã xuất bản', 'Đã gỡ', 'Từ chối'];
+        $distribution = app(CourseReportMetrics::class)->statusDistribution();
+
+        if (array_sum($distribution['counts']) === 0) {
+            return [];
+        }
+
         $colors = [
-            'rgba(100, 116, 139, 0.8)',  // draft - slate
-            'rgba(234, 179, 8, 0.8)',    // pending - yellow
-            'rgba(14, 165, 233, 0.8)',   // approved - sky
-            'rgba(34, 197, 94, 0.8)',    // published - green
-            'rgba(249, 115, 22, 0.8)',   // unpublished - orange
-            'rgba(239, 68, 68, 0.8)',    // rejected - red
+            'rgba(100, 116, 139, 0.8)',
+            'rgba(234, 179, 8, 0.8)',
+            'rgba(34, 197, 94, 0.8)',
+            'rgba(249, 115, 22, 0.8)',
         ];
-
-        $counts = Course::query()
-            ->whereNull('deleted_at')
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
-
-        $data = array_map(fn (string $status) => (int) ($counts[$status] ?? 0), $statuses);
 
         return [
             'datasets' => [
                 [
                     'label' => 'Số khóa học',
-                    'data' => $data,
+                    'data' => $distribution['counts'],
                     'backgroundColor' => $colors,
                     'borderWidth' => 1,
                 ],
             ],
-            'labels' => $labels,
+            'labels' => $distribution['labels'],
         ];
     }
 

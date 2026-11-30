@@ -52,11 +52,13 @@ class ReviewsTable
                     ->colors([
                         'success' => 'published',
                         'danger' => 'hidden',
-                        'secondary' => fn (?string $state): bool => ! in_array($state, ['published', 'hidden']),
+                        'gray' => 'deleted',
+                        'secondary' => fn (?string $state): bool => ! in_array($state, ['published', 'hidden', 'deleted']),
                     ])
                     ->formatStateUsing(fn (string $state): string => match ($state) {
                         'published' => 'Hiển thị',
                         'hidden' => 'Đã ẩn',
+                        'deleted' => 'Đã gỡ',
                         default => $state,
                     }),
 
@@ -70,12 +72,15 @@ class ReviewsTable
                     ->dateTime('d/m/Y H:i')
                     ->sortable(),
             ])
+            ->paginated([5, 10, 25, 50])
+            ->defaultPaginationPageOption(10)
             ->filters([
                 SelectFilter::make('status')
                     ->label('Trạng thái')
                     ->options([
                         'published' => 'Hiển thị',
                         'hidden' => 'Đã ẩn',
+                        'deleted' => 'Đã gỡ',
                     ]),
 
                 SelectFilter::make('rating')
@@ -102,7 +107,10 @@ class ReviewsTable
                         ->modalSubmitActionLabel('Xóa')
                         ->visible(fn (Review $record): bool => $record->deleted_at === null)
                         ->action(function (Review $record): void {
-                            $record->update(['deleted_at' => now()]);
+                            $record->update([
+                                'status' => 'deleted',
+                                'deleted_at' => now(),
+                            ]);
                             Notification::make()
                                 ->title('Đã xóa review vi phạm thành công.')
                                 ->success()

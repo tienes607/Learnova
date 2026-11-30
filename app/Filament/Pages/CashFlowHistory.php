@@ -11,7 +11,7 @@ class CashFlowHistory extends AdminPlaceholderPage
 
     protected static ?string $slug = 'finance/cash-flow';
 
-    protected static ?string $navigationLabel = 'Lịch sử dòng tiền';
+    protected static ?string $navigationLabel = 'Lịch sử doanh thu & chi trả';
 
     protected static string|UnitEnum|null $navigationGroup = 'Tài chính';
 
