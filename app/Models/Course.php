@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Course extends Model
@@ -18,6 +19,8 @@ class Course extends Model
     use SoftDeletes;
 
     protected $fillable = [
+        'instructor_id',
+        'category_id',
         'title',
         'slug',
         'short_description',
@@ -25,6 +28,9 @@ class Course extends Model
         'objectives',
         'prerequisites',
         'level',
+        'price',
+        'sale_price',
+        'currency',
         'thumbnail',
     ];
 
@@ -86,9 +92,40 @@ class Course extends Model
         return $this->hasMany(CourseRevision::class, 'course_id', 'id');
     }
 
+    /**
+     * @return HasMany<CourseSubmission, $this>
+     */
     public function submissions(): HasMany
     {
         return $this->hasMany(CourseSubmission::class, 'course_id', 'id');
+    }
+
+    /**
+     * @return HasOne<CourseSubmission, $this>
+     */
+    public function latestSubmission(): HasOne
+    {
+        return $this->hasOne(CourseSubmission::class, 'course_id', 'id')->latestOfMany('id');
+    }
+
+    /**
+     * @return HasOne<CourseSubmission, $this>
+     */
+    public function pendingSubmission(): HasOne
+    {
+        return $this->hasOne(CourseSubmission::class, 'course_id', 'id')
+            ->ofMany(['id' => 'max'], function ($query): void {
+                $query->where('status', 'pending');
+            });
+    }
+
+    public function hasPendingSubmission(): bool
+    {
+        if ($this->relationLoaded('pendingSubmission')) {
+            return $this->pendingSubmission !== null;
+        }
+
+        return $this->submissions()->where('status', 'pending')->exists();
     }
 
     public function orders(): HasMany

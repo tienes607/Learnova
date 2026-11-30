@@ -2,13 +2,13 @@
 
 namespace App\Filament\Resources\Courses;
 
-use App\Filament\Resources\Courses\Pages\CreateCourse;
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\Pages\ListCourses;
 use App\Filament\Resources\Courses\Pages\ViewCourse;
 use App\Filament\Resources\Courses\Schemas\CourseForm;
 use App\Filament\Resources\Courses\Tables\CoursesTable;
 use App\Models\Course;
+use App\Models\CourseSubmission;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -37,9 +37,9 @@ class CourseResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $count = static::getModel()::query()
-            ->whereNull('deleted_at')
+        $count = CourseSubmission::query()
             ->where('status', 'pending')
+            ->whereHas('course', fn (Builder $query): Builder => $query->whereNull('deleted_at'))
             ->count();
 
         return $count > 0 ? (string) $count : null;
@@ -62,7 +62,14 @@ class CourseResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->whereNull('deleted_at');
+        return parent::getEloquentQuery()
+            ->whereNull('courses.deleted_at')
+            ->with([
+                'instructor',
+                'category',
+                'latestSubmission',
+                'pendingSubmission',
+            ]);
     }
 
     public static function getRelations(): array
@@ -74,7 +81,6 @@ class CourseResource extends Resource
     {
         return [
             'index' => ListCourses::route('/'),
-            'create' => CreateCourse::route('/create'),
             'view' => ViewCourse::route('/{record}'),
             'edit' => EditCourse::route('/{record}/edit'),
         ];

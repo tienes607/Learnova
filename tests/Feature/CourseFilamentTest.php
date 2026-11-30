@@ -1,0 +1,566 @@
+<?php
+
+use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\Resources\Courses\Pages\EditCourse;
+use App\Filament\Resources\Courses\Pages\ListCourses;
+use App\Filament\Resources\Courses\Pages\ViewCourse;
+use App\Models\AuditLog;
+use App\Models\Category;
+use App\Models\Course;
+use App\Models\CourseRevision;
+use App\Models\CourseSubmission;
+use App\Models\Lesson;
+use App\Models\LessonAsset;
+use App\Models\Order;
+use App\Models\Section;
+use App\Models\User;
+use App\Policies\CoursePolicy;
+use App\Services\CourseGovernance;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+
+uses(DatabaseTransactions::class);
+
+test('course policy enforces active admin permissions and denies creation', function () {
+    $policy = new CoursePolicy;
+    $course = new Course;
+
+    $activeAdmin = User::factory()->admin()->create(['status' => 'active']);
+    $lockedAdmin = User::factory()->admin()->create(['status' => 'locked']);
+    $instructor = User::factory()->instructor()->create(['status' => 'active']);
+    $student = User::factory()->create(['role' => 'student', 'status' => 'active']);
+
+    expect($policy->viewAny($activeAdmin))->toBeTrue()
+        ->and($policy->view($activeAdmin, $course))->toBeTrue()
+        ->and($policy->create($activeAdmin))->toBeFalse()
+        ->and($policy->update($activeAdmin, $course))->toBeTrue()
+        ->and($policy->delete($activeAdmin, $course))->toBeTrue()
+        ->and($policy->deleteAny($activeAdmin))->toBeTrue()
+        ->and($policy->approve($activeAdmin, $course))->toBeTrue()
+        ->and($policy->reject($activeAdmin, $course))->toBeTrue()
+        ->and($policy->publish($activeAdmin, $course))->toBeTrue()
+        ->and($policy->unpublish($activeAdmin, $course))->toBeTrue();
+
+    foreach ([$lockedAdmin, $instructor, $student] as $deniedUser) {
+        expect($policy->viewAny($deniedUser))->toBeFalse()
+            ->and($policy->view($deniedUser, $course))->toBeFalse()
+            ->and($policy->create($deniedUser))->toBeFalse()
+            ->and($policy->update($deniedUser, $course))->toBeFalse()
+            ->and($policy->delete($deniedUser, $course))->toBeFalse()
+            ->and($policy->approve($deniedUser, $course))->toBeFalse()
+            ->and($policy->reject($deniedUser, $course))->toBeFalse()
+            ->and($policy->publish($deniedUser, $course))->toBeFalse()
+            ->and($policy->unpublish($deniedUser, $course))->toBeFalse();
+    }
+});
+
+test('non-admin and locked admin cannot access course management routes', function (string $role, string $status) {
+    $user = User::factory()->create([
+        'role' => $role,
+        'status' => $status,
+    ]);
+
+    $this->actingAs($user)
+        ->get('/admin/courses')
+        ->assertForbidden();
+})->with([
+    'student' => ['student', 'active'],
+    'instructor' => ['instructor', 'active'],
+    'locked admin' => ['admin', 'locked'],
+]);
+
+test('admin can view all non-deleted courses sorted by latest created_at and pending badge reflects submissions', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+
+    $olderDraft = Course::factory()->for($instructor, 'instructor')->create([
+        'title' => 'Older Draft Course',
+        'status' => 'draft',
+        'created_at' => now()->subDays(5),
+    ]);
+
+    $newerPublished = Course::factory()->for($instructor, 'instructor')->create([
+        'title' => 'Newer Published Course',
+        'status' => 'draft',
+        'created_at' => now()->subDay(),
+    ]);
+    $publishedRevision = CourseRevision::factory()->for($newerPublished)->create();
+    $newerPublished->forceFill([
+        'status' => 'published',
+        'published_revision_id' => $publishedRevision->id,
+        'published_at' => now()->subDay(),
+    ])->save();
+
+    $unpublishedCourse = Course::factory()->for($instructor, 'instructor')->create([
+        'title' => 'Unpublished Course',
+        'status' => 'unpublished',
+        'created_at' => now()->subDays(2),
+    ]);
+
+    $deletedCourse = Course::factory()->for($instructor, 'instructor')->create([
+        'title' => 'Soft Deleted Course',
+        'status' => 'draft',
+    ]);
+    $deletedCourse->delete();
+
+    $pendingRevision = CourseRevision::factory()->for($olderDraft)->create();
+    $submission = new CourseSubmission;
+    $submission->forceFill([
+        'course_id' => $olderDraft->id,
+        'revision_id' => $pendingRevision->id,
+        'submitted_by' => $instructor->id,
+        'status' => 'pending',
+        'submitted_at' => now(),
+    ])->save();
+
+    $expectedPendingCount = CourseSubmission::query()
+        ->where('status', 'pending')
+        ->whereHas('course', fn ($q) => $q->whereNull('deleted_at'))
+        ->count();
+
+    expect(CourseResource::getNavigationBadge())->toBe((string) $expectedPendingCount);
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->assertOk()
+        ->assertCanSeeTableRecords([$newerPublished, $unpublishedCourse, $olderDraft], inOrder: true)
+        ->assertCanNotSeeTableRecords([$deletedCourse])
+        ->assertDontSee('Thêm khóa học');
+});
+
+test('admin can search courses by title or instructor name case-insensitively and dangerous input yields empty state', function () {
+    $admin = User::factory()->admin()->create();
+    $minh = User::factory()->instructor()->create(['name' => 'Nguyen Hoang Minh']);
+    $linh = User::factory()->instructor()->create(['name' => 'Tran Ngoc Linh']);
+
+    $laravelCourse = Course::factory()->for($minh, 'instructor')->create([
+        'title' => 'Laravel Filament Architecture',
+    ]);
+    $figmaCourse = Course::factory()->for($linh, 'instructor')->create([
+        'title' => 'Figma UI System',
+    ]);
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->searchTable('FILAMENT')
+        ->assertCanSeeTableRecords([$laravelCourse])
+        ->assertCanNotSeeTableRecords([$figmaCourse])
+        ->searchTable('ngoc linh')
+        ->assertCanSeeTableRecords([$figmaCourse])
+        ->assertCanNotSeeTableRecords([$laravelCourse])
+        ->searchTable("';--<script>%%")
+        ->assertCanNotSeeTableRecords([$laravelCourse, $figmaCourse])
+        ->assertSee('Không tìm thấy khóa học nào phù hợp.');
+});
+
+test('admin can combine course filters with AND condition and reset filters', function () {
+    $admin = User::factory()->admin()->create();
+    $minh = User::factory()->instructor()->create(['name' => 'Giang Vien A']);
+    $linh = User::factory()->instructor()->create(['name' => 'Giang Vien B']);
+    $webCategory = Category::factory()->create(['name' => 'Web Dev']);
+    $designCategory = Category::factory()->create(['name' => 'Design']);
+
+    $target = Course::factory()->for($minh, 'instructor')->for($webCategory)->create([
+        'title' => 'Target Course',
+        'status' => 'draft',
+    ]);
+    $pendingRevision = CourseRevision::factory()->for($target)->create();
+    $submission = new CourseSubmission;
+    $submission->forceFill([
+        'course_id' => $target->id,
+        'revision_id' => $pendingRevision->id,
+        'submitted_by' => $minh->id,
+        'status' => 'pending',
+        'submitted_at' => now(),
+    ])->save();
+
+    $otherInstructor = Course::factory()->for($linh, 'instructor')->for($webCategory)->create([
+        'title' => 'Other Instructor Course',
+        'status' => 'draft',
+    ]);
+    $otherCategory = Course::factory()->for($minh, 'instructor')->for($designCategory)->create([
+        'title' => 'Other Category Course',
+        'status' => 'unpublished',
+    ]);
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->filterTable('status', 'draft')
+        ->filterTable('submission_status', 'pending')
+        ->filterTable('category_id', (string) $webCategory->id)
+        ->filterTable('instructor_id', (string) $minh->id)
+        ->assertCanSeeTableRecords([$target])
+        ->assertCanNotSeeTableRecords([$otherInstructor, $otherCategory])
+        ->resetTableFilters()
+        ->assertCanSeeTableRecords([$target, $otherInstructor, $otherCategory]);
+});
+
+test('admin can preview course curriculum and submission history on view page and non-existent course redirects', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create(['name' => 'Tran Van Giang']);
+    $category = Category::factory()->create(['name' => 'Backend']);
+
+    $course = Course::factory()->for($instructor, 'instructor')->for($category)->create([
+        'title' => 'Enterprise Laravel Preview',
+        'status' => 'draft',
+        'price' => 500000,
+    ]);
+
+    $section = Section::factory()->for($course)->create([
+        'title' => 'Chuong 1 Kien truc',
+        'order_index' => 1,
+    ]);
+    Lesson::factory()->for($section)->create([
+        'course_id' => $course->id,
+        'title' => 'Bai 1 Service Layer',
+        'media_type' => 'text',
+        'content' => 'Noi dung huong dan chi tiet ve Service Layer.',
+        'order_index' => 1,
+    ]);
+
+    $revision = CourseRevision::factory()->for($course)->create();
+    $submission = new CourseSubmission;
+    $submission->forceFill([
+        'course_id' => $course->id,
+        'revision_id' => $revision->id,
+        'submitted_by' => $instructor->id,
+        'status' => 'rejected',
+        'submitted_at' => now()->subHour(),
+        'reviewed_by' => $admin->id,
+        'reviewed_at' => now()->subMinutes(30),
+        'reason' => 'Thieu bai tap thuc hanh',
+    ])->save();
+
+    Livewire::actingAs($admin)
+        ->test(ViewCourse::class, ['record' => $course->getRouteKey()])
+        ->assertOk()
+        ->assertSee('Enterprise Laravel Preview')
+        ->assertSee('Chuong 1 Kien truc')
+        ->assertSee('Bai 1 Service Layer')
+        ->assertSee('Thieu bai tap thuc hanh');
+
+    $this->actingAs($admin)
+        ->get('/admin/courses/99999999')
+        ->assertRedirect('/admin/courses');
+});
+
+test('admin can edit course metadata and validation rejects invalid pricing', function () {
+    $admin = User::factory()->admin()->create();
+    $oldCategory = Category::factory()->create(['name' => 'Old Cat']);
+    $newCategory = Category::factory()->create(['name' => 'New Cat']);
+    $course = Course::factory()->for($oldCategory)->create([
+        'title' => 'Original Course Title',
+        'price' => 300000,
+        'sale_price' => null,
+        'level' => 'beginner',
+    ]);
+
+    Livewire::actingAs($admin)
+        ->test(EditCourse::class, ['record' => $course->getRouteKey()])
+        ->fillForm([
+            'title' => 'Invalid Price Course',
+            'price' => -100,
+            'sale_price' => 50000,
+        ])
+        ->call('save')
+        ->assertHasFormErrors(['price']);
+
+    expect($course->fresh()->title)->toBe('Original Course Title');
+
+    Livewire::actingAs($admin)
+        ->test(EditCourse::class, ['record' => $course->getRouteKey()])
+        ->fillForm([
+            'price' => 300000,
+            'sale_price' => 350000,
+        ])
+        ->call('save')
+        ->assertHasFormErrors(['sale_price']);
+
+    Livewire::actingAs($admin)
+        ->test(EditCourse::class, ['record' => $course->getRouteKey()])
+        ->fillForm([
+            'title' => 'Updated Course Title',
+            'slug' => $course->slug,
+            'category_id' => $newCategory->id,
+            'level' => 'intermediate',
+            'price' => 450000,
+            'sale_price' => 399000,
+            'short_description' => 'Mo ta ngan da duoc cap nhat.',
+        ])
+        ->call('save')
+        ->assertHasNoFormErrors()
+        ->assertRedirect(CourseResource::getUrl('view', ['record' => $course]));
+
+    $updated = $course->fresh();
+
+    expect($updated->title)->toBe('Updated Course Title')
+        ->and($updated->category_id)->toBe($newCategory->id)
+        ->and($updated->level)->toBe('intermediate')
+        ->and($updated->price)->toBe('450000.00')
+        ->and($updated->sale_price)->toBe('399000.00');
+
+    $updateLog = AuditLog::query()
+        ->where('course_id', $course->id)
+        ->where('action', 'course.updated')
+        ->latest('id')
+        ->first();
+
+    expect($updateLog)->not->toBeNull()
+        ->and($updateLog->actor_id)->toBe($admin->id);
+});
+
+test('admin approving pending submission auto-publishes course and records audit logs', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+    $course = Course::factory()->for($instructor, 'instructor')->create([
+        'status' => 'draft',
+        'price' => 500000,
+    ]);
+    $revision = CourseRevision::factory()->for($course)->create();
+    $submission = new CourseSubmission;
+    $submission->forceFill([
+        'course_id' => $course->id,
+        'revision_id' => $revision->id,
+        'submitted_by' => $instructor->id,
+        'status' => 'pending',
+        'submitted_at' => now(),
+    ])->save();
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('approve', $course)
+        ->assertHasNoTableActionErrors();
+
+    $freshCourse = $course->fresh();
+    $freshSubmission = $submission->fresh();
+
+    expect($freshSubmission->status)->toBe('approved')
+        ->and($freshSubmission->reviewed_by)->toBe($admin->id)
+        ->and($freshSubmission->reviewed_at)->not->toBeNull()
+        ->and($freshCourse->status)->toBe('published')
+        ->and($freshCourse->published_revision_id)->toBe($revision->id)
+        ->and($freshCourse->published_at)->not->toBeNull();
+
+    expect(AuditLog::query()->where('course_id', $course->id)->where('action', 'course.approved')->exists())->toBeTrue()
+        ->and(AuditLog::query()->where('course_id', $course->id)->where('action', 'course.published')->exists())->toBeTrue();
+});
+
+test('admin rejecting pending submission requires reason and preserves published status for v2 submissions', function () {
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+
+    $draftCourse = Course::factory()->for($instructor, 'instructor')->create(['status' => 'draft']);
+    $draftRevision = CourseRevision::factory()->for($draftCourse)->create();
+    $draftSubmission = new CourseSubmission;
+    $draftSubmission->forceFill([
+        'course_id' => $draftCourse->id,
+        'revision_id' => $draftRevision->id,
+        'submitted_by' => $instructor->id,
+        'status' => 'pending',
+        'submitted_at' => now(),
+    ])->save();
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('reject', $draftCourse, data: ['reason' => ''])
+        ->assertHasTableActionErrors(['reason' => 'required']);
+
+    expect($draftSubmission->fresh()->status)->toBe('pending');
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('reject', $draftCourse, data: ['reason' => 'Noi dung chua day du'])
+        ->assertHasNoTableActionErrors();
+
+    expect($draftSubmission->fresh()->status)->toBe('rejected')
+        ->and($draftSubmission->fresh()->reason)->toBe('Noi dung chua day du')
+        ->and($draftCourse->fresh()->status)->toBe('draft');
+
+    $publishedCourse = Course::factory()->for($instructor, 'instructor')->create(['status' => 'draft']);
+    $v1 = CourseRevision::factory()->for($publishedCourse)->create(['version_no' => 1]);
+    $publishedCourse->forceFill([
+        'status' => 'published',
+        'published_revision_id' => $v1->id,
+        'published_at' => now()->subDay(),
+    ])->save();
+
+    $v2 = CourseRevision::factory()->for($publishedCourse)->create(['version_no' => 2]);
+    $v2Submission = new CourseSubmission;
+    $v2Submission->forceFill([
+        'course_id' => $publishedCourse->id,
+        'revision_id' => $v2->id,
+        'submitted_by' => $instructor->id,
+        'status' => 'pending',
+        'submitted_at' => now(),
+    ])->save();
+
+    Livewire::actingAs($admin)
+        ->test(ViewCourse::class, ['record' => $publishedCourse->getRouteKey()])
+        ->callAction('rejectCourse', data: ['reason' => 'Video cap nhat bi loi am thanh'])
+        ->assertHasNoActionErrors();
+
+    expect($v2Submission->fresh()->status)->toBe('rejected')
+        ->and($publishedCourse->fresh()->status)->toBe('published')
+        ->and($publishedCourse->fresh()->published_revision_id)->toBe($v1->id);
+});
+
+test('approve and reject fail cleanly when course or pending submission no longer exists', function () {
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create(['status' => 'draft']);
+
+    $governance = app(CourseGovernance::class);
+
+    expect(fn () => $governance->approve($admin, $course))
+        ->toThrow(InvalidArgumentException::class, 'Khóa học không còn tồn tại hoặc đã thay đổi.')
+        ->and(fn () => $governance->reject($admin, $course, 'Ly do'))
+        ->toThrow(InvalidArgumentException::class, 'Khóa học không còn tồn tại hoặc đã thay đổi.');
+});
+
+test('publish validates curriculum content and creates revision snapshot when ready', function () {
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create(['status' => 'draft', 'price' => 200000]);
+
+    // Missing sections
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('publish', $course);
+
+    expect($course->fresh()->status)->toBe('draft');
+
+    // Section without lessons
+    $section = Section::factory()->for($course)->create(['order_index' => 1]);
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('publish', $course);
+
+    expect($course->fresh()->status)->toBe('draft');
+
+    // Video lesson without video asset
+    $videoLesson = Lesson::factory()->for($section)->create([
+        'course_id' => $course->id,
+        'media_type' => 'video',
+        'content' => null,
+        'order_index' => 1,
+    ]);
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('publish', $course);
+
+    expect($course->fresh()->status)->toBe('draft');
+
+    // Attach valid video asset
+    $asset = new LessonAsset;
+    $asset->forceFill([
+        'lesson_id' => $videoLesson->id,
+        'kind' => 'video',
+        'storage_disk' => 'local',
+        'object_key' => 'videos/lesson-1.mp4',
+        'original_name' => 'lesson-1.mp4',
+        'mime_type' => 'video/mp4',
+        'size_bytes' => 1024,
+        'sha256' => str_repeat('a', 64),
+        'order_index' => 1,
+    ])->save();
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('publish', $course)
+        ->assertHasNoTableActionErrors();
+
+    $published = $course->fresh();
+
+    expect($published->status)->toBe('published')
+        ->and($published->published_revision_id)->not->toBeNull()
+        ->and($published->published_at)->not->toBeNull();
+});
+
+test('admin can unpublish a published course with reason while preserving student enrollments', function () {
+    $admin = User::factory()->admin()->create();
+    $student = User::factory()->create();
+    $course = Course::factory()->create(['status' => 'draft']);
+    $revision = CourseRevision::factory()->for($course)->create();
+    $course->forceFill([
+        'status' => 'published',
+        'published_revision_id' => $revision->id,
+        'published_at' => now()->subDay(),
+    ])->save();
+
+    DB::table('enrollments')->insert([
+        'user_id' => $student->id,
+        'course_id' => $course->id,
+        'enrolled_at' => now()->subHours(2),
+        'created_at' => now()->subHours(2),
+        'updated_at' => now()->subHours(2),
+    ]);
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('unpublish', $course, data: ['reason' => 'Can cap nhat noi dung'])
+        ->assertHasNoTableActionErrors();
+
+    expect($course->fresh()->status)->toBe('unpublished')
+        ->and($course->fresh()->published_revision_id)->toBe($revision->id)
+        ->and(DB::table('enrollments')->where('course_id', $course->id)->exists())->toBeTrue();
+
+    $log = AuditLog::query()
+        ->where('course_id', $course->id)
+        ->where('action', 'course.unpublished')
+        ->latest('id')
+        ->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->reason)->toBe('Can cap nhat noi dung');
+});
+
+test('admin can soft-delete clean courses and cannot delete courses with enrollments or orders', function () {
+    $admin = User::factory()->admin()->create();
+    $student = User::factory()->create();
+
+    $cleanCourse = Course::factory()->create(['status' => 'draft']);
+    $enrolledCourse = Course::factory()->create(['status' => 'draft']);
+    $orderedCourse = Course::factory()->create(['status' => 'draft', 'price' => 300000]);
+
+    $enrolledRevision = CourseRevision::factory()->for($enrolledCourse)->create();
+    $enrolledCourse->forceFill([
+        'status' => 'published',
+        'published_revision_id' => $enrolledRevision->id,
+    ])->save();
+    DB::table('enrollments')->insert([
+        'user_id' => $student->id,
+        'course_id' => $enrolledCourse->id,
+        'enrolled_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $orderedRevision = CourseRevision::factory()->for($orderedCourse)->create();
+    $orderedCourse->forceFill([
+        'status' => 'published',
+        'published_revision_id' => $orderedRevision->id,
+    ])->save();
+    Order::factory()->forCourse($orderedCourse->fresh(), $student)->create();
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('delete', $cleanCourse)
+        ->assertHasNoTableActionErrors();
+
+    expect($cleanCourse->fresh()->deleted_at)->not->toBeNull();
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableAction('delete', $enrolledCourse)
+        ->callTableAction('delete', $orderedCourse);
+
+    expect($enrolledCourse->fresh()->deleted_at)->toBeNull()
+        ->and($orderedCourse->fresh()->deleted_at)->toBeNull();
+
+    Livewire::actingAs($admin)
+        ->test(ListCourses::class)
+        ->callTableBulkAction('delete', [$orderedCourse]);
+
+    expect($orderedCourse->fresh()->deleted_at)->toBeNull();
+});

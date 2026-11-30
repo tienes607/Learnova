@@ -3,127 +3,334 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\Support\CourseManagementActions;
 use App\Models\Course;
-use Filament\Actions\Action;
-use Filament\Actions\DeleteAction;
+use App\Models\CourseSubmission;
+use App\Models\Lesson;
+use App\Models\Section as CourseSection;
 use Filament\Actions\EditAction;
-use Filament\Forms\Components\Textarea;
+use Filament\Infolists\Components\ImageEntry;
+use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Infolists\Components\RepeatableEntry\TableColumn;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 class ViewCourse extends ViewRecord
 {
     protected static string $resource = CourseResource::class;
 
+    public function mount(int|string $record): void
+    {
+        try {
+            parent::mount($record);
+        } catch (ModelNotFoundException) {
+            Notification::make()
+                ->title('Không tìm thấy thông tin khóa học.')
+                ->danger()
+                ->send();
+
+            throw new HttpResponseException(redirect(static::getResource()::getUrl('index')));
+        }
+    }
+
+    public function infolist(Schema $schema): Schema
+    {
+        return $schema->components([
+            Group::make([
+                Section::make('Thông tin khóa học')
+                    ->columns(2)
+                    ->schema([
+                        ImageEntry::make('thumbnail')
+                            ->label('Ảnh bìa')
+                            ->columnSpanFull()
+                            ->placeholder('Chưa có ảnh bìa'),
+
+                        TextEntry::make('title')
+                            ->label('Tên khóa học')
+                            ->columnSpanFull(),
+
+                        TextEntry::make('slug')
+                            ->label('Slug')
+                            ->copyable(),
+
+                        TextEntry::make('category.name')
+                            ->label('Danh mục')
+                            ->placeholder('Chưa phân loại'),
+
+                        TextEntry::make('instructor.name')
+                            ->label('Giảng viên'),
+
+                        TextEntry::make('level')
+                            ->label('Cấp độ')
+                            ->badge()
+                            ->color('gray')
+                            ->formatStateUsing(fn (?string $state): string => match ($state) {
+                                'beginner' => 'Cơ bản',
+                                'intermediate' => 'Trung cấp',
+                                'advanced' => 'Nâng cao',
+                                default => $state ?? 'Chưa rõ',
+                            }),
+
+                        TextEntry::make('price')
+                            ->label('Giá niêm yết')
+                            ->money('VND'),
+
+                        TextEntry::make('sale_price')
+                            ->label('Giá khuyến mãi')
+                            ->money('VND')
+                            ->placeholder('Không có'),
+                    ]),
+
+                Section::make('Mô tả & Yêu cầu')
+                    ->columns(1)
+                    ->schema([
+                        TextEntry::make('short_description')
+                            ->label('Mô tả ngắn')
+                            ->placeholder('Chưa cập nhật'),
+
+                        TextEntry::make('description')
+                            ->label('Mô tả chi tiết')
+                            ->placeholder('Chưa cập nhật'),
+
+                        TextEntry::make('objectives')
+                            ->label('Mục tiêu học tập')
+                            ->placeholder('Chưa cập nhật'),
+
+                        TextEntry::make('prerequisites')
+                            ->label('Yêu cầu đầu vào')
+                            ->placeholder('Chưa cập nhật'),
+                    ]),
+            ])->columnSpan(1),
+
+            Group::make([
+                Section::make('Trạng thái & Kiểm duyệt')
+                    ->columns(2)
+                    ->schema([
+                        TextEntry::make('status')
+                            ->label('Trạng thái khóa học')
+                            ->badge()
+                            ->color(fn (string $state): string => match ($state) {
+                                'draft' => 'gray',
+                                'published' => 'success',
+                                'unpublished' => 'danger',
+                                default => 'gray',
+                            })
+                            ->formatStateUsing(fn (string $state): string => match ($state) {
+                                'draft' => 'Nháp',
+                                'published' => 'Đã xuất bản',
+                                'unpublished' => 'Đã gỡ',
+                                default => $state,
+                            }),
+
+                        TextEntry::make('latestSubmission.status')
+                            ->label('Trạng thái kiểm duyệt gần nhất')
+                            ->badge()
+                            ->placeholder('Chưa gửi duyệt')
+                            ->color(fn (?string $state): string => match ($state) {
+                                'pending' => 'warning',
+                                'approved' => 'success',
+                                'rejected' => 'danger',
+                                default => 'gray',
+                            })
+                            ->formatStateUsing(fn (?string $state): string => match ($state) {
+                                'pending' => 'Chờ duyệt',
+                                'approved' => 'Đã duyệt',
+                                'rejected' => 'Từ chối',
+                                default => 'Chưa gửi duyệt',
+                            }),
+
+                        TextEntry::make('publishedRevision.version_no')
+                            ->label('Phiên bản đang xuất bản')
+                            ->placeholder('Chưa xuất bản')
+                            ->formatStateUsing(fn (int $state): string => 'v'.$state),
+
+                        TextEntry::make('content_version')
+                            ->label('Phiên bản nội dung hiện tại')
+                            ->formatStateUsing(fn (int $state): string => 'v'.$state),
+
+                        TextEntry::make('published_at')
+                            ->label('Xuất bản lần đầu')
+                            ->dateTime('d/m/Y H:i')
+                            ->placeholder('Chưa xuất bản'),
+
+                        TextEntry::make('created_at')
+                            ->label('Ngày tạo')
+                            ->dateTime('d/m/Y H:i'),
+                    ]),
+
+                Section::make('Thống kê khóa học')
+                    ->columns(2)
+                    ->schema([
+                        TextEntry::make('sections_count')
+                            ->label('Số chương')
+                            ->state(fn (Course $record): int => $record->sections()->whereNull('archived_at')->count()),
+
+                        TextEntry::make('lessons_count')
+                            ->label('Số bài học')
+                            ->state(fn (Course $record): int => $record->lessons()->whereNull('archived_at')->count()),
+
+                        TextEntry::make('enrollments_count')
+                            ->label('Học viên đã ghi danh')
+                            ->state(fn (Course $record): int => $record->enrollments()->count()),
+
+                        TextEntry::make('orders_count')
+                            ->label('Tổng đơn hàng')
+                            ->state(fn (Course $record): int => $record->orders()->count()),
+                    ]),
+            ])->columnSpan(1),
+
+            Section::make('Xem trước nội dung chương trình học')
+                ->columnSpanFull()
+                ->schema([
+                    RepeatableEntry::make('sections')
+                        ->hiddenLabel()
+                        ->state(fn (Course $record): Collection => $record->sections()
+                            ->whereNull('archived_at')
+                            ->with([
+                                'lessons' => fn ($query) => $query->whereNull('archived_at')->orderBy('order_index'),
+                                'lessons.assets' => fn ($query) => $query->whereNull('archived_at')->orderBy('order_index'),
+                            ])
+                            ->orderBy('order_index')
+                            ->get())
+                        ->schema([
+                            TextEntry::make('title')
+                                ->label('Chương')
+                                ->formatStateUsing(fn (string $state, CourseSection $record): string => "Chương {$record->order_index}: {$state}"),
+
+                            TextEntry::make('description')
+                                ->label('Mô tả chương')
+                                ->placeholder('Không có mô tả'),
+
+                            RepeatableEntry::make('lessons')
+                                ->label('Danh sách bài học')
+                                ->table([
+                                    TableColumn::make('STT'),
+                                    TableColumn::make('Tên bài học'),
+                                    TableColumn::make('Loại'),
+                                    TableColumn::make('Thời lượng'),
+                                    TableColumn::make('Tài nguyên / Nội dung'),
+                                ])
+                                ->schema([
+                                    TextEntry::make('order_index'),
+
+                                    TextEntry::make('title'),
+
+                                    TextEntry::make('media_type')
+                                        ->badge()
+                                        ->color(fn (string $state): string => $state === 'video' ? 'info' : 'gray')
+                                        ->formatStateUsing(fn (string $state): string => $state === 'video' ? 'Video' : 'Văn bản'),
+
+                                    TextEntry::make('duration')
+                                        ->formatStateUsing(fn (int $state): string => $state > 0 ? gmdate('i:s', $state) : '—'),
+
+                                    TextEntry::make('content_summary')
+                                        ->state(function (Lesson $lesson): string {
+                                            $assetCount = $lesson->assets->count();
+
+                                            if ($lesson->media_type === 'video') {
+                                                $videoCount = $lesson->assets->where('kind', 'video')->count();
+
+                                                return $videoCount > 0
+                                                    ? "{$videoCount} video ({$assetCount} tệp đính kèm)"
+                                                    : 'Thiếu tệp video';
+                                            }
+
+                                            return filled(trim((string) $lesson->content))
+                                                ? str(strip_tags((string) $lesson->content))->limit(60)->toString()
+                                                : 'Chưa có nội dung';
+                                        }),
+                                ])
+                                ->placeholder('Chương này chưa có bài học nào.'),
+                        ])
+                        ->placeholder('Khóa học chưa có chương hoặc bài học nào.'),
+                ]),
+
+            Section::make('Lịch sử kiểm duyệt (Submissions)')
+                ->columnSpanFull()
+                ->schema([
+                    RepeatableEntry::make('submissions')
+                        ->hiddenLabel()
+                        ->state(fn (Course $record): Collection => $record->submissions()
+                            ->with(['revision', 'submitter', 'reviewer'])
+                            ->orderByDesc('id')
+                            ->get())
+                        ->table([
+                            TableColumn::make('Phiên bản'),
+                            TableColumn::make('Người gửi'),
+                            TableColumn::make('Thời gian gửi'),
+                            TableColumn::make('Trạng thái'),
+                            TableColumn::make('Người duyệt'),
+                            TableColumn::make('Thời gian duyệt'),
+                            TableColumn::make('Lý do / Ghi chú'),
+                        ])
+                        ->schema([
+                            TextEntry::make('revision.version_no')
+                                ->formatStateUsing(fn (?int $state): string => $state !== null ? 'v'.$state : '—'),
+
+                            TextEntry::make('submitter.name')
+                                ->placeholder('—'),
+
+                            TextEntry::make('submitted_at')
+                                ->dateTime('d/m/Y H:i'),
+
+                            TextEntry::make('status')
+                                ->badge()
+                                ->color(fn (string $state): string => match ($state) {
+                                    'pending' => 'warning',
+                                    'approved' => 'success',
+                                    'rejected' => 'danger',
+                                    default => 'gray',
+                                })
+                                ->formatStateUsing(fn (string $state): string => match ($state) {
+                                    'pending' => 'Chờ duyệt',
+                                    'approved' => 'Đã duyệt',
+                                    'rejected' => 'Từ chối',
+                                    default => $state,
+                                }),
+
+                            TextEntry::make('reviewer.name')
+                                ->placeholder('—'),
+
+                            TextEntry::make('reviewed_at')
+                                ->dateTime('d/m/Y H:i')
+                                ->placeholder('—'),
+
+                            TextEntry::make('reason')
+                                ->state(fn (CourseSubmission $record): string => filled($record->reason) ? $record->reason : '—'),
+                        ])
+                        ->placeholder('Khóa học chưa có yêu cầu kiểm duyệt nào.'),
+                ]),
+        ]);
+    }
+
     protected function getHeaderActions(): array
     {
         return [
             EditAction::make()->label('Chỉnh sửa'),
-
-            Action::make('approve')
-                ->label('Duyệt khóa học')
-                ->icon('heroicon-o-check-circle')
-                ->color('success')
-                ->requiresConfirmation()
-                ->modalDescription('Khóa học sẽ chuyển sang trạng thái Đã duyệt và sẵn sàng xuất bản.')
-                ->visible(fn (Course $record): bool => $record->status === 'pending')
-                ->action(function (Course $record): void {
-                    $record->update(['status' => 'approved']);
-
-                    $record->submissions()
-                        ->where('status', 'pending')
-                        ->latest()
-                        ->first()
-                        ?->update([
-                            'status' => 'approved',
-                            'reviewed_by' => auth()->id(),
-                            'reviewed_at' => now(),
-                        ]);
-
-                    Notification::make()
-                        ->title('Đã duyệt khóa học.')
-                        ->success()
-                        ->send();
-                }),
-
-            Action::make('reject')
-                ->label('Từ chối')
-                ->icon('heroicon-o-x-circle')
-                ->color('danger')
-                ->form([
-                    Textarea::make('reason')
-                        ->label('Lý do từ chối')
-                        ->required()
-                        ->rows(4)
-                        ->placeholder('Vui lòng nhập lý do từ chối để giảng viên chỉnh sửa...'),
-                ])
-                ->visible(fn (Course $record): bool => $record->status === 'pending')
-                ->action(function (Course $record, array $data): void {
-                    $record->update(['status' => 'rejected']);
-
-                    $record->submissions()
-                        ->where('status', 'pending')
-                        ->latest()
-                        ->first()
-                        ?->update([
-                            'status' => 'rejected',
-                            'reviewed_by' => auth()->id(),
-                            'reviewed_at' => now(),
-                            'reason' => $data['reason'],
-                        ]);
-
-                    Notification::make()
-                        ->title('Từ chối khóa học thành công.')
-                        ->success()
-                        ->send();
-                }),
-
-            Action::make('publish')
-                ->label('Xuất bản')
-                ->icon('heroicon-o-globe-alt')
-                ->color('success')
-                ->requiresConfirmation()
-                ->modalDescription('Khóa học sẽ hiển thị công khai và học viên có thể tìm thấy và mua.')
-                ->visible(fn (Course $record): bool => in_array($record->status, ['approved', 'draft', 'unpublished']))
-                ->action(function (Course $record): void {
-                    $record->update([
-                        'status' => 'published',
-                        'published_at' => now(),
-                    ]);
-                    Notification::make()
-                        ->title('Xuất bản khóa học thành công.')
-                        ->success()
-                        ->send();
-                }),
-
-            Action::make('unpublish')
-                ->label('Gỡ xuất bản')
-                ->icon('heroicon-o-eye-slash')
-                ->color('warning')
-                ->requiresConfirmation()
-                ->modalDescription('Khóa học sẽ bị ẩn khỏi cửa hàng. Học viên đã mua vẫn có thể truy cập.')
-                ->visible(fn (Course $record): bool => $record->status === 'published')
-                ->action(function (Course $record): void {
-                    $record->update(['status' => 'unpublished']);
-                    Notification::make()
-                        ->title('Gỡ xuất bản khóa học thành công.')
-                        ->success()
-                        ->send();
-                }),
-
-            DeleteAction::make()
-                ->label('Xóa')
-                ->before(function (Course $record, DeleteAction $action): void {
-                    $hasEnrollments = $record->enrollments()->count() > 0;
-                    if ($hasEnrollments) {
-                        Notification::make()
-                            ->title('Không thể xóa khóa học đã có học viên. Vui lòng Unpublish.')
-                            ->danger()
-                            ->send();
-                        $action->cancel();
-                    }
-                })
-                ->using(fn (Course $record) => $record->update(['deleted_at' => now()])),
+            CourseManagementActions::approveAction(
+                name: 'approveCourse',
+                afterAction: fn () => $this->record->refresh(),
+            ),
+            CourseManagementActions::rejectAction(
+                name: 'rejectCourse',
+                afterAction: fn () => $this->record->refresh(),
+            ),
+            CourseManagementActions::publishAction(
+                name: 'publishCourse',
+                afterAction: fn () => $this->record->refresh(),
+            ),
+            CourseManagementActions::unpublishAction(
+                name: 'unpublishCourse',
+                afterAction: fn () => $this->record->refresh(),
+            ),
+            CourseManagementActions::deleteAction(label: 'Xóa khóa học'),
         ];
     }
 }
