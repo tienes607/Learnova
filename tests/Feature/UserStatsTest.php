@@ -6,6 +6,7 @@ use App\Filament\Widgets\UserStatsOverview;
 use App\Models\User;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Livewire\Livewire;
 
 use function Pest\Laravel\travelTo;
 
@@ -233,4 +234,26 @@ test('user report displays its summary and growth chart widgets', function (): v
         UserStatsOverview::class,
         UserGrowthReportChartWidget::class,
     ]);
+});
+
+test('admins can regroup registrations across the new year without changing the date range', function (): void {
+    $admin = User::factory()->admin()->create();
+    User::factory()->create(['created_at' => '2040-12-30 10:00:00']);
+    User::factory()->instructor()->create(['created_at' => '2041-01-01 10:00:00']);
+    User::factory()->create(['created_at' => '2040-12-29 10:00:00']);
+
+    $chart = Livewire::actingAs($admin)->withoutLazyLoading()->test(UserGrowthReportChartWidget::class, [
+        'pageFilters' => ['startDate' => '2040-12-30', 'endDate' => '2041-01-01'],
+    ])->assertSee('Theo tuần');
+
+    foreach ([
+        'week' => [['24/12', '31/12'], [1, 0], [0, 1]],
+        'month' => [['12/2040', '01/2041'], [1, 0], [0, 1]],
+        'day' => [['30/12', '31/12', '01/01'], [1, 0, 0], [0, 0, 1]],
+    ] as $filter => [$labels, $students, $instructors]) {
+        $chart->set('filter', $filter)
+            ->assertDispatched('updateChartData', static fn (string $event, array $params): bool => $params['data']['labels'] === $labels
+                && $params['data']['datasets'][0]['data'] === $students
+                && $params['data']['datasets'][1]['data'] === $instructors);
+    }
 });

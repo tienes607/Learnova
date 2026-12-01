@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Env;
+use Pdo\Mysql;
 use Tests\TestCase;
 
 uses(TestCase::class);
@@ -26,9 +27,12 @@ test('database SSL options load without deprecations and preserve the CA setting
         }
     }
 
-    $expectedOptions = extension_loaded('pdo_mysql') && $certificateAuthority !== null
-        ? [1008 => $certificateAuthority]
-        : [];
+    $expectedOptions = [];
+
+    if (extension_loaded('pdo_mysql') && $certificateAuthority !== null) {
+        $sslCaOption = PHP_VERSION_ID >= 80400 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA;
+        $expectedOptions[$sslCaOption] = $certificateAuthority;
+    }
 
     expect($configuration['connections']['mysql']['options'])->toBe($expectedOptions);
     expect($configuration['connections']['mariadb']['options'])->toBe($expectedOptions);

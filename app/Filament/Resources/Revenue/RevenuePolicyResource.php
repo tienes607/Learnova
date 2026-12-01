@@ -3,8 +3,8 @@
 namespace App\Filament\Resources\Revenue;
 
 use App\Filament\Resources\Revenue\Pages\CreateRevenuePolicy;
-use App\Filament\Resources\Revenue\Pages\EditRevenuePolicy;
 use App\Filament\Resources\Revenue\Pages\ListRevenuePolicies;
+use App\Filament\Resources\Revenue\Pages\ViewRevenuePolicy;
 use App\Filament\Resources\Revenue\Schemas\RevenuePolicyForm;
 use App\Filament\Resources\Revenue\Tables\RevenuePoliciesTable;
 use App\Models\RevenuePolicy;
@@ -17,6 +17,8 @@ use UnitEnum;
 
 class RevenuePolicyResource extends Resource
 {
+    public const DISPLAY_TIMEZONE = 'Asia/Ho_Chi_Minh';
+
     protected static ?string $model = RevenuePolicy::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
@@ -27,9 +29,11 @@ class RevenuePolicyResource extends Resource
 
     protected static ?int $navigationSort = 1;
 
-    protected static ?string $modelLabel = 'Chính sách Doanh thu';
+    protected static ?string $modelLabel = 'chính sách doanh thu';
 
-    protected static ?string $pluralModelLabel = 'Chính sách Doanh thu';
+    protected static ?string $pluralModelLabel = 'Chính sách doanh thu';
+
+    protected static ?string $recordTitleAttribute = 'version';
 
     public static function form(Schema $schema): Schema
     {
@@ -51,7 +55,7 @@ class RevenuePolicyResource extends Resource
         return [
             'index' => ListRevenuePolicies::route('/'),
             'create' => CreateRevenuePolicy::route('/create'),
-            'edit' => EditRevenuePolicy::route('/{record}/edit'),
+            'view' => ViewRevenuePolicy::route('/{record}'),
         ];
     }
 }

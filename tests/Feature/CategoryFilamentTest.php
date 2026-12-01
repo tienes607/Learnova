@@ -19,17 +19,59 @@ test('non-admin cannot access category management', function (): void {
         ->assertForbidden();
 });
 
-test('admin can list categories with tree structure info', function (): void {
+test('admin sees expandable category branches with children nested under their parent', function (): void {
     $admin = User::factory()->admin()->create();
-    $root = Category::factory()->create(['name' => 'Lập trình']);
-    $child = Category::factory()->create(['name' => 'PHP', 'parent_id' => null]);
-    $child->parent_id = $root->id;
-    $child->save();
+    $root = Category::factory()->create(['name' => 'Programming']);
+    $child = Category::factory()->for($root, 'parent')->create(['name' => 'Backend']);
+    $grandchild = Category::factory()->for($child, 'parent')->create(['name' => 'Laravel']);
+    $otherRoot = Category::factory()->create(['name' => 'Design']);
+
+    $page = Livewire::actingAs($admin)
+        ->test(ListCategories::class)
+        ->assertSee('Cây danh mục')
+        ->assertSee('Dạng bảng')
+        ->assertSee('Thêm danh mục');
+
+    $document = new DOMDocument;
+    $document->loadHTML('<meta charset="UTF-8">'.$page->html(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $tree = new DOMXPath($document);
+    $rootPath = "//li[@id='category-tree-{$root->id}']";
+    $childPath = "$rootPath/details[@open][summary]/ul/li[@id='category-tree-{$child->id}']";
+
+    expect($tree->evaluate("count($childPath/details[@open][summary]/ul/li[@id='category-tree-{$grandchild->id}'])"))->toBe(1.0);
+    expect($tree->evaluate("count($rootPath/../li[@id='category-tree-{$otherRoot->id}'])"))->toBe(1.0);
+    expect($tree->evaluate("count($childPath//a[contains(@href, '/categories/{$child->id}/edit')])"))->toBe(1.0);
+    expect($tree->evaluate("count($rootPath/div//button[span[normalize-space(.)='Xóa']])"))->toBe(1.0);
+});
+
+test('admin can switch to the searchable table', function (): void {
+    $admin = User::factory()->admin()->create();
+    $category = Category::factory()->create(['name' => 'Table search fixture']);
+    $otherCategory = Category::factory()->create(['name' => 'An unrelated category']);
+
+    Livewire::actingAs($admin)
+        ->withQueryParams(['view' => 'table'])
+        ->test(ListCategories::class)
+        ->assertSee('Dạng cây')
+        ->assertDontSee('Cây danh mục')
+        ->searchTable($category->name)
+        ->assertCanSeeTableRecords([$category])
+        ->assertCanNotSeeTableRecords([$otherCategory]);
+});
+
+test('admin sees the flat table when a stored category cycle prevents rendering the tree', function (): void {
+    $admin = User::factory()->admin()->create();
+    $first = Category::factory()->create(['name' => 'Cycle One']);
+    $second = Category::factory()->for($first, 'parent')->create(['name' => 'Cycle Two']);
+    $root = Category::factory()->create(['name' => 'Cycle Test Root']);
+    $first->parent()->associate($second)->save();
 
     Livewire::actingAs($admin)
         ->test(ListCategories::class)
-        ->assertOk()
-        ->assertCanSeeTableRecords([$root, $child]);
+        ->assertSee('Không thể hiển thị cây danh mục')
+        ->assertDontSee('Cây danh mục')
+        ->searchTable('Cycle')
+        ->assertCanSeeTableRecords([$first, $second, $root]);
 });
 
 test('admin can create a root category and slug is unique', function (): void {
@@ -163,7 +205,9 @@ test('deleting a parent category moves children to root (parent_id becomes null)
     Livewire::actingAs($admin)
         ->test(ListCategories::class)
         ->callTableAction('delete', $parent)
-        ->assertHasNoTableActionErrors();
+        ->assertHasNoTableActionErrors()
+        ->assertDontSeeHtml('id="category-tree-'.$parent->id.'"')
+        ->assertSeeHtml('id="category-tree-'.$child->id.'"');
 
     expect(Category::find($parent->id))->toBeNull()
         ->and($child->fresh()->parent_id)->toBeNull();
@@ -176,6 +220,7 @@ test('bulk delete is blocked when any selected category has courses', function (
     Course::factory()->create(['category_id' => $occupied->id]);
 
     Livewire::actingAs($admin)
+        ->withQueryParams(['view' => 'table'])
         ->test(ListCategories::class)
         ->callTableBulkAction('delete', [$occupied, $empty])
         ->assertNotified();

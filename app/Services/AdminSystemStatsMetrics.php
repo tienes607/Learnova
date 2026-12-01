@@ -17,34 +17,45 @@ class AdminSystemStatsMetrics
      *     total_courses: int,
      *     total_orders: int,
      *     verified_payment_count: int,
-     *     verified_payment_total: int|float|string,
-     *     manual_adjustment_total: int|float|string,
-     *     reversal_adjustment_total: int|float|string
+     *     verified_payment_total: string,
+     *     manual_adjustment_count: int,
+     *     manual_adjustment_total: string,
+     *     reversal_adjustment_count: int,
+     *     reversal_adjustment_total: string,
+     *     generated_at: int
      * }
      */
     public function getMetrics(): array
     {
-        return Cache::remember('admin.system-stats.metrics', now()->addMinutes(5), function (): array {
-            $settledVerifiedPaymentsQuery = Payment::query()
+        return Cache::remember('admin.system-stats.metrics.v2', now()->addMinutes(5), function (): array {
+            $payments = Payment::query()
                 ->where('status', 'succeeded')
                 ->whereNotNull('verified_at')
-                ->whereHas('settledOrder');
+                ->whereHas('settledOrder')
+                ->toBase()
+                ->selectRaw('COUNT(*) AS entries, COALESCE(SUM(amount), 0) AS total')
+                ->first();
 
-            $adjustmentAmounts = FinancialAdjustment::query()
+            $adjustments = FinancialAdjustment::query()
                 ->whereIn('kind', ['manual', 'reversal'])
+                ->toBase()
                 ->select('kind')
-                ->selectRaw('SUM(basis_delta) AS amount')
+                ->selectRaw('COUNT(*) AS entries, SUM(basis_delta) AS total')
                 ->groupBy('kind')
-                ->pluck('amount', 'kind');
+                ->get()
+                ->keyBy('kind');
 
             return [
                 'total_users' => User::query()->count(),
                 'total_courses' => Course::query()->count(),
                 'total_orders' => Order::query()->count(),
-                'verified_payment_count' => (clone $settledVerifiedPaymentsQuery)->count(),
-                'verified_payment_total' => (clone $settledVerifiedPaymentsQuery)->sum('amount'),
-                'manual_adjustment_total' => $adjustmentAmounts->get('manual', 0),
-                'reversal_adjustment_total' => $adjustmentAmounts->get('reversal', 0),
+                'verified_payment_count' => (int) $payments->entries,
+                'verified_payment_total' => (string) $payments->total,
+                'manual_adjustment_count' => (int) ($adjustments->get('manual')->entries ?? 0),
+                'manual_adjustment_total' => (string) ($adjustments->get('manual')->total ?? 0),
+                'reversal_adjustment_count' => (int) ($adjustments->get('reversal')->entries ?? 0),
+                'reversal_adjustment_total' => (string) ($adjustments->get('reversal')->total ?? 0),
+                'generated_at' => now()->timestamp,
             ];
         });
     }

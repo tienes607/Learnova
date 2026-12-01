@@ -1,5 +1,7 @@
 <?php
 
+use App\Filament\Resources\ReviewReports\Pages\ListReviewReports;
+use App\Filament\Resources\ReviewReports\Pages\ViewReviewReport;
 use App\Filament\Resources\Reviews\Pages\ListReviews;
 use App\Filament\Widgets\AlertsWidget;
 use App\Models\Category;
@@ -9,11 +11,112 @@ use App\Models\Enrollment;
 use App\Models\Review;
 use App\Models\ReviewReport;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
+require_once __DIR__.'/../Support/ModelFixture.php';
+
 uses(DatabaseTransactions::class);
+
+test('admins can view the rating and content on the review details page', function (): void {
+    $admin = User::factory()->admin()->create();
+    $review = modelFixture('Review')['root'];
+
+    $this->actingAs($admin)
+        ->get(route('filament.admin.resources.reviews.view', ['record' => $review]))
+        ->assertOk()
+        ->assertSeeText('⭐⭐⭐⭐⭐ (5/5)')
+        ->assertSeeText('Dễ hiểu')
+        ->assertSeeText('PHP căn bản');
+});
+
+test('admins can view the reason and reported review on the review report details page', function (): void {
+    $admin = User::factory()->admin()->create();
+    $report = modelFixture('ReviewReport')['root'];
+
+    $this->actingAs($admin)
+        ->get(route('filament.admin.resources.review-reports.view', ['record' => $report]))
+        ->assertOk()
+        ->assertSeeTextInOrder([
+            'Thông tin báo cáo',
+            'Đề nghị kiểm tra',
+            'Đánh giá bị báo cáo',
+            'Dễ hiểu',
+            'Người báo cáo',
+            'Người xử lý',
+        ]);
+});
+
+test('admins can combine and clear course, rating and status filters on reports including removed reviews', function (): void {
+    $fixture = modelFixture('ReviewReport');
+    $course = $fixture['models']['Course'];
+    $reported = $fixture['root'];
+    $otherCourse = modelFixture('ReviewReport')['root'];
+    $enrollment = $course->enrollments()->forceCreate(['user_id' => User::factory()->create()->id, 'enrolled_at' => now()]);
+    $oneStar = $enrollment->review()->forceCreate(['rating' => 1]);
+    $otherRating = $oneStar->reports()->forceCreate(['user_id' => $reported->user_id, 'reason' => 'Sai thông tin']);
+    $fixture['models']['Review']->forceFill(['status' => 'deleted', 'deleted_at' => now()])->saveOrFail();
+    $course->delete();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ListReviewReports::class)
+        ->filterTable('course', $course)
+        ->assertCanSeeTableRecords([$reported, $otherRating])
+        ->assertCanNotSeeTableRecords([$otherCourse])
+        ->filterTable('rating', 5)
+        ->assertCanSeeTableRecords([$reported])
+        ->assertCanNotSeeTableRecords([$otherCourse, $otherRating])
+        ->filterTable('status', 'dismissed')
+        ->assertSee('Không tìm thấy báo cáo vi phạm')
+        ->resetTableFilters()
+        ->assertCanSeeTableRecords([$reported, $otherCourse, $otherRating])
+        ->searchTable('Sai thông tin')
+        ->assertCanSeeTableRecords([$otherRating])
+        ->assertCanNotSeeTableRecords([$reported, $otherCourse]);
+});
+
+test('removing a reported review from the list records the decision and preserves its content for inspection', function (): void {
+    $admin = User::factory()->admin()->create();
+    $report = modelFixture('ReviewReport')['root'];
+    $action = TestAction::make('resolve_remove')->table($report);
+
+    Livewire::actingAs($admin)->test(ListReviewReports::class)
+        ->callAction($action, data: ['resolution' => ''])
+        ->assertHasFormErrors(['resolution' => 'required']);
+    expect($report->fresh()->status)->toBe('pending');
+
+    Livewire::test(ListReviewReports::class)
+        ->callAction($action, data: ['resolution' => 'Đã xác minh nội dung vi phạm.'])
+        ->assertHasNoFormErrors();
+
+    $report->refresh();
+    expect($report->status)->toBe('resolved')
+        ->and($report->resolved_by)->toBe($admin->id)
+        ->and($report->resolved_at)->not->toBeNull()
+        ->and($report->review->trashed())->toBeTrue();
+
+    $this->get(route('filament.admin.resources.review-reports.view', $report))
+        ->assertSeeText('Đã xác minh nội dung vi phạm.')
+        ->assertSeeText('PHP căn bản')
+        ->assertSeeText('Dễ hiểu');
+});
+
+test('dismissing a report on its details page records the decision and keeps the review', function (): void {
+    $admin = User::factory()->admin()->create();
+    $report = modelFixture('ReviewReport')['root'];
+
+    Livewire::actingAs($admin)->test(ViewReviewReport::class, ['record' => $report->id])
+        ->callAction('dismiss')
+        ->assertActionHidden('resolve_remove');
+
+    $report->refresh();
+    expect($report->status)->toBe('dismissed')
+        ->and($report->resolved_by)->toBe($admin->id)
+        ->and($report->resolved_at)->not->toBeNull()
+        ->and($report->resolution)->toBe('Bỏ qua báo cáo.')
+        ->and($report->review->status)->toBe('published');
+});
 
 test('alerts widget and review filament pages resolve enrollment learner relationship', function () {
     $admin = User::factory()->admin()->create();
@@ -88,8 +191,42 @@ test('alerts widget and review filament pages resolve enrollment learner relatio
 
     $this->actingAs($admin)
         ->get(route('filament.admin.resources.reviews.index'))
+        ->assertSeeHtml('<div class="fi-ta-cell-label">Nội dung</div>')
         ->assertSee('Tran Thi Hoc Vien')
         ->assertSee('Laravel Review Course');
+
+    $this->get(route('filament.admin.resources.review-reports.index'))
+        ->assertSeeHtml('<div class="fi-ta-cell-label">Lý do</div>')
+        ->assertSeeText('Noi dung vi pham');
+});
+
+test('admins can filter all reviews by course and exact star rating together or separately', function (): void {
+    $fiveStarReview = modelFixture('Review')['root'];
+    $otherCourseReview = modelFixture('Review')['root'];
+    $course = $fiveStarReview->enrollment->course;
+    $enrollment = $course->enrollments()->forceCreate([
+        'user_id' => User::factory()->create()->id,
+        'enrolled_at' => now(),
+    ]);
+    $oneStarReview = $enrollment->review()->forceCreate(['rating' => 1]);
+    $course->delete();
+
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->test(ListReviews::class)
+        ->filterTable('course', $course)
+        ->assertCanSeeTableRecords([$oneStarReview, $fiveStarReview])
+        ->assertCanNotSeeTableRecords([$otherCourseReview])
+        ->filterTable('rating', 5)
+        ->assertCanSeeTableRecords([$fiveStarReview])
+        ->assertCanNotSeeTableRecords([$oneStarReview, $otherCourseReview])
+        ->filterTable('rating', 3)
+        ->assertCountTableRecords(0)
+        ->filterTable('rating', 5)
+        ->removeTableFilter('course')
+        ->assertCanSeeTableRecords([$fiveStarReview, $otherCourseReview])
+        ->assertCanNotSeeTableRecords([$oneStarReview])
+        ->resetTableFilters()
+        ->assertCanSeeTableRecords([$oneStarReview, $fiveStarReview, $otherCourseReview]);
 });
 
 test('reviews use a configured page size or fall back to the default', function (int|string $requestedPageSize, int $expectedPageSize) {

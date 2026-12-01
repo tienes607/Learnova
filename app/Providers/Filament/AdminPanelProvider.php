@@ -8,13 +8,12 @@ use App\Filament\Pages\CashFlowHistory;
 use App\Filament\Pages\CourseStats;
 use App\Filament\Pages\EnrollmentManagement;
 use App\Filament\Pages\InstructorQuality;
-use App\Filament\Pages\MomoPayments;
 use App\Filament\Pages\RevenueStats;
 use App\Filament\Pages\ReviewStats;
-use App\Filament\Pages\SystemAuditLog;
 use App\Filament\Pages\SystemStats;
 use App\Filament\Pages\UserStats;
 use App\Filament\Resources\Courses\CourseResource;
+use App\Http\Controllers\AdminDashboardReportController;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Services\AdminDashboardNavigationMetrics;
 use Filament\Enums\GlobalSearchPosition;
@@ -34,6 +33,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 use function Filament\Support\original_request;
@@ -46,6 +46,11 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            ->authenticatedRoutes(function (): void {
+                Route::get('admin-dashboard/report/{format}', AdminDashboardReportController::class)
+                    ->whereIn('format', ['print', 'xlsx'])
+                    ->name('dashboard.report');
+            })
             ->brandName('Learnova')
             ->login(Login::class)
             ->topbar(false)
@@ -67,42 +72,49 @@ class AdminPanelProvider extends PanelProvider
                 NavigationItem::make('Dashboard')
                     ->icon(Heroicon::OutlinedSquares2x2)
                     ->sort(-1)
+                    ->isActiveWhen(fn (): bool => original_request()->routeIs(AdminDashboard::getRouteName()))
                     ->url(fn (): string => AdminDashboard::getUrl()),
                 NavigationItem::make('Thống kê hệ thống')
                     ->group('Thống kê & Báo cáo')
                     ->icon(Heroicon::OutlinedChartBarSquare)
                     ->sort(1)
+                    ->isActiveWhen(fn (): bool => original_request()->routeIs(SystemStats::getRouteName()))
                     ->url(fn (): string => SystemStats::getUrl()),
                 NavigationItem::make('Thống kê doanh thu')
                     ->group('Thống kê & Báo cáo')
                     ->icon(Heroicon::OutlinedBanknotes)
                     ->sort(2)
+                    ->isActiveWhen(fn (): bool => original_request()->routeIs(RevenueStats::getRouteName()))
                     ->url(fn (): string => RevenueStats::getUrl()),
                 NavigationItem::make('Thống kê người dùng')
                     ->group('Thống kê & Báo cáo')
                     ->icon(Heroicon::OutlinedUsers)
                     ->sort(3)
+                    ->isActiveWhen(fn (): bool => original_request()->routeIs(UserStats::getRouteName()))
                     ->url(fn (): string => UserStats::getUrl()),
                 NavigationItem::make('Thống kê khóa học')
                     ->group('Thống kê & Báo cáo')
                     ->icon(Heroicon::OutlinedBookOpen)
                     ->sort(4)
+                    ->isActiveWhen(fn (): bool => original_request()->routeIs(CourseStats::getRouteName()))
                     ->url(fn (): string => CourseStats::getUrl()),
                 NavigationItem::make('Thống kê ghi danh')
                     ->group('Thống kê & Báo cáo')
                     ->icon(Heroicon::OutlinedAcademicCap)
                     ->sort(5)
-                    ->isActiveWhen(fn (): bool => request()->routeIs('filament.admin.pages.enrollment-management'))
+                    ->isActiveWhen(fn (): bool => original_request()->routeIs(EnrollmentManagement::getRouteName()))
                     ->url(fn (): string => EnrollmentManagement::getUrl()),
                 NavigationItem::make('Thống kê đánh giá')
                     ->group('Thống kê & Báo cáo')
                     ->icon(Heroicon::OutlinedStar)
                     ->sort(6)
+                    ->isActiveWhen(fn (): bool => original_request()->routeIs(ReviewStats::getRouteName()))
                     ->url(fn (): string => ReviewStats::getUrl()),
                 NavigationItem::make('Đánh giá giảng viên')
                     ->group('Thống kê & Báo cáo')
                     ->icon(Heroicon::OutlinedAcademicCap)
                     ->sort(7)
+                    ->isActiveWhen(fn (): bool => original_request()->routeIs(InstructorQuality::getRouteName()))
                     ->url(fn (): string => InstructorQuality::getUrl()),
                 NavigationItem::make('Chờ duyệt')
                     ->group('Khóa học')
@@ -116,21 +128,12 @@ class AdminPanelProvider extends PanelProvider
                     ->isActiveWhen(fn (): bool => original_request()->routeIs('filament.admin.resources.courses.index')
                         && original_request()->query('tab') === 'pending')
                     ->url(fn (): string => CourseResource::getUrl('index', ['tab' => 'pending'])),
-                NavigationItem::make('Thanh toán MoMo')
-                    ->group('Bán hàng')
-                    ->icon(Heroicon::OutlinedCreditCard)
-                    ->sort(2)
-                    ->url(fn (): string => MomoPayments::getUrl()),
                 NavigationItem::make('Lịch sử doanh thu & chi trả')
                     ->group('Tài chính')
                     ->icon(Heroicon::OutlinedArrowTrendingUp)
                     ->sort(4)
+                    ->isActiveWhen(fn (): bool => original_request()->routeIs(CashFlowHistory::getRouteName()))
                     ->url(fn (): string => CashFlowHistory::getUrl()),
-                NavigationItem::make('Nhật ký hoạt động')
-                    ->group('Hệ thống')
-                    ->icon(Heroicon::OutlinedClipboardDocumentList)
-                    ->sort(1)
-                    ->url(fn (): string => SystemAuditLog::getUrl()),
             ])
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->renderHook(

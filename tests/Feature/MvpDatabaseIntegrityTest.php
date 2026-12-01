@@ -20,7 +20,7 @@ function mvpSchemaFixture(): array
     $section = DB::table('sections')->insertGetId($stamp + ['course_id' => $course, 'title' => 'Intro', 'order_index' => 1]);
     $lesson = DB::table('lessons')->insertGetId($stamp + ['course_id' => $course, 'section_id' => $section, 'title' => 'First lesson', 'media_type' => 'text', 'order_index' => 1]);
     $enrollment = DB::table('enrollments')->insertGetId($stamp + ['user_id' => $learner, 'course_id' => $course, 'enrolled_at' => $stamp['created_at']]);
-    $orderData = $stamp + ['user_id' => $learner, 'instructor_id' => $instructor, 'course_id' => $course, 'purchased_revision_id' => $revision, 'course_title' => 'PHP', 'order_number' => 'ORDER-1', 'checkout_key' => 'checkout-1', 'list_price' => 5, 'discount_amount' => 0, 'amount' => 5, 'expires_at' => '2026-11-17 12:30:00.000000'];
+    $orderData = $stamp + ['user_id' => $learner, 'instructor_id' => $instructor, 'course_id' => $course, 'purchased_revision_id' => $revision, 'course_title' => 'PHP', 'order_number' => 'ORDER-1', 'checkout_key' => 'checkout-1', 'list_price' => 5, 'discount_amount' => 0, 'amount' => 5, 'expires_at' => '2026-11-17 13:00:00.000000'];
     $order = DB::table('orders')->insertGetId($orderData);
     $paymentData = $stamp + ['order_id' => $order, 'provider' => 'momo', 'environment' => 'sandbox', 'merchant_account' => 'merchant', 'request_id' => 'Request-A', 'provider_order_id' => 'Attempt-A', 'amount' => 5];
     $payment = DB::table('payments')->insertGetId($paymentData);
@@ -67,7 +67,9 @@ test('orders reject invalid money deadlines and settlement', function (array $ch
     'wrong currency' => [['currency' => 'USD']],
     'fractional VND' => [['amount' => '4.50', 'discount_amount' => '0.50']],
     'inconsistent split' => [['amount' => 4]],
-    'wrong deadline' => [['expires_at' => '2026-11-17 13:00:00']],
+    'former half-hour deadline' => [['expires_at' => '2026-11-17 12:30:00']],
+    'one microsecond before the deadline' => [['expires_at' => '2026-11-17 12:59:59.999999']],
+    'one microsecond after the deadline' => [['expires_at' => '2026-11-17 13:00:00.000001']],
     'paid without settlement' => [['status' => 'paid']],
 ]);
 
@@ -82,8 +84,8 @@ test('payment identities are scoped unique and preserve opaque case', function (
 
 test('late payment reconciliation needs an actor time and outcome', function (): void {
     $f = mvpSchemaFixture();
-    DB::table('orders')->where('id', $f['order'])->update(['status' => 'expired', 'expired_at' => '2026-11-17 12:30:00']);
-    DB::table('payments')->where('id', $f['payment'])->update(['status' => 'succeeded', 'provider_transaction_id' => 'late-transaction', 'verified_at' => '2026-11-17 13:00:00', 'succeeded_at' => '2026-11-17 13:00:00', 'verification_source' => 'ipn', 'reconciliation_status' => 'required']);
+    DB::table('orders')->where('id', $f['order'])->update(['status' => 'expired', 'expired_at' => '2026-11-17 13:00:00']);
+    DB::table('payments')->where('id', $f['payment'])->update(['status' => 'succeeded', 'provider_transaction_id' => 'late-transaction', 'verified_at' => '2026-11-17 13:15:00', 'succeeded_at' => '2026-11-17 13:15:00', 'verification_source' => 'ipn', 'reconciliation_status' => 'required']);
     expect(DB::table('enrollment_grants')->count())->toBe(0);
     expect(fn () => DB::table('payments')->where('id', $f['payment'])->update(['reconciliation_status' => 'resolved']))->toThrow(QueryException::class);
     DB::table('payments')->where('id', $f['payment'])->update(['reconciliation_status' => 'resolved', 'reconciled_by' => $f['admin'], 'reconciled_at' => '2026-11-18 12:00:00', 'reconciliation_outcome' => 'no_change', 'reconciliation_reference' => 'CASE-1']);

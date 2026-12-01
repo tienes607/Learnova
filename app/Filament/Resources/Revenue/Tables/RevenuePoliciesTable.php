@@ -2,11 +2,9 @@
 
 namespace App\Filament\Resources\Revenue\Tables;
 
+use App\Filament\Resources\Revenue\RevenuePolicyResource;
 use App\Models\RevenuePolicy;
-use Filament\Actions\ActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\EditAction;
-use Filament\Tables\Columns\BadgeColumn;
+use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -15,59 +13,59 @@ class RevenuePoliciesTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->emptyStateHeading('Chưa có chính sách doanh thu')
             ->columns([
-                TextColumn::make('id')
-                    ->label('ID')
+                TextColumn::make('version')
+                    ->label('Phiên bản')
                     ->sortable(),
 
-                TextColumn::make('name')
-                    ->label('Tên chính sách')
-                    ->searchable()
-                    ->sortable(),
-
-                TextColumn::make('instructor_share_pct')
-                    ->label('Phần GV (%)')
+                TextColumn::make('instructor_rate')
+                    ->label('Tỷ lệ giảng viên')
+                    ->state(fn (RevenuePolicy $record): float => (float) $record->instructor_rate * 100)
+                    ->numeric(maxDecimalPlaces: 4, locale: 'vi')
                     ->suffix('%')
                     ->sortable(),
 
-                TextColumn::make('platform_fee_pct')
-                    ->label('Phí nền tảng (%)')
-                    ->suffix('%')
+                TextColumn::make('waiting_period_days')
+                    ->label('Chờ chi trả')
+                    ->suffix(' ngày')
                     ->sortable(),
 
-                BadgeColumn::make('is_default')
-                    ->label('Mặc định')
-                    ->formatStateUsing(fn (bool $state): string => $state ? 'Có' : 'Không')
-                    ->colors([
-                        'success' => true,
-                        'secondary' => false,
-                    ]),
+                TextColumn::make('status')
+                    ->label('Trạng thái')
+                    ->badge()
+                    ->state(function (RevenuePolicy $record): string {
+                        $now = now();
+
+                        return match (true) {
+                            $record->effective_from > $now => 'Sắp có hiệu lực',
+                            $record->effective_to !== null && $record->effective_to <= $now => 'Hết hiệu lực',
+                            default => 'Đang hiệu lực',
+                        };
+                    })
+                    ->color(fn (string $state): string => match ($state) {
+                        'Đang hiệu lực' => 'success',
+                        'Sắp có hiệu lực' => 'info',
+                        default => 'gray',
+                    }),
 
                 TextColumn::make('effective_from')
                     ->label('Hiệu lực từ')
-                    ->dateTime('d/m/Y H:i')
+                    ->dateTime('d/m/Y H:i', RevenuePolicyResource::DISPLAY_TIMEZONE)
                     ->sortable(),
 
-                TextColumn::make('effective_until')
+                TextColumn::make('effective_to')
                     ->label('Hiệu lực đến')
-                    ->dateTime('d/m/Y H:i')
-                    ->placeholder('Vô hạn')
+                    ->dateTime('d/m/Y H:i', RevenuePolicyResource::DISPLAY_TIMEZONE)
+                    ->placeholder('Chưa xác định')
                     ->sortable(),
 
-                TextColumn::make('created_at')
-                    ->label('Ngày tạo')
-                    ->dateTime('d/m/Y H:i')
-                    ->sortable(),
+                TextColumn::make('approver.name')
+                    ->label('Người phê duyệt'),
             ])
-            ->actions([
-                ActionGroup::make([
-                    EditAction::make()->label('Sửa'),
-
-                    DeleteAction::make()
-                        ->label('Xóa')
-                        ->disabled(fn (RevenuePolicy $record): bool => $record->is_default),
-                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
+            ->recordActions([
+                ViewAction::make()->label('Xem chi tiết'),
             ])
-            ->defaultSort('created_at', 'desc');
+            ->defaultSort('version', 'desc');
     }
 }

@@ -25,7 +25,7 @@ class ReviewReport extends Model
 
     public function review(): BelongsTo
     {
-        return $this->belongsTo(Review::class, 'review_id', 'id');
+        return $this->belongsTo(Review::class, 'review_id', 'id')->withTrashed();
     }
 
     public function reporter(): BelongsTo

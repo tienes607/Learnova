@@ -3,6 +3,7 @@
 use App\Filament\Pages\CourseStats;
 use App\Filament\Support\CourseReportMetrics;
 use App\Filament\Widgets\CourseCategoryDistributionWidget;
+use App\Filament\Widgets\CourseStatsOverview;
 use App\Filament\Widgets\CourseStatsWidget;
 use App\Models\Category;
 use App\Models\Course;
@@ -10,18 +11,58 @@ use App\Models\CourseRevision;
 use App\Models\CourseSubmission;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Livewire\Livewire;
 
 uses(DatabaseTransactions::class);
 
 test('admins can view the course report and its distribution charts', function (): void {
+    Livewire::withoutLazyLoading();
+    Course::query()->delete();
     $admin = User::factory()->admin()->create();
+    $largerCategory = Category::factory()->create(['name' => 'Phát triển phần mềm']);
+    $smallerCategory = Category::factory()->create(['name' => 'Kỹ năng số']);
+    Course::factory()->count(3)->for($largerCategory)->create(['status' => 'draft']);
+    Course::factory()->for($smallerCategory)->create(['status' => 'unpublished']);
 
     $this->actingAs($admin)
         ->get('/admin/reports/courses')
         ->assertOk()
-        ->assertSee('Thống kê khóa học')
-        ->assertSee('Số khóa học theo trạng thái')
-        ->assertSee('Số khóa học theo danh mục');
+        ->assertSeeTextInOrder([
+            'Thống kê khóa học',
+            'Tổng số khóa học',
+            '4',
+            'Đã xuất bản',
+            '0',
+            'Chờ duyệt',
+            '0',
+            'Nháp',
+            '3',
+            'Đã gỡ',
+            '1',
+            'Số khóa học theo trạng thái',
+            'Nháp',
+            '3 khóa (75,0%)',
+            'Chờ duyệt',
+            '0 khóa (0,0%)',
+            'Đã gỡ',
+            '1 khóa (25,0%)',
+            'Số khóa học theo danh mục',
+            'Phát triển phần mềm',
+            '3 khóa (75,0%)',
+            'Xem theo trạng thái',
+            'Nháp',
+            '3 khóa',
+            'Đã gỡ',
+            '0 khóa',
+            'Kỹ năng số',
+            '1 khóa (25,0%)',
+            'Xem theo trạng thái',
+            'Nháp',
+            '0 khóa',
+            'Đã gỡ',
+            '1 khóa',
+        ])
+        ->assertDontSeeText(['FR-71', 'FIG.01', 'CHỈ SỐ 01', 'Dữ liệu thời gian thực']);
 });
 
 test('students cannot view the course report', function (): void {
@@ -93,10 +134,18 @@ test('course report maps pending submissions to one status and counts courses by
         'labels' => ['Lập trình'],
         'counts' => [4],
     ]);
+    expect($metrics->categoryStatusBreakdown()[0]['statuses'])->toBe([
+        'Nháp' => 1,
+        'Chờ duyệt' => 1,
+        'Đã xuất bản' => 1,
+        'Đã gỡ' => 1,
+    ]);
 });
 
 test('course report returns empty data when no active courses exist', function (): void {
-    Course::query()->update(['deleted_at' => now()]);
+    Livewire::withoutLazyLoading();
+    Course::query()->delete();
+    $admin = User::factory()->admin()->create();
 
     $statusWidget = new class extends CourseStatsWidget
     {
@@ -109,7 +158,7 @@ test('course report returns empty data when no active courses exist', function (
     {
         public function exposedData(): array
         {
-            return $this->getData();
+            return $this->getViewData()['items'];
         }
     };
 
@@ -118,7 +167,13 @@ test('course report returns empty data when no active courses exist', function (
     expect($statusWidget->exposedData())->toBe([])
         ->and($categoryWidget->exposedData())->toBe([])
         ->and($page->getWidgets())->toBe([
+            CourseStatsOverview::class,
             CourseStatsWidget::class,
             CourseCategoryDistributionWidget::class,
         ]);
+
+    $this->actingAs($admin)
+        ->get('/admin/reports/courses')
+        ->assertSeeText('Dữ liệu khóa học trống.')
+        ->assertDontSeeText('0 khóa (0,0%)');
 });

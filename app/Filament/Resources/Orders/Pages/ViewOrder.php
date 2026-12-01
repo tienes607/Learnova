@@ -3,18 +3,40 @@
 namespace App\Filament\Resources\Orders\Pages;
 
 use App\Filament\Resources\Orders\OrderResource;
-use Filament\Infolists\Components\Section;
+use App\Filament\Support\PaymentDisplayStatus;
+use App\Models\Payment;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 class ViewOrder extends ViewRecord
 {
     protected static string $resource = OrderResource::class;
 
-    protected function getHeaderActions(): array
+    public function mount(int|string $record): void
     {
-        return [];
+        try {
+            parent::mount($record);
+        } catch (ModelNotFoundException) {
+            Notification::make()
+                ->title('Đơn hàng không tồn tại.')
+                ->danger()
+                ->send();
+
+            throw new HttpResponseException(redirect(OrderResource::getUrl('index')));
+        }
+
+        $this->getRecord()->load([
+            'buyer',
+            'instructor',
+            'payments' => fn (HasMany $payments): HasMany => $payments->latest()->orderByDesc('id'),
+        ]);
     }
 
     public function infolist(Schema $schema): Schema
@@ -45,7 +67,8 @@ class ViewOrder extends ViewRecord
                         }),
 
                     TextEntry::make('buyer.name')
-                        ->label('Học viên'),
+                        ->label('Học viên')
+                        ->placeholder('Tài khoản đã xóa'),
 
                     TextEntry::make('buyer.email')
                         ->label('Email học viên'),
@@ -54,7 +77,8 @@ class ViewOrder extends ViewRecord
                         ->label('Tên khóa học'),
 
                     TextEntry::make('instructor.name')
-                        ->label('Giảng viên'),
+                        ->label('Giảng viên')
+                        ->placeholder('Tài khoản đã xóa'),
 
                     TextEntry::make('list_price')
                         ->label('Giá niêm yết')
@@ -76,48 +100,72 @@ class ViewOrder extends ViewRecord
                         ->label('Ngày tạo đơn')
                         ->dateTime('d/m/Y H:i:s'),
 
+                    TextEntry::make('expires_at')
+                        ->label('Hạn thanh toán')
+                        ->dateTime('d/m/Y H:i:s'),
+
                     TextEntry::make('paid_at')
                         ->label('Ngày thanh toán')
                         ->dateTime('d/m/Y H:i:s')
                         ->placeholder('Chưa thanh toán'),
                 ]),
 
-            Section::make('Thông tin thanh toán (Payment)')
+            Section::make('Lịch sử giao dịch thanh toán')
                 ->schema([
-                    TextEntry::make('payments.provider')
-                        ->label('Nhà cung cấp')
-                        ->placeholder('Chưa có giao dịch'),
+                    RepeatableEntry::make('payments')
+                        ->hiddenLabel()
+                        ->placeholder('Chưa có giao dịch thanh toán.')
+                        ->columns(3)
+                        ->schema([
+                            TextEntry::make('provider_order_id')
+                                ->label('Mã đơn phía MoMo')
+                                ->copyable(),
 
-                    TextEntry::make('payments.status')
-                        ->label('Trạng thái thanh toán')
-                        ->badge()
-                        ->formatStateUsing(fn (?string $state): string => match ($state) {
-                            'pending' => 'Đang xử lý',
-                            'succeeded' => 'Thành công',
-                            'failed' => 'Thất bại',
-                            'refunded' => 'Hoàn tiền',
-                            null => 'Chưa có',
-                            default => $state,
-                        }),
+                            TextEntry::make('provider_transaction_id')
+                                ->label('Mã giao dịch MoMo')
+                                ->copyable()
+                                ->placeholder('Chưa có mã'),
 
-                    TextEntry::make('payments.amount')
-                        ->label('Số tiền giao dịch')
-                        ->money('VND')
-                        ->placeholder('Chưa có'),
+                            TextEntry::make('amount')
+                                ->label('Số tiền giao dịch')
+                                ->money('VND'),
 
-                    TextEntry::make('payments.provider_transaction_id')
-                        ->label('Mã giao dịch nhà cung cấp')
-                        ->copyable()
-                        ->placeholder('Chưa có'),
+                            TextEntry::make('status')
+                                ->label('Trạng thái thanh toán')
+                                ->state(fn (Payment $record): PaymentDisplayStatus => PaymentDisplayStatus::forPayment($record))
+                                ->badge()
+                                ->belowContent(fn (Payment $record): ?string => $record->id === $this->getRecord()->settled_payment_id
+                                    ? 'Giao dịch đã chốt cho đơn'
+                                    : null),
 
-                    TextEntry::make('payments.reconciliation_status')
-                        ->label('Trạng thái đối soát')
-                        ->placeholder('Chưa có'),
+                            TextEntry::make('verification_source')
+                                ->label('Nguồn xác minh')
+                                ->formatStateUsing(fn (string $state): string => PaymentDisplayStatus::verificationSourceLabel($state))
+                                ->placeholder('Chưa xác minh'),
 
-                    TextEntry::make('payments.succeeded_at')
-                        ->label('Thời gian thanh toán thành công')
-                        ->dateTime('d/m/Y H:i:s')
-                        ->placeholder('Chưa có'),
+                            TextEntry::make('reconciliation_status')
+                                ->label('Trạng thái đối soát')
+                                ->formatStateUsing(fn (string $state): string => match ($state) {
+                                    'none' => 'Không yêu cầu',
+                                    'required' => 'Cần đối soát',
+                                    'resolved' => 'Đã đối soát',
+                                    default => $state,
+                                }),
+
+                            TextEntry::make('created_at')
+                                ->label('Thời điểm tạo giao dịch')
+                                ->dateTime('d/m/Y H:i:s'),
+
+                            TextEntry::make('verified_at')
+                                ->label('Thời điểm xác minh')
+                                ->dateTime('d/m/Y H:i:s')
+                                ->placeholder('Chưa xác minh'),
+
+                            TextEntry::make('succeeded_at')
+                                ->label('Thời điểm thanh toán thành công')
+                                ->dateTime('d/m/Y H:i:s')
+                                ->placeholder('Chưa có'),
+                        ]),
                 ]),
         ]);
     }

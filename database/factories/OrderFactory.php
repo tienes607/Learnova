@@ -24,7 +24,7 @@ class OrderFactory extends Factory
             'status' => 'pending',
             'currency' => 'VND',
             'created_at' => now()->startOfSecond(),
-            'expires_at' => fn (array $attributes): CarbonImmutable => CarbonImmutable::parse($attributes['created_at'])->addMinutes(30),
+            'expires_at' => fn (array $attributes): CarbonImmutable => CarbonImmutable::parse($attributes['created_at'])->addHour(),
         ];
     }
 

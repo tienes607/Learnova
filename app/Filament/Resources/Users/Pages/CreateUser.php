@@ -3,7 +3,9 @@
 namespace App\Filament\Resources\Users\Pages;
 
 use App\Filament\Resources\Users\UserResource;
+use App\Models\User;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Support\Arr;
 
 class CreateUser extends CreateRecord
 {
@@ -19,13 +21,17 @@ class CreateUser extends CreateRecord
         return 'Tạo tài khoản học viên thành công.';
     }
 
-    protected function mutateFormDataBeforeCreate(array $data): array
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordCreation(array $data): User
     {
-        // Ensure role defaults to student when creating from student management
-        if (empty($data['role'])) {
-            $data['role'] = 'student';
-        }
+        $user = new User(Arr::except($data, ['role', 'status']));
+        $user->forceFill([
+            'role' => $data['role'] ?? 'student',
+            'status' => $data['status'] ?? 'active',
+        ])->saveOrFail();
 
-        return $data;
+        return $user;
     }
 }

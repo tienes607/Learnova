@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Widgets\CourseCategoryDistributionWidget;
+use App\Filament\Widgets\CourseStatsOverview;
 use App\Filament\Widgets\CourseStatsWidget;
 use Filament\Pages\Dashboard;
 use Filament\Support\Icons\Heroicon;
@@ -21,8 +22,6 @@ class CourseStats extends Dashboard
     protected static ?string $navigationLabel = 'Thống kê khóa học';
 
     protected static ?string $title = 'Thống kê khóa học';
-
-    protected ?string $subheading = 'Phân bổ khóa học theo trạng thái và danh mục.';
 
     protected static string|UnitEnum|null $navigationGroup = 'Thống kê & Báo cáo';
 
@@ -44,6 +43,7 @@ class CourseStats extends Dashboard
     public function getWidgets(): array
     {
         return [
+            CourseStatsOverview::class,
             CourseStatsWidget::class,
             CourseCategoryDistributionWidget::class,
         ];

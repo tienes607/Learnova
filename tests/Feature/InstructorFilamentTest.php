@@ -117,6 +117,7 @@ test('admin can update an instructor from filament edit page', function () {
             'phone' => '0987654321',
             'experience' => '8 năm giảng dạy Fullstack',
             'bio' => 'Tiểu sử mới cập nhật.',
+            'status' => 'locked',
         ])
         ->call('save')
         ->assertHasNoFormErrors()
@@ -127,7 +128,8 @@ test('admin can update an instructor from filament edit page', function () {
     expect($instructor->name)->toBe('Updated Instructor Name')
         ->and($instructor->phone)->toBe('0987654321')
         ->and($instructor->experience)->toBe('8 năm giảng dạy Fullstack')
-        ->and($instructor->bio)->toBe('Tiểu sử mới cập nhật.');
+        ->and($instructor->bio)->toBe('Tiểu sử mới cập nhật.')
+        ->and($instructor->status)->toBe('locked');
 });
 
 test('admin can lock and unlock an instructor account from table actions', function () {

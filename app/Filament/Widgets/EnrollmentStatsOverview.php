@@ -13,7 +13,7 @@ class EnrollmentStatsOverview extends StatsOverviewWidget
 {
     use InteractsWithPageFilters;
 
-    protected ?string $heading = 'Tổng số lượt ghi danh';
+    protected int|array|null $columns = ['@sm' => 2, '@3xl' => 4];
 
     protected static ?int $sort = 1;
 
@@ -41,7 +41,7 @@ class EnrollmentStatsOverview extends StatsOverviewWidget
         $dailyAverageChange = $this->getComparison($dailyAverage, $previousDailyAverage, 'lượt/ngày');
 
         return [
-            Stat::make('Lượt ghi danh', number_format($totals['enrollments_count'], 0, ',', '.'))
+            Stat::make('Tổng số lượt ghi danh', number_format($totals['enrollments_count'], 0, ',', '.'))
                 ->description($enrollmentChange['description'])
                 ->descriptionIcon($enrollmentChange['icon'])
                 ->color($enrollmentChange['color']),

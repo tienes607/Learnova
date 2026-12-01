@@ -3,7 +3,9 @@
 namespace App\Filament\Resources\Instructors\Pages;
 
 use App\Filament\Resources\Instructors\InstructorResource;
+use App\Models\User;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Support\Arr;
 
 class CreateInstructor extends CreateRecord
 {
@@ -21,18 +23,15 @@ class CreateInstructor extends CreateRecord
 
     /**
      * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
      */
-    protected function mutateFormDataBeforeCreate(array $data): array
+    protected function handleRecordCreation(array $data): User
     {
-        if (empty($data['role'])) {
-            $data['role'] = 'instructor';
-        }
+        $user = new User(Arr::except($data, ['role', 'status']));
+        $user->forceFill([
+            'role' => $data['role'] ?? 'instructor',
+            'status' => $data['status'] ?? 'active',
+        ])->saveOrFail();
 
-        if (empty($data['status'])) {
-            $data['status'] = 'active';
-        }
-
-        return $data;
+        return $user;
     }
 }

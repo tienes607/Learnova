@@ -50,7 +50,7 @@ class Review extends Model
 
     public function scopePublished(Builder $query): Builder
     {
-        return $query->where('status', 'published');
+        return $query->where($query->qualifyColumn('status'), 'published');
     }
 
     public function enrollment(): BelongsTo

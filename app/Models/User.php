@@ -28,8 +28,6 @@ class User extends Authenticatable implements FilamentUser
         'phone',
         'bio',
         'experience',
-        'role',
-        'status',
     ];
 
     protected $hidden = [
@@ -80,6 +78,11 @@ class User extends Authenticatable implements FilamentUser
     public function canEditCourses(): bool
     {
         return $this->role === 'instructor' && $this->isActive();
+    }
+
+    public function canReceivePayouts(): bool
+    {
+        return $this->role === 'instructor' && $this->isActive() && ! $this->payouts_blocked;
     }
 
     public function taughtCourses(): HasMany

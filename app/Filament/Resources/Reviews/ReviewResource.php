@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Reviews;
 
+use App\Filament\Resources\Reviews\Pages\ListCourseLowRatedReviews;
 use App\Filament\Resources\Reviews\Pages\ListReviews;
 use App\Filament\Resources\Reviews\Pages\ViewReview;
 use App\Filament\Resources\Reviews\Tables\ReviewsTable;
@@ -60,6 +61,7 @@ class ReviewResource extends Resource
     {
         return [
             'index' => ListReviews::route('/'),
+            'course-low-ratings' => ListCourseLowRatedReviews::route('/course/{course}/low-ratings'),
             'view' => ViewReview::route('/{record}'),
         ];
     }

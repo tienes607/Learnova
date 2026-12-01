@@ -1,41 +1,52 @@
 <?php
 
-namespace App\Filament\Instructor\Widgets;
+namespace App\Filament\Widgets;
 
+use App\Filament\Support\CashFlowHistoryFilters;
 use App\Models\FinancialAdjustment;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
-use Filament\Widgets\Concerns\InteractsWithPageFilters;
-use Filament\Widgets\TableWidget;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class InstructorFinancialAdjustmentsTableWidget extends TableWidget
+class FinancialAdjustmentsHistoryTableWidget extends CashFlowHistoryTableWidget
 {
-    use InteractsWithPageFilters;
-
-    protected static ?string $heading = 'Điều chỉnh tài chính';
-
     public function table(Table $table): Table
     {
-        $filters = $this->pageFilters;
-        $query = FinancialAdjustment::query()
-            ->whereHas('allocation', fn (Builder $query): Builder => $query->where('instructor_id', auth()->id()))
-            ->with(['allocation.payment.order'])
-            ->when(filled($filters['startDate'] ?? null), fn (Builder $query): Builder => $query->whereDate('effective_at', '>=', $filters['startDate']))
-            ->when(filled($filters['endDate'] ?? null), fn (Builder $query): Builder => $query->whereDate('effective_at', '<=', $filters['endDate']))
-            ->when(filled($filters['courseId'] ?? null), fn (Builder $query): Builder => $query->whereHas(
-                'allocation.payment.order',
-                fn (Builder $orderQuery): Builder => $orderQuery->where('course_id', $filters['courseId']),
-            ));
+        $instructorId = $this->instructorId();
 
         return $table
-            ->query($query)
+            ->heading('Điều chỉnh tài chính')
+            ->queryStringIdentifier('financialAdjustments')
+            ->query(fn (): Builder => $this->filterDateRange(FinancialAdjustment::query(), 'effective_at')
+                ->when($instructorId, fn (Builder $query): Builder => $query->whereHas(
+                    'allocation', fn (Builder $allocations): Builder => $allocations->where('instructor_id', $instructorId),
+                ))
+                ->when($this->courseId(), fn (Builder $query, int $courseId): Builder => $query->whereHas(
+                    'allocation.payment.order', fn (Builder $orders): Builder => $orders->where('course_id', $courseId),
+                ))
+                ->with([
+                    'allocation:id,instructor_id,payment_id',
+                    'allocation.payment:id,order_id,provider_transaction_id',
+                    'allocation.payment.order:id,course_title,order_number',
+                ])
+                ->when($instructorId === null, fn (Builder $query): Builder => $query->with([
+                    'allocation.instructor' => fn (BelongsTo $users): Builder => $users->getQuery()->withTrashed()->select('id', 'name'),
+                ])))
             ->columns([
+                TextColumn::make('allocation.instructor.name')
+                    ->label('Giảng viên')
+                    ->visible($instructorId === null),
+                TextColumn::make('allocation.payment.provider_transaction_id')
+                    ->label('Mã giao dịch')
+                    ->placeholder('—')
+                    ->searchable(),
                 TextColumn::make('allocation.payment.order.order_number')
-                    ->label('Mã đơn hàng'),
+                    ->label('Mã đơn hàng')
+                    ->searchable(),
                 TextColumn::make('allocation.payment.order.course_title')
                     ->label('Khóa học')
-                    ->placeholder('Khóa học không còn tồn tại'),
+                    ->wrap(),
                 TextColumn::make('kind')
                     ->label('Loại điều chỉnh')
                     ->formatStateUsing(fn (string $state): string => match ($state) {
@@ -59,7 +70,7 @@ class InstructorFinancialAdjustmentsTableWidget extends TableWidget
                     ->color(fn (string $state): string => $state === 'effective' ? 'success' : 'warning'),
                 TextColumn::make('effective_at')
                     ->label('Ngày hiệu lực')
-                    ->dateTime('d/m/Y H:i')
+                    ->dateTime('d/m/Y H:i', CashFlowHistoryFilters::TIMEZONE)
                     ->sortable(),
             ])
             ->defaultSort('effective_at', 'desc')

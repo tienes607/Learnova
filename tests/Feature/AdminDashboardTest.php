@@ -7,14 +7,25 @@ use App\Filament\Widgets\AlertsWidget;
 use App\Filament\Widgets\CategoryDistributionWidget;
 use App\Filament\Widgets\RecentOrdersWidget;
 use App\Models\AuditLog;
+use App\Models\Category;
+use App\Models\Course;
 use App\Models\CourseRevision;
+use App\Models\Enrollment;
+use App\Models\Order;
 use App\Models\Payment;
-use App\Models\ReviewReport;
+use App\Models\RevenuePolicy;
 use App\Models\User;
 use App\Services\FormatAdminDashboardAlerts;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
+use OpenSpout\Reader\XLSX\Reader;
+
+require_once __DIR__.'/../Support/ModelFixture.php';
+
+uses(DatabaseTransactions::class);
 
 test('admin login page is available', function () {
     $this->get('/admin/login')->assertOk();
@@ -25,6 +36,7 @@ test('admin login page is available', function () {
  * FR-67 BR01: Dữ liệu được làm mới mỗi khi load lại trang.
  */
 test('admin can access the admin dashboard', function () {
+    Livewire::withoutLazyLoading();
     $admin = User::factory()->create(['role' => 'admin']);
 
     $this->actingAs($admin)
@@ -32,7 +44,12 @@ test('admin can access the admin dashboard', function () {
         ->assertOk()
         ->assertSee('Tổng quan Quản trị')
         ->assertSee('Xuất báo cáo tổng hợp')
-        ->assertSee('Tạo thông báo toàn sàn');
+        ->assertSee('Tạo thông báo toàn sàn')
+        ->assertSeeInOrder([
+            'Phân bổ Tỷ trọng Chuyên ngành Đào tạo',
+            'Khóa học được quan tâm nhất',
+            'Bảng theo dõi Giao dịch Đơn hàng gần nhất',
+        ]);
 });
 
 test('admin layout places search and the authenticated name in the sidebar without a topbar', function () {
@@ -47,6 +64,32 @@ test('admin layout places search and the authenticated name in the sidebar witho
         ->assertDontSee('fi-topbar')
         ->assertSee('fi-sidebar-header-controls');
 });
+
+test('admin sidebar highlights only the current destination', function (string $destination): void {
+    $admin = User::factory()->admin()->create();
+
+    $response = $this->actingAs($admin)->get($destination)->assertOk();
+
+    $document = new DOMDocument;
+    $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $sidebar = new DOMXPath($document);
+    $activeLinks = $sidebar->query('//nav[@class="fi-sidebar-nav"]//a[@aria-current="page"]');
+
+    expect($activeLinks->length)->toBe(1);
+    expect($activeLinks->item(0)->getAttribute('href'))->toBe(url($destination));
+})->with([
+    'dashboard' => ['/admin/admin-dashboard'],
+    'system stats' => ['/admin/reports/system'],
+    'revenue stats' => ['/admin/reports/revenue'],
+    'user stats' => ['/admin/reports/users'],
+    'course stats' => ['/admin/reports/courses'],
+    'enrollment stats' => ['/admin/enrollments'],
+    'review stats' => ['/admin/reports/reviews'],
+    'instructor quality' => ['/admin/reports/instructor-quality'],
+    'cash flow history' => ['/admin/finance/cash-flow'],
+    'all courses' => ['/admin/courses'],
+    'pending courses' => ['/admin/courses?tab=pending'],
+]);
 
 /**
  * FR-67: Chỉ admin được truy cập dashboard.
@@ -105,207 +148,83 @@ test('admin dashboard alert service formats model results without querying them'
  * Không tính giao dịch failed hoặc pending.
  */
 test('kpi overview only counts verified successful payments as revenue', function () {
-    $admin = User::factory()->create(['role' => 'admin']);
+    $course = dashboardPublishedCourse(100000);
+    $order = Order::factory()->forCourse($course, User::factory()->create())->create();
+    dashboardSettleOrder($order);
 
-    $categoryId = DB::table('categories')->insertGetId([
-        'name' => 'Development',
-        'slug' => 'dev-'.uniqid(),
-    ]);
-
-    $courseId = DB::table('courses')->insertGetId([
-        'instructor_id' => $admin->id,
-        'category_id' => $categoryId,
-        'title' => 'Test Course',
-        'slug' => 'test-course-'.uniqid(),
-        'level' => 'beginner',
-        'price' => 100000,
-        'currency' => 'VND',
-        'status' => 'published',
-    ]);
-
-    $orderId = DB::table('orders')->insertGetId([
-        'user_id' => $admin->id,
-        'course_id' => $courseId,
-        'instructor_id' => $admin->id,
-        'order_number' => 'ORDER-KPI-'.uniqid(),
-        'course_title' => 'Test Course',
-        'list_price' => 100000,
-        'discount_amount' => 0,
-        'amount' => 100000,
-        'currency' => 'VND',
-        'status' => 'paid',
-        'paid_at' => now(),
-    ]);
-
-    // Giao dịch xác minh thành công (tính vào doanh thu)
-    Payment::factory()->create([
-        'order_id' => $orderId,
-        'amount' => 100000,
-        'status' => 'succeeded',
-        'verified_at' => now(),
-        'succeeded_at' => now(),
-    ]);
-
-    // Giao dịch chưa xác minh (KHÔNG tính vào doanh thu)
-    Payment::factory()->create([
-        'order_id' => $orderId,
+    Payment::factory()->forOrder($order)->create([
         'amount' => 50000,
-        'status' => 'pending',
-        'verified_at' => null,
     ]);
 
-    $widget = new AdminKpiOverview;
-    $stats = $widget->getStats();
-
-    // Stat đầu tiên là tổng tiền thanh toán xác minh
-    $revenueStatValue = $stats[0]->getValue();
-
-    // Chỉ tính 100,000 (succeeded + verified), không tính 50,000 (pending)
-    expect($revenueStatValue)->toContain('100');
+    $this->actingAs(User::factory()->admin()->create())
+        ->get('/admin/admin-dashboard')
+        ->assertSee('100.000 ₫')
+        ->assertDontSee('150.000 ₫');
 });
 
 /**
  * FR-73 BR01: Rating trung bình làm tròn đến 1 chữ số thập phân.
  */
 test('kpi overview shows rounded average rating to 1 decimal place', function () {
-    $admin = User::factory()->create(['role' => 'admin']);
+    foreach ([4, 5, 5] as $rating) {
+        $review = modelFixture('Review')['root'];
+        $review->rating = $rating;
+        $review->saveOrFail();
+    }
 
-    $categoryId = DB::table('categories')->insertGetId([
-        'name' => 'Rating Test',
-        'slug' => 'rating-'.uniqid(),
-    ]);
-    $courseId = DB::table('courses')->insertGetId([
-        'instructor_id' => $admin->id,
-        'category_id' => $categoryId,
-        'title' => 'Rating Test Course',
-        'slug' => 'rating-test-'.uniqid(),
-        'level' => 'beginner',
-        'price' => 0,
-        'currency' => 'VND',
-        'status' => 'published',
-    ]);
-    $enrollmentId = DB::table('enrollments')->insertGetId([
-        'user_id' => $admin->id,
-        'course_id' => $courseId,
-        'enrolled_at' => now(),
-    ]);
-    DB::table('reviews')->insert([
-        'enrollment_id' => $enrollmentId,
-        'rating' => 4,
-        'status' => 'approved',
-    ]);
-
-    $widget = new AdminKpiOverview;
-    $stats = $widget->getStats();
-
-    // Stat cuối (Cảnh báo) chứa thông tin rating
-    $alertStat = end($stats);
-    expect($alertStat->getDescription())->toContain('★');
+    $this->actingAs(User::factory()->admin()->create())
+        ->get('/admin/admin-dashboard')
+        ->assertSee('4.7 ★ (3)');
 });
 
 /**
  * FR-67: Cảnh báo vi phạm chờ xử lý hiển thị đúng.
  */
 test('alerts widget shows pending review reports', function () {
-    $admin = User::factory()->create(['role' => 'admin']);
-    $student = User::factory()->create(['role' => 'student']);
+    $pendingReport = modelFixture('ReviewReport')['root'];
+    $dismissedReport = modelFixture('ReviewReport')['root'];
+    $admin = User::factory()->admin()->create();
+    $dismissedReport->forceFill([
+        'status' => 'dismissed',
+        'resolved_by' => $admin->id,
+        'resolved_at' => now(),
+        'resolution' => 'Đã kiểm tra',
+    ])->saveOrFail();
 
-    $categoryId = DB::table('categories')->insertGetId([
-        'name' => 'Alert Test',
-        'slug' => 'alert-'.uniqid(),
-    ]);
-    $courseId = DB::table('courses')->insertGetId([
-        'instructor_id' => $admin->id,
-        'category_id' => $categoryId,
-        'title' => 'Alert Course',
-        'slug' => 'alert-course-'.uniqid(),
-        'level' => 'beginner',
-        'price' => 0,
-        'currency' => 'VND',
-        'status' => 'published',
-    ]);
-    $enrollmentId = DB::table('enrollments')->insertGetId([
-        'user_id' => $student->id,
-        'course_id' => $courseId,
-        'enrolled_at' => now(),
-    ]);
-    $reviewId = DB::table('reviews')->insertGetId([
-        'enrollment_id' => $enrollmentId,
-        'rating' => 1,
-        'status' => 'approved',
-    ]);
-    ReviewReport::factory()->create([
-        'review_id' => $reviewId,
-        'user_id' => $student->id,
-        'reason' => 'Nội dung vi phạm',
-        'status' => 'pending',
-    ]);
-
-    // Kiểm tra widget pending alerts
-    $pendingCount = ReviewReport::where('status', 'pending')->count();
-    expect($pendingCount)->toBeGreaterThan(0);
+    Livewire::withoutLazyLoading()
+        ->actingAs($admin)
+        ->test(AlertsWidget::class)
+        ->assertCanSeeTableRecords([$pendingReport])
+        ->assertCanNotSeeTableRecords([$dismissedReport]);
 });
 
 /**
  * FR-69 BR01: Thống kê điều chỉnh tài chính sử dụng đúng cột kind và basis_delta.
  */
 test('admin dashboard renders financial adjustments from kind and basis_delta', function () {
-    $admin = User::factory()->create(['role' => 'admin']);
-    $student = User::factory()->create(['role' => 'student']);
-
-    $categoryId = DB::table('categories')->insertGetId([
-        'name' => 'Finance',
-        'slug' => 'finance-'.uniqid(),
-    ]);
-
-    $courseId = DB::table('courses')->insertGetId([
-        'instructor_id' => $admin->id,
-        'category_id' => $categoryId,
-        'title' => 'Finance Course',
-        'slug' => 'finance-course-'.uniqid(),
-        'level' => 'beginner',
-        'price' => 200000,
-        'currency' => 'VND',
-        'status' => 'published',
-    ]);
-
-    $orderId = DB::table('orders')->insertGetId([
-        'user_id' => $student->id,
-        'course_id' => $courseId,
-        'instructor_id' => $admin->id,
-        'order_number' => 'ORDER-ADJ-'.uniqid(),
-        'course_title' => 'Finance Course',
-        'list_price' => 200000,
-        'discount_amount' => 0,
-        'amount' => 200000,
-        'currency' => 'VND',
-        'status' => 'paid',
-        'paid_at' => now(),
-    ]);
-
-    $paymentId = Payment::factory()->create([
-        'order_id' => $orderId,
-        'amount' => 200000,
-        'status' => 'succeeded',
-        'verified_at' => now(),
-        'succeeded_at' => now(),
-    ])->id;
+    $admin = User::factory()->admin()->create();
+    $course = dashboardPublishedCourse(200000);
+    $order = Order::factory()->forCourse($course, User::factory()->create())->create();
+    $payment = dashboardSettleOrder($order);
 
     $policyId = DB::table('revenue_policies')->insertGetId([
-        'version' => 'v-test-'.uniqid(),
+        'version' => ((int) RevenuePolicy::max('version')) + 1,
         'effective_from' => now()->subDay(),
-        'instructor_rate' => 0.700000,
-        'basis_rule' => 'gross_paid',
-        'fee_rule' => 'platform_absorbs',
-        'rounding_rule' => 'half_up',
+        'instructor_rate' => '0.700000',
+        'basis_rule' => 'net_paid_before_gateway_fee',
+        'fee_bearer' => 'platform',
+        'fee_rule' => 'platform_absorbs_gateway_fee',
+        'rounding_rule' => 'half_up_instructor_remainder_platform',
         'waiting_period_days' => 14,
-        'eligibility_basis' => 'paid_at',
+        'eligibility_basis' => 'payment_verified_at',
+        'approved_by' => $admin->id,
+        'approved_at' => now(),
         'created_at' => now(),
     ]);
 
     $allocationId = DB::table('revenue_allocations')->insertGetId([
-        'payment_id' => $paymentId,
-        'instructor_id' => $admin->id,
+        'payment_id' => $payment->id,
+        'instructor_id' => $course->instructor_id,
         'policy_id' => $policyId,
         'basis_amount' => 200000,
         'instructor_rate' => 0.700000,
@@ -368,37 +287,17 @@ test('admin dashboard renders recent security audit log alerts from action', fun
 /**
  * FR-71: Biểu đồ phân bổ chuyên ngành thống kê cả danh mục con nơi khóa học được gán.
  */
-test('category distribution widget includes enrollments from child categories', function () {
-    $admin = User::factory()->create(['role' => 'admin']);
+test('category distribution widget includes child categories before page filters initialize', function (): void {
     $student = User::factory()->create(['role' => 'student']);
+    $root = Category::factory()->create(['name' => 'Root Category']);
+    $child = Category::factory()->for($root, 'parent')->create(['name' => 'Child Web Dev']);
+    $course = dashboardPublishedCourse(100000, $child);
 
-    $rootCategoryId = DB::table('categories')->insertGetId([
-        'name' => 'Root Category',
-        'slug' => 'root-cat-'.uniqid(),
-    ]);
-
-    $childCategoryId = DB::table('categories')->insertGetId([
-        'parent_id' => $rootCategoryId,
-        'name' => 'Child Web Dev',
-        'slug' => 'child-web-'.uniqid(),
-    ]);
-
-    $courseId = DB::table('courses')->insertGetId([
-        'instructor_id' => $admin->id,
-        'category_id' => $childCategoryId,
-        'title' => 'Child Category Course',
-        'slug' => 'child-course-'.uniqid(),
-        'level' => 'beginner',
-        'price' => 100000,
-        'currency' => 'VND',
-        'status' => 'published',
-    ]);
-
-    DB::table('enrollments')->insert([
+    (new Enrollment)->forceFill([
         'user_id' => $student->id,
-        'course_id' => $courseId,
+        'course_id' => $course->id,
         'enrolled_at' => now(),
-    ]);
+    ])->saveOrFail();
 
     $widget = new class extends CategoryDistributionWidget
     {
@@ -408,10 +307,11 @@ test('category distribution widget includes enrollments from child categories', 
         }
     };
 
+    $widget->pageFilters = null;
     $data = $widget->exposeData();
 
-    expect($data['labels'] ?? [])->toContain('Child Web Dev')
-        ->and($data['datasets'][0]['data'] ?? [])->not->toBeEmpty();
+    expect($data['labels'])->toBe(['Child Web Dev']);
+    expect($data['datasets'][0]['data'])->toBe([1]);
 });
 
 test('alerts governance widget renders full-width widget wrapper and single-column list', function () {
@@ -466,6 +366,81 @@ test('admin dashboard clearFilters resets all active filters and session state',
         ->assertSet('filters.endDate', null)
         ->assertSet('filters.orderStatus', null)
         ->assertSet('filters.categoryId', null);
+});
+
+test('dashboard export links carry the current filters and update when cleared', function () {
+    $category = Category::factory()->create();
+    $filters = ['startDate' => now()->subWeek()->toDateString(), 'orderStatus' => 'paid', 'categoryId' => (string) $category->id];
+
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->test(AdminDashboard::class)
+        ->set('filters', $filters)
+        ->assertSee(route('filament.admin.dashboard.report', ['format' => 'xlsx'] + $filters))
+        ->assertSee(route('filament.admin.dashboard.report', ['format' => 'print'] + $filters))
+        ->call('clearFilters')
+        ->assertDontSee(route('filament.admin.dashboard.report', ['format' => 'xlsx'] + $filters));
+});
+
+test('admin can export the same filtered dashboard figures to print and Excel', function () {
+    $category = Category::factory()->create(['name' => '=Learnova & Co']);
+    $selected = dashboardPublishedCourse(120000, $category);
+    $other = dashboardPublishedCourse(300000);
+    foreach ([$selected, $other] as $course) {
+        dashboardSettleOrder(Order::factory()->forCourse($course, User::factory()->create())->create());
+    }
+    $filters = ['categoryId' => $category->id, 'orderStatus' => 'paid', 'endDate' => now()->toDateString()];
+    $this->actingAs(User::factory()->admin()->create());
+
+    $this->get(route('filament.admin.dashboard.report', ['format' => 'print'] + $filters))
+        ->assertOk()
+        ->assertSee('=Learnova & Co')
+        ->assertSee('120.000')
+        ->assertDontSee('420.000')
+        ->assertSee('Đã thanh toán');
+
+    $download = $this->get(route('filament.admin.dashboard.report', ['format' => 'xlsx'] + $filters))
+        ->assertOk()
+        ->assertDownload()
+        ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+    $path = tempnam(sys_get_temp_dir(), 'dashboard-report-');
+    $reader = new Reader;
+    try {
+        file_put_contents($path, $download->streamedContent());
+        $reader->open($path);
+        $values = [];
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $cells = $row->toArray();
+                $values[$cells[0]] = $cells[1] ?? null;
+            }
+        }
+        expect($values['Tổng tiền thanh toán xác minh'])->toBe(120000)
+            ->and($values['Danh mục khóa học'])->toBe('=Learnova & Co')
+            ->and($values['Tổng số khóa học'])->toBe(1);
+    } finally {
+        $reader->close();
+        unlink($path);
+    }
+});
+
+test('dashboard report requires an authenticated admin', function (string $role) {
+    $url = route('filament.admin.dashboard.report', ['format' => 'xlsx']);
+    $this->get($url)->assertRedirect(route('filament.admin.auth.login'));
+    $this->actingAs(User::factory()->create(['role' => $role]))->get($url)->assertForbidden();
+})->with(['student', 'instructor']);
+
+test('dashboard report rejects invalid filters', function () {
+    $this->actingAs(User::factory()->admin()->create())
+        ->getJson(route('filament.admin.dashboard.report', [
+            'format' => 'print',
+            'startDate' => '2025-02-10',
+            'endDate' => '2025-02-09',
+            'orderStatus' => 'unknown',
+            'categoryId' => -1,
+        ]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['endDate', 'orderStatus', 'categoryId']);
 });
 
 test('kpi overview respects page filters for date range, order status, and category', function () {
@@ -544,7 +519,7 @@ test('kpi overview respects page filters for date range, order status, and categ
         'amount' => 300000,
         'currency' => 'VND',
         'status' => 'pending',
-        'expires_at' => $webAt->copy()->addMinutes(30),
+        'expires_at' => $webAt->copy()->addHour(),
         'paid_at' => null,
         'created_at' => $webAt,
         'updated_at' => $webAt,
@@ -563,7 +538,7 @@ test('kpi overview respects page filters for date range, order status, and categ
         'amount' => 500000,
         'currency' => 'VND',
         'status' => 'pending',
-        'expires_at' => $designAt->copy()->addMinutes(30),
+        'expires_at' => $designAt->copy()->addHour(),
         'paid_at' => null,
         'created_at' => $designAt,
         'updated_at' => $designAt,
@@ -639,3 +614,33 @@ test('kpi overview respects page filters for date range, order status, and categ
         ->and($stats[1]->getValue())->toBe('1')
         ->and($stats[2]->getValue())->toBe('1');
 });
+
+function dashboardPublishedCourse(int $price, ?Category $category = null): Course
+{
+    $course = Course::factory()
+        ->for($category ?? Category::factory())
+        ->create(['price' => $price]);
+    $revision = CourseRevision::factory()->for($course)->create();
+    $course->forceFill(['status' => 'published', 'published_revision_id' => $revision->id])->saveOrFail();
+
+    return $course;
+}
+
+function dashboardSettleOrder(Order $order): Payment
+{
+    $paidAt = $order->created_at;
+    $payment = Payment::factory()->forOrder($order)->create([
+        'status' => 'succeeded',
+        'provider_transaction_id' => (string) Str::uuid(),
+        'verification_source' => 'ipn',
+        'verified_at' => $paidAt,
+        'succeeded_at' => $paidAt,
+    ]);
+    $order->forceFill([
+        'status' => 'paid',
+        'settled_payment_id' => $payment->id,
+        'paid_at' => $paidAt,
+    ])->saveOrFail();
+
+    return $payment;
+}

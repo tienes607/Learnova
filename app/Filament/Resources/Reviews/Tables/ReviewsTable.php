@@ -2,21 +2,27 @@
 
 namespace App\Filament\Resources\Reviews\Tables;
 
+use App\Filament\Resources\Reviews\Pages\ListCourseLowRatedReviews;
 use App\Models\Review;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\BadgeColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class ReviewsTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->stackedOnMobile()
+            ->extraAttributes(['class' => 'responsive-record-table'])
             ->columns([
                 TextColumn::make('id')
                     ->label('ID')
@@ -33,7 +39,7 @@ class ReviewsTable
                     ->limit(40),
 
                 BadgeColumn::make('rating')
-                    ->label('Rating')
+                    ->label('Số sao')
                     ->colors([
                         'danger' => fn (int $state): bool => $state <= 2,
                         'warning' => fn (int $state): bool => $state === 3,
@@ -75,16 +81,30 @@ class ReviewsTable
             ->paginated([5, 10, 25, 50])
             ->defaultPaginationPageOption(10)
             ->filters([
-                SelectFilter::make('status')
-                    ->label('Trạng thái')
-                    ->options([
-                        'published' => 'Hiển thị',
-                        'hidden' => 'Đã ẩn',
-                        'deleted' => 'Đã gỡ',
-                    ]),
+                SelectFilter::make('instructor')
+                    ->label('Giảng viên')
+                    ->placeholder('Tất cả giảng viên')
+                    ->options(fn (): array => User::query()->where('role', 'instructor')->orderBy('name')->pluck('name', 'id')->all())
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => $query->when(
+                        $data['value'] ?? null,
+                        fn (Builder $query, int|string $instructorId): Builder => $query->whereHas('enrollment.course', fn (Builder $course): Builder => $course
+                            ->withTrashed()
+                            ->where('instructor_id', $instructorId)),
+                    ))
+                    ->hiddenOn(ListCourseLowRatedReviews::class),
+
+                SelectFilter::make('course')
+                    ->label('Khóa học')
+                    ->placeholder('Tất cả khóa học')
+                    ->relationship('enrollment.course', 'title', fn (Builder $query): Builder => $query->withTrashed())
+                    ->searchable()
+                    ->preload()
+                    ->hiddenOn(ListCourseLowRatedReviews::class),
 
                 SelectFilter::make('rating')
                     ->label('Số sao')
+                    ->placeholder('Tất cả số sao')
                     ->options([
                         1 => '1 sao',
                         2 => '2 sao',
@@ -92,7 +112,18 @@ class ReviewsTable
                         4 => '4 sao',
                         5 => '5 sao',
                     ]),
-            ])
+
+                SelectFilter::make('status')
+                    ->label('Trạng thái')
+                    ->placeholder('Tất cả trạng thái')
+                    ->options([
+                        'published' => 'Hiển thị',
+                        'hidden' => 'Đã ẩn',
+                        'deleted' => 'Đã gỡ',
+                    ]),
+            ], layout: FiltersLayout::AboveContent)
+            ->filtersFormColumns(['md' => 2, 'xl' => 4])
+            ->deferFilters(false)
             ->actions([
                 ActionGroup::make([
                     ViewAction::make()->label('Xem'),

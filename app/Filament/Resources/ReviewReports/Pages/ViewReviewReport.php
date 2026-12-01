@@ -3,12 +3,10 @@
 namespace App\Filament\Resources\ReviewReports\Pages;
 
 use App\Filament\Resources\ReviewReports\ReviewReportResource;
-use Filament\Actions\Action;
-use Filament\Forms\Components\Textarea;
-use Filament\Infolists\Components\Section;
+use App\Filament\Support\ReviewReportActions;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 
 class ViewReviewReport extends ViewRecord
@@ -17,72 +15,17 @@ class ViewReviewReport extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        return [
-            Action::make('resolve_remove')
-                ->label('Gỡ Review')
-                ->icon('heroicon-o-trash')
-                ->color('danger')
-                ->modalHeading('Gỡ Review vi phạm')
-                ->form([
-                    Textarea::make('resolution')
-                        ->label('Kết quả xử lý')
-                        ->required()
-                        ->rows(3),
-                ])
-                ->visible(fn (): bool => $this->record->status === 'pending')
-                ->action(function (array $data): void {
-                    $this->record->update([
-                        'status' => 'resolved',
-                        'resolved_by' => auth()->id(),
-                        'resolved_at' => now(),
-                        'resolution' => $data['resolution'],
-                    ]);
-
-                    if ($this->record->review && $this->record->review->deleted_at === null) {
-                        $this->record->review->update([
-                            'status' => 'deleted',
-                            'deleted_at' => now(),
-                        ]);
-                    }
-
-                    Notification::make()
-                        ->title('Xử lý báo cáo thành công.')
-                        ->success()
-                        ->send();
-                    $this->refreshFormData(['status', 'resolved_at', 'resolved_by']);
-                }),
-
-            Action::make('dismiss')
-                ->label('Bỏ qua')
-                ->icon('heroicon-o-x-circle')
-                ->color('secondary')
-                ->requiresConfirmation()
-                ->modalSubmitActionLabel('Bỏ qua')
-                ->visible(fn (): bool => $this->record->status === 'pending')
-                ->action(function (): void {
-                    $this->record->update([
-                        'status' => 'dismissed',
-                        'resolved_by' => auth()->id(),
-                        'resolved_at' => now(),
-                    ]);
-
-                    Notification::make()
-                        ->title('Đã bỏ qua báo cáo.')
-                        ->success()
-                        ->send();
-                    $this->refreshFormData(['status', 'resolved_at', 'resolved_by']);
-                }),
-        ];
+        return ReviewReportActions::make();
     }
 
     public function infolist(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Thông tin Báo cáo')
+            Section::make('Thông tin báo cáo')
                 ->columns(2)
                 ->schema([
                     TextEntry::make('review_id')
-                        ->label('Mã Review')
+                        ->label('Mã đánh giá')
                         ->copyable(),
 
                     TextEntry::make('status')
@@ -120,6 +63,33 @@ class ViewReviewReport extends ViewRecord
                         ->placeholder('Chưa xử lý'),
                 ]),
 
+            Section::make('Đánh giá bị báo cáo')
+                ->columns(2)
+                ->schema([
+                    TextEntry::make('review.enrollment.course.title')
+                        ->label('Khóa học')
+                        ->columnSpanFull(),
+
+                    TextEntry::make('review.enrollment.learner.name')
+                        ->label('Học viên đánh giá')
+                        ->placeholder('Học viên đã xóa tài khoản'),
+
+                    TextEntry::make('review.rating')
+                        ->label('Số sao')
+                        ->formatStateUsing(fn (?int $state): string => $state ? str_repeat('⭐', $state)." ({$state}/5)" : 'N/A')
+                        ->placeholder('N/A'),
+
+                    TextEntry::make('review.comment')
+                        ->label('Nội dung')
+                        ->columnSpanFull()
+                        ->placeholder('(Không có nhận xét)'),
+
+                    TextEntry::make('review.deleted_at')
+                        ->label('Thời điểm gỡ đánh giá')
+                        ->dateTime('d/m/Y H:i:s')
+                        ->placeholder('Chưa xóa'),
+                ]),
+
             Section::make('Người báo cáo')
                 ->columns(2)
                 ->schema([
@@ -140,29 +110,6 @@ class ViewReviewReport extends ViewRecord
                     TextEntry::make('resolver.email')
                         ->label('Email')
                         ->placeholder('Chưa xử lý'),
-                ]),
-
-            Section::make('Review bị báo cáo')
-                ->columns(2)
-                ->schema([
-                    TextEntry::make('review.enrollment.learner.name')
-                        ->label('Học viên đánh giá')
-                        ->placeholder('Review đã bị xóa'),
-
-                    TextEntry::make('review.rating')
-                        ->label('Số sao')
-                        ->formatStateUsing(fn (?int $state): string => $state ? str_repeat('⭐', $state)." ({$state}/5)" : 'N/A')
-                        ->placeholder('N/A'),
-
-                    TextEntry::make('review.comment')
-                        ->label('Nội dung')
-                        ->columnSpanFull()
-                        ->placeholder('(Không có nhận xét)'),
-
-                    TextEntry::make('review.deleted_at')
-                        ->label('Thời điểm xóa review')
-                        ->dateTime('d/m/Y H:i:s')
-                        ->placeholder('Chưa xóa'),
                 ]),
         ]);
     }

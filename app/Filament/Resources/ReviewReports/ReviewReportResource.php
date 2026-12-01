@@ -11,6 +11,8 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use UnitEnum;
 
 class ReviewReportResource extends Resource
@@ -56,6 +58,13 @@ class ReviewReportResource extends Resource
     public static function getRelations(): array
     {
         return [];
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->with([
+            'review.enrollment.course' => fn (BelongsTo $course): Builder => $course->getQuery()->withTrashed(),
+        ]);
     }
 
     public static function getPages(): array

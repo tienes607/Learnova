@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Order extends Model
 {
@@ -60,6 +62,29 @@ class Order extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class, 'order_id', 'id');
+    }
+
+    public function expireIfDue(CarbonInterface $at): void
+    {
+        if ($this->status !== 'pending' || $this->expires_at > $at) {
+            return;
+        }
+
+        $timestamp = $at->format($this->getDateFormat());
+
+        self::query()->whereKey($this->getKey())
+            ->where('status', 'pending')
+            ->where('expires_at', '<=', $timestamp)
+            ->update(['status' => 'expired', 'expired_at' => $timestamp]);
+
+        $this->refresh();
+    }
+
+    /** @return HasOne<Payment, $this> */
+    public function latestPayment(): HasOne
+    {
+        return $this->hasOne(Payment::class, 'order_id', 'id')
+            ->ofMany(['created_at' => 'max', 'id' => 'max']);
     }
 
     public function auditLogs(): HasMany

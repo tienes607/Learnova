@@ -324,11 +324,12 @@ test('user supports the password reset notification contract', function (): void
 
 test('user role and financial fields cannot be assigned from profile input', function (): void {
     $user = modelFixture('User')['root'];
-    $user->fill(['name' => 'Updated', 'role' => 'admin', 'payouts_blocked' => true]);
+    $user->fill(['name' => 'Updated', 'role' => 'admin', 'status' => 'locked', 'payouts_blocked' => true]);
     $user->saveOrFail();
 
     expect($user->fresh()->name)->toBe('Updated');
     expect($user->fresh()->role)->toBe('student');
+    expect($user->fresh()->status)->toBe('active');
     expect($user->fresh()->payouts_blocked)->toBeFalse();
 });
 

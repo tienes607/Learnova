@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Users\Pages;
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Support\UserAccountActions;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 
 class EditUser extends EditRecord
 {
@@ -30,15 +32,16 @@ class EditUser extends EditRecord
 
     /**
      * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
      */
-    protected function mutateFormDataBeforeSave(array $data): array
+    protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        if ($this->getRecord()->id === auth()->id()) {
-            $data['role'] = $this->getRecord()->role;
+        if ($record->getKey() === auth()->id()) {
+            unset($data['role']);
         }
 
-        return $data;
+        $record->forceFill(Arr::only($data, ['role', 'status']));
+
+        return parent::handleRecordUpdate($record, Arr::except($data, ['role', 'status']));
     }
 
     protected function getRedirectUrl(): string

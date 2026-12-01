@@ -12,6 +12,30 @@
     overflow-wrap: normal;
 }
 
+@layer components {
+    .admin-alerts-modal {
+        &.fi-modal-has-sticky-header > .fi-modal-window-ctn > .fi-modal-window > .fi-modal-content {
+            @apply p-0;
+        }
+
+        & .fi-dropdown-list {
+            @apply gap-0 p-0;
+        }
+
+        & .fi-dropdown-list-item {
+            @apply rounded-none border-b border-gray-200 px-6 py-4 dark:border-white/10;
+        }
+
+        & .fi-dropdown-list-item-label {
+            @apply min-w-0 overflow-visible text-clip whitespace-normal wrap-anywhere;
+        }
+
+        & .fi-badge {
+            @apply shrink-0 tabular-nums;
+        }
+    }
+}
+
 /*
  * Đảm bảo các widget chart trong cùng một hàng grid có chiều cao bằng nhau.
  * fi-wi-chart là Livewire component nên cần target wrapper bên trong.
@@ -62,3 +86,67 @@
 
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
+
+.responsive-record-table {
+    container: record-table / inline-size;
+
+    & .fi-ta-table {
+        table-layout: fixed;
+    }
+
+    & .fi-ta-header-cell,
+    & .fi-ta-text {
+        @apply whitespace-normal wrap-anywhere;
+    }
+
+    & .fi-ta-actions-header-cell {
+        @apply w-32;
+    }
+}
+
+/* Use the table's available width, including when the panel sidebar is open. */
+@container record-table (width < 88rem) {
+    .responsive-record-table {
+        & .fi-ta-table,
+        & thead,
+        & tbody,
+        & .fi-ta-table-stacked-header-row {
+            @apply block;
+        }
+
+        & thead > tr:not(.fi-ta-table-stacked-header-row) {
+            @apply hidden;
+        }
+
+        & .fi-ta-table-stacked-sorting {
+            @apply flex-wrap gap-y-2;
+        }
+
+        & .fi-ta-row {
+            @apply grid gap-x-6 gap-y-3 px-4 py-4 sm:px-6;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+        }
+
+        & .fi-ta-cell {
+            @apply block min-w-0 p-0;
+        }
+
+        & .fi-ta-cell-label {
+            @apply block pt-0 text-xs;
+        }
+
+        & .fi-ta-text {
+            @apply p-0;
+        }
+
+        & .fi-ta-actions {
+            @apply h-full items-center justify-start;
+        }
+    }
+}
+
+@container record-table (width < 26rem) {
+    .responsive-record-table .fi-ta-cell:has(> .fi-ta-cell-label) {
+        @apply grid grid-cols-[2fr_3fr] items-baseline gap-x-3;
+    }
+}

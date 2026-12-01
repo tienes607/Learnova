@@ -244,13 +244,16 @@ test('admin can change student role and cannot change own role or keep unchanged
         ->fillForm([
             'name' => 'Updated Student Name',
             'email' => $anotherStudent->email,
-            'role' => 'student',
-            'status' => 'active',
+            'role' => 'instructor',
+            'status' => 'locked',
         ])
         ->call('save')
         ->assertHasNoFormErrors();
 
-    expect($anotherStudent->fresh()->name)->toBe('Updated Student Name');
+    $anotherStudent->refresh();
+    expect($anotherStudent->name)->toBe('Updated Student Name')
+        ->and($anotherStudent->role)->toBe('instructor')
+        ->and($anotherStudent->status)->toBe('locked');
 });
 
 test('admin must confirm two-step deletion and cannot delete students with orders or enrollments', function () {

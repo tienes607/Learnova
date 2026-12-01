@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Support\UserReportDateRange;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
@@ -29,11 +30,27 @@ class UserGrowthReportChartWidget extends ChartWidget
 
     protected static bool $isLazy = true;
 
+    public ?string $filter = 'auto';
+
+    /**
+     * @return array<string, string>
+     */
+    protected function getFilters(): array
+    {
+        return [
+            'auto' => 'Tự động',
+            'day' => 'Theo ngày',
+            'week' => 'Theo tuần',
+            'month' => 'Theo tháng',
+        ];
+    }
+
     protected function getData(): array
     {
         [$start, $end] = UserReportDateRange::fromFilters($this->pageFilters);
         $days = UserReportDateRange::days($start, $end);
         $groupBy = match (true) {
+            in_array($this->filter, ['day', 'week', 'month'], true) => $this->filter,
             $days > 180 => 'month',
             $days > 45 => 'week',
             default => 'day',
@@ -64,7 +81,7 @@ class UserGrowthReportChartWidget extends ChartWidget
         $students = [];
         $instructors = [];
         $current = match ($groupBy) {
-            'week' => $start->copy()->startOfWeek(),
+            'week' => $start->copy()->startOfWeek(CarbonInterface::MONDAY),
             'month' => $start->copy()->startOfMonth(),
             default => $start->copy(),
         };

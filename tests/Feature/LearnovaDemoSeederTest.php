@@ -17,6 +17,7 @@ use App\Models\RevenueAllocation;
 use App\Models\Review;
 use App\Models\Section;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Database\Factories\CourseRevisionFactory;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\LearnovaDemoSeeder;
@@ -27,20 +28,25 @@ use Illuminate\Support\Facades\Storage;
 uses(DatabaseTransactions::class);
 
 beforeEach(function (): void {
-    $this->freezeTime();
+    $this->travelTo(CarbonImmutable::parse('2026-10-31 23:59:59'));
     Storage::fake('local');
 });
 
 test('demo seeding creates coherent catalog snapshots and private documents without duplicates', function (): void {
     $this->seed(DatabaseSeeder::class);
 
-    expect(User::where('email', 'like', '%@learnova.test')->count())->toBe(11);
-    expect(Course::count())->toBe(4);
-    expect(Course::where('status', 'published')->count())->toBe(3);
-    expect(Section::count())->toBe(8);
-    expect(Lesson::count())->toBe(24);
-    expect(LessonAsset::count())->toBe(8);
-    expect(CourseRevision::count())->toBe(4);
+    expect(User::where('email', 'like', '%@learnova.test')->count())->toBeGreaterThan(200);
+    expect(Course::count())->toBeGreaterThan(20);
+    expect(Course::where('status', 'published')->count())->toBeGreaterThan(20);
+    expect(Section::count())->toBeGreaterThan(40);
+    expect(Lesson::count())->toBeGreaterThan(100);
+    expect(LessonAsset::count())->toBeGreaterThan(40);
+    expect(CourseRevision::count())->toBeGreaterThan(20);
+    $monthlyPaidOrderCounts = Order::where('status', 'paid')->get()
+        ->groupBy(fn (Order $order): string => $order->created_at->format('Y-m'))
+        ->map->count();
+    expect($monthlyPaidOrderCounts)->toHaveCount(12);
+    expect($monthlyPaidOrderCounts->unique())->toHaveCount(12);
     $laravel = Course::where('slug', 'demo-laravel')->firstOrFail();
     expect($laravel->publishedRevision->version_no)->toBe(1);
     expect($laravel->title)->not->toBe($laravel->publishedRevision->title);
@@ -68,20 +74,22 @@ test('demo seeding creates coherent catalog snapshots and private documents with
 test('demo finances and access reflect settled failed late and free scenarios', function (): void {
     $this->seed(DatabaseSeeder::class);
 
-    expect(Order::count())->toBe(6);
-    expect(Payment::count())->toBe(6);
-    expect(RevenueAllocation::count())->toBe(3);
-    expect(Enrollment::count())->toBe(5);
-    expect(EnrollmentGrant::where('source', 'free')->count())->toBe(2);
-    expect(EnrollmentGrant::where('source', 'paid')->count())->toBe(3);
-    expect(LessonProgress::where('is_completed', true)->count())->toBe(10);
+    expect(Order::count())->toBeGreaterThan(100);
+    expect(Payment::count())->toBe(Order::count());
+    expect(RevenueAllocation::count())->toBeGreaterThan(100);
+    expect(Enrollment::count())->toBeGreaterThan(100);
+    expect(EnrollmentGrant::where('source', 'free')->count())->toBeGreaterThan(2);
+    expect(EnrollmentGrant::where('source', 'paid')->count())->toBeGreaterThan(100);
+    expect(LessonProgress::where('is_completed', true)->count())->toBeGreaterThan(10);
     foreach (Payment::where('status', 'failed')->orWhere('reconciliation_status', 'required')->orWhere('status', 'pending')->get() as $payment) {
         expect($payment->grant)->toBeNull();
         expect($payment->allocation)->toBeNull();
         expect($payment->settledOrder)->toBeNull();
     }
-    $late = Payment::where('reconciliation_status', 'required')->sole();
+    $late = Payment::where('reconciliation_status', 'required')->firstOrFail();
     expect($late->order->status)->toBe('expired');
+    expect($late->order->expires_at->diffInSeconds($late->order->created_at, true))->toEqual(3600);
+    expect($late->order->expired_at->equalTo($late->order->expires_at))->toBeTrue();
     expect($late->verified_at->greaterThan($late->order->expires_at))->toBeTrue();
     foreach (EnrollmentGrant::where('source', 'paid')->get() as $grant) {
         expect($grant->payment->settledOrder->user_id)->toBe($grant->enrollment->user_id);
@@ -90,12 +98,13 @@ test('demo finances and access reflect settled failed late and free scenarios', 
     $revoked = EnrollmentGrant::whereNotNull('revoked_at')->sole();
     expect($revoked->enrollment->progress)->toHaveCount(2);
     expect($revoked->enrollment->review->status)->toBe('published');
-    expect(RevenueAllocation::where('eligible_at', '>', now())->count())->toBe(1);
+    expect(RevenueAllocation::where('eligible_at', '>', now())->count())->toBeGreaterThan(0);
     foreach (RevenueAllocation::all() as $allocation) {
         expect((int) $allocation->instructor_amount + (int) $allocation->platform_amount)->toBe((int) $allocation->basis_amount);
         expect($allocation->eligible_at->equalTo($allocation->payment->verified_at->addDays(7)))->toBeTrue();
     }
-    $payout = Payout::sole();
+    expect(Payout::count())->toBeGreaterThan(10);
+    $payout = Payout::firstOrFail();
     $allocation = $payout->items->sole()->allocation;
     expect($payout->created_by)->toBe($payout->confirmed_by);
     expect($payout->destination_snapshot['demo'])->toBeTrue();
@@ -104,8 +113,8 @@ test('demo finances and access reflect settled failed late and free scenarios', 
     expect((int) $payout->amount)->toBeLessThan((int) $allocation->instructor_amount);
     expect($allocation->eligible_at->lessThan($payout->created_at))->toBeTrue();
     expect($allocation->gateway_fee_amount)->toBeNull();
-    expect(FinancialAdjustment::sole()->gateway_fee_delta)->toBe('0.00');
-    expect(Review::count())->toBe(5);
+    expect(FinancialAdjustment::firstOrFail()->gateway_fee_delta)->toBe('0.00');
+    expect(Review::count())->toBeGreaterThan(100);
 });
 
 test('demo seed refuses reserved accounts without overwriting existing data', function (): void {

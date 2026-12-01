@@ -2,8 +2,7 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\Enrollment;
-use Carbon\Carbon;
+use App\Filament\Support\EnrollmentCourseMetrics;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
@@ -23,7 +22,7 @@ class PopularCoursesChartWidget extends ChartWidget
 
     protected string $color = 'info';
 
-    protected static ?int $sort = 6;
+    protected static ?int $sort = 7;
 
     protected int|string|array $columnSpan = 1;
 
@@ -31,15 +30,8 @@ class PopularCoursesChartWidget extends ChartWidget
 
     protected function getData(): array
     {
-        [$start, $end] = $this->getDateRange();
-
-        $courses = Enrollment::query()
-            ->join('courses', 'enrollments.course_id', '=', 'courses.id')
-            ->whereNull('courses.deleted_at')
-            ->whereBetween('enrollments.enrolled_at', [$start, $end])
-            ->when(filled($this->pageFilters['categoryId'] ?? null), fn ($query) => $query->where('courses.category_id', $this->pageFilters['categoryId']))
-            ->selectRaw('courses.id, courses.title, COUNT(enrollments.id) as enrollments_count')
-            ->groupBy('courses.id', 'courses.title')
+        $courses = EnrollmentCourseMetrics::query($this->pageFilters)
+            ->select('courses.title', 'enrollment_totals.enrollments_count')
             ->orderByDesc('enrollments_count')
             ->orderBy('courses.title')
             ->limit(5)
@@ -96,20 +88,5 @@ class PopularCoursesChartWidget extends ChartWidget
                 ],
             ],
         ];
-    }
-
-    /**
-     * @return array{0: Carbon, 1: Carbon}
-     */
-    private function getDateRange(): array
-    {
-        $end = filled($this->pageFilters['endDate'] ?? null)
-            ? Carbon::parse((string) $this->pageFilters['endDate'])->endOfDay()
-            : Carbon::now();
-        $start = filled($this->pageFilters['startDate'] ?? null)
-            ? Carbon::parse((string) $this->pageFilters['startDate'])->startOfDay()
-            : $end->copy()->subDays(29)->startOfDay();
-
-        return [$start, $end];
     }
 }

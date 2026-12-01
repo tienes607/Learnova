@@ -21,8 +21,6 @@ class SystemStats extends Dashboard
 
     protected static ?string $title = 'Thống kê hệ thống';
 
-    protected ?string $subheading = 'Tổng hợp người dùng, khóa học, đơn hàng và các khoản thanh toán đã xác minh.';
-
     protected static string|UnitEnum|null $navigationGroup = 'Thống kê & Báo cáo';
 
     protected static ?int $navigationSort = 1;

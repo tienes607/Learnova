@@ -3,8 +3,9 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\EnrollmentReportDateRange;
-use App\Filament\Widgets\CategoryDistributionWidget;
+use App\Filament\Widgets\EnrollmentCategoryDistributionWidget;
 use App\Filament\Widgets\EnrollmentChartWidget;
+use App\Filament\Widgets\EnrollmentCoursesTableWidget;
 use App\Filament\Widgets\EnrollmentStatsOverview;
 use App\Filament\Widgets\PopularCoursesChartWidget;
 use App\Models\Category;
@@ -14,13 +15,14 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Pages\Dashboard;
 use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\Alignment;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\Widget;
+use Filament\Widgets\WidgetConfiguration;
 use Illuminate\Contracts\Support\Htmlable;
 use UnitEnum;
 
@@ -56,7 +58,8 @@ class EnrollmentManagement extends Dashboard
     public function filtersForm(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Khoảng thời gian')
+            Section::make()
+                ->compact()
                 ->schema([
                     ToggleButtons::make('period')
                         ->label('Khoảng nhanh')
@@ -78,7 +81,17 @@ class EnrollmentManagement extends Dashboard
                             $set('startDate', $start->toDateString());
                             $set('endDate', $end->toDateString());
                         })
-                        ->columnSpanFull(),
+                        ->columnSpan(['md' => 2]),
+                    Select::make('categoryId')
+                        ->label('Danh mục')
+                        ->placeholder('Tất cả danh mục')
+                        ->options(fn (): array => Category::query()
+                            ->orderBy('name')
+                            ->pluck('name', 'id')
+                            ->all())
+                        ->searchable()
+                        ->live()
+                        ->columnSpan(['md' => 2, 'lg' => 1]),
                     DatePicker::make('startDate')
                         ->label('Từ ngày')
                         ->maxDate(fn (Get $get): mixed => $get('endDate') ?: now())
@@ -90,31 +103,24 @@ class EnrollmentManagement extends Dashboard
                         ->maxDate(now())
                         ->live()
                         ->afterStateUpdated(fn (Set $set): mixed => $set('period', null)),
-                    Select::make('categoryId')
-                        ->label('Danh mục')
-                        ->placeholder('Tất cả danh mục')
-                        ->options(fn (): array => Category::query()
-                            ->orderBy('name')
-                            ->pluck('name', 'id')
-                            ->all())
-                        ->searchable()
-                        ->live(),
+                    Actions::make([
+                        Action::make('clearFilters')
+                            ->label('Xóa bộ lọc')
+                            ->color('gray')
+                            ->size('sm')
+                            ->disabled(fn (): bool => ! filled($this->filters['startDate'] ?? null)
+                                && ! filled($this->filters['endDate'] ?? null)
+                                && ! filled($this->filters['categoryId'] ?? null))
+                            ->action(fn () => $this->clearFilters()),
+                    ])
+                        ->alignEnd()
+                        ->verticallyAlignEnd()
+                        ->columnSpan(['md' => 2, 'lg' => 1]),
                 ])
                 ->columns([
                     'md' => 2,
-                    'xl' => 4,
+                    'lg' => 3,
                 ])
-                ->footerActions([
-                    Action::make('clearFilters')
-                        ->label('Xóa bộ lọc')
-                        ->color('gray')
-                        ->size('sm')
-                        ->disabled(fn (): bool => ! filled($this->filters['startDate'] ?? null)
-                            && ! filled($this->filters['endDate'] ?? null)
-                            && ! filled($this->filters['categoryId'] ?? null))
-                        ->action(fn () => $this->clearFilters()),
-                ])
-                ->footerActionsAlignment(Alignment::End)
                 ->columnSpanFull(),
         ]);
     }
@@ -132,30 +138,33 @@ class EnrollmentManagement extends Dashboard
 
     public function getSubheading(): string|Htmlable|null
     {
-        if (! filled($this->filters['startDate'] ?? null) && ! filled($this->filters['endDate'] ?? null)) {
+        if (! filled($this->filters['startDate'] ?? null)
+            && ! filled($this->filters['endDate'] ?? null)
+            && in_array($this->filters['period'] ?? null, [null, '30_days'], true)) {
             return 'Áp dụng bộ lọc 30 ngày gần nhất.';
         }
 
-        return 'Thống kê tổng số lượt ghi danh trong khoảng thời gian đã chọn.';
+        return null;
     }
 
     /**
-     * @return array<class-string<Widget>>
+     * @return array<class-string<Widget>|WidgetConfiguration>
      */
     public function getWidgets(): array
     {
         return [
             EnrollmentStatsOverview::class,
-            EnrollmentChartWidget::class,
+            EnrollmentChartWidget::make(['showPeriodDetails' => true]),
+            EnrollmentCategoryDistributionWidget::class,
             PopularCoursesChartWidget::class,
-            CategoryDistributionWidget::class,
+            EnrollmentCoursesTableWidget::class,
         ];
     }
 
     public function getColumns(): int|array
     {
         return [
-            'md' => 2,
+            'lg' => 2,
         ];
     }
 }

@@ -4,10 +4,13 @@ namespace App\Filament\Resources\Reviews\Pages;
 
 use App\Filament\Resources\Reviews\ReviewResource;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Support\Enums\Width;
 
 class ListReviews extends ListRecords
 {
     protected static string $resource = ReviewResource::class;
+
+    protected Width|string|null $maxContentWidth = Width::Full;
 
     public function updatedTableRecordsPerPage(): void
     {

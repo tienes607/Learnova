@@ -100,7 +100,7 @@ function modelFixture(string $target): array
                 'course_id' => $get('Course')->id, 'purchased_revision_id' => $get('CourseRevision')->id,
                 'order_number' => 'order-'.$key, 'checkout_key' => $key, 'course_title' => 'PHP căn bản',
                 'list_price' => '5.00', 'discount_amount' => '0.00', 'amount' => '5.00',
-                'created_at' => $stamp, 'expires_at' => '2026-11-18 00:30:00.000000',
+                'created_at' => $stamp, 'expires_at' => '2026-11-18 01:00:00.000000',
             ],
             'Payment' => [
                 'order_id' => $get('Order')->id, 'environment' => 'sandbox',

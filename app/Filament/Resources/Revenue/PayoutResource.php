@@ -6,6 +6,7 @@ use App\Filament\Resources\Revenue\Pages\ListPayouts;
 use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Filament\Resources\Revenue\Tables\PayoutsTable;
 use App\Models\Payout;
+use App\Services\InstructorRevenueSummary;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -21,7 +22,7 @@ class PayoutResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowUpTray;
 
-    protected static ?string $navigationLabel = 'Chi trả giảng viên';
+    protected static ?string $navigationLabel = 'Lịch sử chi trả giảng viên';
 
     protected static string|UnitEnum|null $navigationGroup = 'Tài chính';
 
@@ -34,7 +35,8 @@ class PayoutResource extends Resource
     public static function getNavigationBadge(): ?string
     {
         $count = static::getModel()::query()
-            ->whereIn('status', ['requested', 'unknown'])
+            ->where('environment', app(InstructorRevenueSummary::class)->environment())
+            ->whereIn('status', Payout::OPEN_STATUSES)
             ->count();
 
         return $count > 0 ? (string) $count : null;

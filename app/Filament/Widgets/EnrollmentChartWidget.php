@@ -7,10 +7,14 @@ use App\Models\Enrollment;
 use Carbon\Carbon;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
+use Livewire\Attributes\Locked;
 
 class EnrollmentChartWidget extends ChartWidget
 {
     use InteractsWithPageFilters;
+
+    #[Locked]
+    public bool $showPeriodDetails = false;
 
     protected ?string $heading = 'Thống kê Lượt Ghi danh';
 
@@ -29,6 +33,23 @@ class EnrollmentChartWidget extends ChartWidget
     protected int|string|array $columnSpan = 'full';
 
     protected static bool $isLazy = true;
+
+    public function getHeading(): ?string
+    {
+        return $this->showPeriodDetails ? 'Xu hướng ghi danh theo thời gian' : $this->heading;
+    }
+
+    public function getDescription(): ?string
+    {
+        if (! $this->showPeriodDetails) {
+            return $this->description;
+        }
+
+        [$start, $end] = EnrollmentReportDateRange::fromFilters($this->pageFilters);
+
+        return $start->format('d/m/Y').' – '.$end->format('d/m/Y')
+            .' · Mỗi tài khoản ghi danh một khóa học được tính một lượt.';
+    }
 
     protected function getData(): array
     {

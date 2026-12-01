@@ -1,14 +1,35 @@
 <?php
 
+use App\Filament\Pages\MomoPayments;
+use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Resources\Orders\Pages\ListOrders;
+use App\Filament\Support\PaymentDisplayStatus;
 use App\Filament\Widgets\RecentOrdersWidget;
 use App\Models\Course;
 use App\Models\CourseRevision;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\User;
+use Filament\Notifications\Notification;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Number;
 use Livewire\Livewire;
 
 uses(DatabaseTransactions::class);
+
+function publishedCourseForOrder(string $title, array $attributes = []): Course
+{
+    $course = Course::factory()->create($attributes);
+    $revision = CourseRevision::factory()->for($course)->create(['title' => $title]);
+    $course->forceFill([
+        'status' => 'published',
+        'published_revision_id' => $revision->id,
+    ])->save();
+
+    return $course->refresh();
+}
 
 test('recent orders widget renders buyer name and email via buyer relationship', function () {
     $admin = User::factory()->admin()->create();
@@ -17,21 +38,8 @@ test('recent orders widget renders buyer name and email via buyer relationship',
         'email' => 'hocvien@learnova.test',
     ]);
 
-    $course = Course::factory()->create([
-        'status' => 'draft',
-        'price' => 499000,
-    ]);
-
-    $revision = CourseRevision::factory()->for($course)->create([
-        'title' => 'Laravel Testing Mastery',
-    ]);
-
-    $course->forceFill([
-        'status' => 'published',
-        'published_revision_id' => $revision->id,
-    ])->save();
-
-    $order = Order::factory()->forCourse($course->fresh(), $buyer)->create();
+    $course = publishedCourseForOrder('Laravel Testing Mastery');
+    $order = Order::factory()->forCourse($course, $buyer)->create();
 
     Livewire::actingAs($admin)
         ->test(RecentOrdersWidget::class)
@@ -39,4 +47,188 @@ test('recent orders widget renders buyer name and email via buyer relationship',
         ->assertSee($order->order_number)
         ->assertSee('Nguyen Van Hoc Vien')
         ->assertSee('hocvien@learnova.test');
+});
+
+test('admin can search and filter orders while payment status follows the settled or latest attempt', function () {
+    $admin = User::factory()->admin()->create();
+    $course = publishedCourseForOrder('Kiểm thử quản lý đơn hàng');
+    $buyer = User::factory()->create(['email' => 'order.list@learnova.test']);
+    $paid = Order::factory()->forCourse($course, $buyer)->create();
+    $paidAt = $paid->created_at->addMinutes(5);
+    $settled = Payment::factory()->forOrder($paid)->create([
+        'status' => 'succeeded',
+        'provider_transaction_id' => 'SETTLED-TRANSACTION',
+        'created_at' => $paid->created_at,
+        'verified_at' => $paidAt,
+        'succeeded_at' => $paidAt,
+        'verification_source' => 'ipn',
+    ]);
+    $paid->forceFill([
+        'status' => 'paid',
+        'paid_at' => $paidAt,
+        'settled_payment_id' => $settled->id,
+    ])->save();
+    Payment::factory()->forOrder($paid)->create(['created_at' => $paidAt->addMinutes(5)]);
+
+    $expired = Order::factory()->forCourse($course, User::factory()->create())->create([
+        'status' => 'expired',
+        'created_at' => now()->startOfSecond()->subHours(2),
+        'expired_at' => now()->startOfSecond()->subHour(),
+    ]);
+    Payment::factory()->forOrder($expired)->failed()->create([
+        'created_at' => $expired->created_at,
+        'verified_at' => $expired->created_at->addMinute(),
+        'verification_source' => 'ipn',
+    ]);
+    Payment::factory()->forOrder($expired)->failed()->create([
+        'created_at' => $expired->created_at->addMinutes(2),
+    ]);
+    $pending = Order::factory()->forCourse($course, User::factory()->create())->create();
+
+    Livewire::actingAs($admin)
+        ->test(ListOrders::class)
+        ->assertCanSeeTableRecords([$paid, $expired, $pending])
+        ->assertSeeHtml('<div class="fi-ta-cell-label">Trạng thái đơn hàng</div>')
+        ->assertSeeHtml('<div class="fi-ta-cell-label">Trạng thái thanh toán</div>')
+        ->assertTableColumnStateSet('payment_status', PaymentDisplayStatus::Succeeded, $paid)
+        ->assertTableColumnStateSet('payment_status', PaymentDisplayStatus::Processing, $expired)
+        ->assertTableColumnStateSet('payment_status', null, $pending)
+        ->assertSee('Giao dịch đã chốt')
+        ->assertSee('Lần thanh toán gần nhất')
+        ->searchTable('order.list@learnova.test')
+        ->assertCanSeeTableRecords([$paid])
+        ->assertCanNotSeeTableRecords([$expired, $pending])
+        ->searchTable('')
+        ->set('activeTab', 'expired')
+        ->assertCanSeeTableRecords([$expired])
+        ->assertCanNotSeeTableRecords([$paid, $pending])
+        ->searchTable($paid->order_number)
+        ->assertSee('Không tìm thấy đơn hàng phù hợp.');
+});
+
+test('order details show the purchase price and identifiable payment attempts with verified outcomes', function () {
+    $admin = User::factory()->admin()->create();
+    $buyer = User::factory()->create(['name' => 'Học viên xem chi tiết']);
+    $course = publishedCourseForOrder('Tên khóa học lúc mua', ['price' => 499000, 'sale_price' => 379000]);
+    $order = Order::factory()->forCourse($course, $buyer)->create();
+    $course->forceFill(['title' => 'Tên khóa học hiện tại', 'price' => 599000, 'sale_price' => null])->save();
+    $url = OrderResource::getUrl('view', ['record' => $order], panel: 'admin');
+
+    $this->actingAs($admin)->get($url)
+        ->assertOk()
+        ->assertSee('Chưa có giao dịch thanh toán.');
+
+    Payment::factory()->forOrder($order)->failed()->create([
+        'provider_order_id' => 'ATTEMPT-VERIFIED',
+        'provider_transaction_id' => 'TRANSACTION-VERIFIED',
+        'created_at' => $order->created_at,
+        'verified_at' => $order->created_at->addMinute(),
+        'verification_source' => 'ipn',
+    ]);
+    Payment::factory()->forOrder($order)->failed()->create([
+        'provider_order_id' => 'ATTEMPT-UNVERIFIED',
+        'created_at' => $order->created_at->addMinutes(2),
+    ]);
+
+    $this->get($url)
+        ->assertOk()
+        ->assertSee($order->order_number)
+        ->assertSee('Học viên xem chi tiết')
+        ->assertSee('Tên khóa học lúc mua')
+        ->assertDontSee('Tên khóa học hiện tại')
+        ->assertSee(Number::currency(379000, in: 'VND'))
+        ->assertDontSee(Number::currency(599000, in: 'VND'))
+        ->assertSeeInOrder(['ATTEMPT-UNVERIFIED', 'Đang xử lý', 'ATTEMPT-VERIFIED', 'TRANSACTION-VERIFIED', 'Thất bại', 'MoMo IPN']);
+});
+
+test('admin can search saved MoMo payments by transaction code and follow the order link', function () {
+    $admin = User::factory()->admin()->create();
+    $course = publishedCourseForOrder('Tra cứu giao dịch MoMo');
+    $order = Order::factory()->forCourse($course, User::factory()->create())->create();
+    $payment = Payment::factory()->forOrder($order)->failed()->create([
+        'provider_transaction_id' => 'MOMO-SEARCH-TRANSACTION',
+        'verification_source' => 'ipn',
+        'verified_at' => now(),
+    ]);
+    $otherPayment = Payment::factory()->forOrder($order)->create();
+
+    $this->actingAs($admin)
+        ->get(MomoPayments::getUrl(panel: 'admin'))
+        ->assertOk()
+        ->assertSee('Thanh toán MoMo')
+        ->assertSeeHtml('<div class="fi-ta-cell-label">Mã giao dịch MoMo</div>')
+        ->assertSee($order->order_number)
+        ->assertSee('MOMO-SEARCH-TRANSACTION')
+        ->assertSee(OrderResource::getUrl('view', ['record' => $order], panel: 'admin'), escape: false);
+
+    Livewire::actingAs($admin)
+        ->test(MomoPayments::class)
+        ->searchTable('MOMO-SEARCH-TRANSACTION')
+        ->assertCanSeeTableRecords([$payment])
+        ->assertCanNotSeeTableRecords([$otherPayment]);
+});
+
+test('missing order redirects an admin to the list with a notification', function () {
+    $admin = User::factory()->admin()->create();
+
+    $this->actingAs($admin)
+        ->get('/admin/orders/999999999')
+        ->assertRedirect('/admin/orders');
+
+    Notification::assertNotified('Đơn hàng không tồn tại.');
+});
+
+test('admin sees a load error when the order query fails and can load orders on retry', function () {
+    $admin = User::factory()->admin()->create();
+    $course = publishedCourseForOrder('Tải lại danh sách đơn hàng');
+    $order = Order::factory()->forCourse($course, User::factory()->create())->create();
+    $orderQueryFailed = false;
+    DB::connection()->beforeExecuting(function (string $sql, array $bindings) use (&$orderQueryFailed): void {
+        if (! $orderQueryFailed && str_contains($sql, 'select count(*) as aggregate from `orders`')) {
+            $orderQueryFailed = true;
+
+            throw new QueryException('mysql', $sql, $bindings, new RuntimeException('Simulated order query failure'));
+        }
+    });
+
+    Livewire::actingAs($admin)
+        ->test(ListOrders::class)
+        ->assertOk()
+        ->assertSee('Không thể tải danh sách đơn hàng.')
+        ->assertCanNotSeeTableRecords([$order])
+        ->searchTable($order->order_number)
+        ->assertCanSeeTableRecords([$order])
+        ->assertDontSee('Không thể tải danh sách đơn hàng.');
+});
+
+test('order and MoMo pages require an active admin', function (string $role, string $status) {
+    $user = User::factory()->create(['role' => $role, 'status' => $status]);
+    $this->actingAs($user);
+
+    $this->get('/admin/orders')->assertForbidden();
+    $this->get('/admin/orders/999999999')->assertForbidden();
+    $this->get('/admin/sales/momo-payments')->assertForbidden();
+})->with([
+    'student' => ['student', 'active'],
+    'instructor' => ['instructor', 'active'],
+    'locked admin' => ['admin', 'locked'],
+]);
+
+test('guests must sign in to see the order and MoMo pages', function () {
+    $this->get('/admin/orders')->assertRedirect('/admin/login');
+    $this->get('/admin/orders/999999999')->assertRedirect('/admin/login');
+    $this->get('/admin/sales/momo-payments')->assertRedirect('/admin/login');
+});
+
+test('orders are read only for an admin in Filament', function () {
+    $admin = User::factory()->admin()->create();
+    $course = publishedCourseForOrder('Đơn hàng chỉ đọc');
+    $order = Order::factory()->forCourse($course, User::factory()->create())->create();
+    $this->actingAs($admin);
+
+    expect(OrderResource::canView($order))->toBeTrue()
+        ->and(OrderResource::canCreate())->toBeFalse()
+        ->and(OrderResource::canEdit($order))->toBeFalse()
+        ->and(OrderResource::canDelete($order))->toBeFalse()
+        ->and(OrderResource::canDeleteAny())->toBeFalse();
 });

@@ -6,51 +6,113 @@ use App\Models\FinancialAdjustment;
 use App\Models\Payout;
 use App\Models\RevenueAllocation;
 use App\Models\User;
+use Brick\Math\BigInteger;
 use Illuminate\Database\Eloquent\Builder;
 
 class InstructorRevenueSummary
 {
+    public function environment(): string
+    {
+        return app()->isProduction() ? 'production' : 'sandbox';
+    }
+
+    public function withBalances(Builder $users): Builder
+    {
+        $environment = $this->environment();
+        $allocations = $this->allocations()->whereColumn('instructor_id', 'users.id');
+        $eligible = $this->eligibleAllocations()->whereColumn('instructor_id', 'users.id');
+        $adjustments = FinancialAdjustment::query()->where('effective_at', '<=', now());
+        $payouts = Payout::query()
+            ->whereColumn('instructor_id', 'users.id')
+            ->where('environment', $environment);
+        $mislinkedAllocations = RevenueAllocation::query()
+            ->join('payments', 'payments.id', '=', 'revenue_allocations.payment_id')
+            ->join('orders', 'orders.id', '=', 'payments.order_id')
+            ->where('payments.environment', $environment)
+            ->where('revenue_allocations.recognized_at', '<=', now())
+            ->whereColumn('revenue_allocations.instructor_id', '<>', 'orders.instructor_id')
+            ->selectRaw('1')
+            ->limit(1);
+
+        return $users->addSelect([
+            'earned_allocations' => (clone $allocations)->selectRaw('SUM(instructor_amount)'),
+            'earned_adjustments' => (clone $adjustments)->whereHas('allocation', fn (Builder $query): Builder => $query->mergeConstraintsFrom($allocations))->selectRaw('SUM(instructor_delta)'),
+            'eligible_allocations' => (clone $eligible)->selectRaw('SUM(instructor_amount)'),
+            'eligible_adjustments' => (clone $adjustments)->whereHas('allocation', fn (Builder $query): Builder => $query->mergeConstraintsFrom($eligible))->selectRaw('SUM(instructor_delta)'),
+            'paid_payouts' => (clone $payouts)->where('status', 'succeeded')->selectRaw('SUM(amount)'),
+            'open_payouts' => (clone $payouts)->whereIn('status', Payout::OPEN_STATUSES)->selectRaw('SUM(amount)'),
+            'has_mislinked_allocation' => (clone $mislinkedAllocations)->whereColumn('revenue_allocations.instructor_id', 'users.id'),
+            'has_mislinked_order' => $mislinkedAllocations->whereColumn('orders.instructor_id', 'users.id'),
+        ]);
+    }
+
+    public function eligibleAllocations(): Builder
+    {
+        return $this->allocations(eligible: true)->where('eligible_at', '<=', now());
+    }
+
     /**
-     * @return array{earned: float, paid: float, available: float, pending_payout: float, payouts_blocked: bool}
+     * @return array{earned: ?string, paid: ?string, available: ?string, pending_payout: ?string, payouts_blocked: bool, requires_review: bool}
      */
     public function calculate(User $instructor): array
     {
-        $instructorId = $instructor->getKey();
-        $now = now();
+        return $this->fromBalances($this->withBalances(User::query())->findOrFail($instructor->getKey()));
+    }
 
-        $allocations = RevenueAllocation::query()
-            ->where('instructor_id', $instructorId);
+    /**
+     * @return array{earned: ?string, paid: ?string, available: ?string, pending_payout: ?string, payouts_blocked: bool, requires_review: bool}
+     */
+    public function fromBalances(User $instructor): array
+    {
+        if ($instructor->has_mislinked_allocation || $instructor->has_mislinked_order) {
+            return [
+                'earned' => null,
+                'paid' => null,
+                'available' => null,
+                'pending_payout' => null,
+                'payouts_blocked' => $instructor->payouts_blocked,
+                'requires_review' => true,
+            ];
+        }
 
-        $adjustments = FinancialAdjustment::query()
-            ->where('effective_at', '<=', $now)
-            ->whereHas('allocation', fn (Builder $query): Builder => $query->where('instructor_id', $instructorId));
-
-        $eligibleAllocations = (clone $allocations)
-            ->where('eligible_at', '<=', $now);
-
-        $eligibleAdjustments = (clone $adjustments)
-            ->whereHas('allocation', fn (Builder $query): Builder => $query->where('eligible_at', '<=', $now));
-
-        $payouts = Payout::query()
-            ->where('instructor_id', $instructorId);
-
-        $earned = (float) (clone $allocations)->sum('instructor_amount')
-            + (float) (clone $adjustments)->sum('instructor_delta');
-        $eligible = (float) $eligibleAllocations->sum('instructor_amount')
-            + (float) $eligibleAdjustments->sum('instructor_delta');
-        $paid = (float) (clone $payouts)
-            ->where('status', 'succeeded')
-            ->sum('amount');
-        $pendingPayout = (float) (clone $payouts)
-            ->whereIn('status', ['requested', 'processing', 'unknown'])
-            ->sum('amount');
+        $paid = BigInteger::of($instructor->paid_payouts ?? 0);
+        $pending = BigInteger::of($instructor->open_payouts ?? 0);
+        $earned = BigInteger::of($instructor->earned_allocations ?? 0)->plus($instructor->earned_adjustments ?? 0);
+        $available = BigInteger::of($instructor->eligible_allocations ?? 0)
+            ->plus($instructor->eligible_adjustments ?? 0)
+            ->minus($paid)
+            ->minus($pending);
 
         return [
-            'earned' => $earned,
-            'paid' => $paid,
-            'available' => $eligible - $paid - $pendingPayout,
-            'pending_payout' => $pendingPayout,
-            'payouts_blocked' => (bool) $instructor->payouts_blocked,
+            'earned' => (string) $earned,
+            'paid' => (string) $paid,
+            'available' => (string) BigInteger::max(0, $available),
+            'pending_payout' => (string) $pending,
+            'payouts_blocked' => $instructor->payouts_blocked,
+            'requires_review' => false,
         ];
+    }
+
+    public function formatAmount(?string $amount): string
+    {
+        if ($amount === null) {
+            return '—';
+        }
+
+        return preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', (string) BigInteger::of($amount)).' ₫';
+    }
+
+    private function allocations(bool $eligible = false): Builder
+    {
+        return RevenueAllocation::query()
+            ->where('recognized_at', '<=', now())
+            ->whereHas('payment', fn (Builder $query): Builder => $query
+                ->where('environment', $this->environment())
+                ->where('status', 'succeeded')
+                ->whereNotNull('verified_at')
+                ->whereHas('order', fn (Builder $orders): Builder => $orders
+                    ->whereColumn('orders.settled_payment_id', 'payments.id')
+                    ->whereColumn('orders.instructor_id', 'revenue_allocations.instructor_id'))
+                ->when($eligible, fn (Builder $payments): Builder => $payments->where('reconciliation_status', '!=', 'required')));
     }
 }

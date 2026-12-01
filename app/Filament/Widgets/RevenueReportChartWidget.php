@@ -2,8 +2,10 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Pages\RevenueReportDetails;
 use App\Filament\Support\RevenueReportDateRange;
 use App\Filament\Support\RevenueReportMetrics;
+use Filament\Support\RawJs;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
@@ -13,7 +15,7 @@ class RevenueReportChartWidget extends ChartWidget
 
     protected ?string $heading = 'Thanh toán và điều chỉnh theo thời gian';
 
-    protected ?string $description = 'Khoản điều chỉnh được nhóm theo ngày có hiệu lực.';
+    protected ?string $description = 'Chọn một điểm trên biểu đồ để xem các giao dịch và khoản điều chỉnh của kỳ đó.';
 
     protected ?string $maxHeight = '320px';
 
@@ -29,10 +31,29 @@ class RevenueReportChartWidget extends ChartWidget
 
     protected static bool $isLazy = true;
 
+    public ?string $filter = 'auto';
+
+    /**
+     * @return array<string, string>
+     */
+    protected function getFilters(): array
+    {
+        return [
+            'auto' => 'Tự động',
+            'day' => 'Theo ngày',
+            'week' => 'Theo tuần',
+            'month' => 'Theo tháng',
+            'year' => 'Theo năm',
+        ];
+    }
+
     protected function getData(): array
     {
         [$start, $end] = RevenueReportDateRange::fromFilters($this->pageFilters);
-        $grouping = RevenueReportDateRange::grouping($start, $end);
+        $grouping = match ($this->filter) {
+            'day', 'week', 'month', 'year' => $this->filter,
+            default => RevenueReportDateRange::grouping($start, $end),
+        };
         $trend = app(RevenueReportMetrics::class)->trend($start, $end, $grouping);
 
         if ($trend['labels'] === []) {
@@ -63,8 +84,24 @@ class RevenueReportChartWidget extends ChartWidget
                     'pointHoverRadius' => 6,
                     'tension' => 0.25,
                 ],
+                [
+                    'label' => 'Tổng sau điều chỉnh (₫)',
+                    'data' => array_map(
+                        static fn (float $payment, float $adjustment): float => $payment + $adjustment,
+                        $trend['payments'],
+                        $trend['adjustments'],
+                    ),
+                    'fill' => false,
+                    'borderColor' => 'rgb(59, 130, 246)',
+                    'borderWidth' => 2,
+                    'borderDash' => [6, 4],
+                    'pointStyle' => 'rectRot',
+                    'tension' => 0.25,
+                ],
             ],
             'labels' => $trend['labels'],
+            'periods' => $trend['periods'],
+            'detailsUrl' => RevenueReportDetails::getUrl(panel: 'admin'),
         ];
     }
 
@@ -73,37 +110,32 @@ class RevenueReportChartWidget extends ChartWidget
         return 'line';
     }
 
-    protected function getOptions(): array
+    protected function getOptions(): RawJs
     {
-        return [
-            'plugins' => [
-                'legend' => [
-                    'display' => true,
-                    'position' => 'bottom',
-                ],
-                'tooltip' => [
-                    'mode' => 'index',
-                    'intersect' => false,
-                ],
-            ],
-            'scales' => [
-                'y' => [
-                    'beginAtZero' => true,
-                    'grid' => [
-                        'color' => 'rgba(255, 255, 255, 0.08)',
-                    ],
-                ],
-                'x' => [
-                    'grid' => [
-                        'display' => false,
-                    ],
-                ],
-            ],
-            'interaction' => [
-                'mode' => 'nearest',
-                'axis' => 'x',
-                'intersect' => false,
-            ],
-        ];
+        return RawJs::make(<<<'JS'
+            ({
+                plugins: {
+                    legend: { display: true, position: 'bottom' },
+                    tooltip: { mode: 'index', intersect: false },
+                },
+                scales: {
+                    y: { beginAtZero: true, grid: { color: 'rgba(255, 255, 255, 0.08)' } },
+                    x: { grid: { display: false } },
+                },
+                interaction: { mode: 'nearest', axis: 'x', intersect: false },
+                onHover(event, points, chart) {
+                    chart.canvas.style.cursor = points.length ? 'pointer' : 'default';
+                },
+                onClick(event, points, chart) {
+                    const period = chart.data.periods[points[0]?.index];
+                    if (period) {
+                        const url = new URL(chart.data.detailsUrl);
+                        url.searchParams.set('from', period.from);
+                        url.searchParams.set('until', period.until);
+                        window.location.assign(url);
+                    }
+                },
+            })
+            JS);
     }
 }

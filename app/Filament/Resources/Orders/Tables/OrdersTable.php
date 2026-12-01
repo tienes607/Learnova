@@ -2,18 +2,25 @@
 
 namespace App\Filament\Resources\Orders\Tables;
 
+use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Resources\Orders\Pages\ListOrders;
+use App\Filament\Support\PaymentDisplayStatus;
+use App\Models\Order;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\BadgeColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class OrdersTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->stackedOnMobile()
+            ->extraAttributes(['class' => 'responsive-record-table'])
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['settledPayment', 'latestPayment']))
             ->columns([
                 TextColumn::make('order_number')
                     ->label('Mã đơn hàng')
@@ -23,8 +30,9 @@ class OrdersTable
 
                 TextColumn::make('buyer.name')
                     ->label('Học viên')
-                    ->searchable()
-                    ->sortable(),
+                    ->searchable(['name', 'email'])
+                    ->sortable()
+                    ->placeholder('Tài khoản đã xóa'),
 
                 TextColumn::make('course_title')
                     ->label('Tên khóa học')
@@ -36,13 +44,15 @@ class OrdersTable
                     ->money('VND')
                     ->sortable(),
 
-                BadgeColumn::make('status')
-                    ->label('Trạng thái đơn')
-                    ->colors([
-                        'warning' => 'pending',
-                        'success' => 'paid',
-                        'danger' => fn (string $state): bool => in_array($state, ['cancelled', 'expired']),
-                    ])
+                TextColumn::make('status')
+                    ->label('Trạng thái đơn hàng')
+                    ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'pending' => 'warning',
+                        'paid' => 'success',
+                        'cancelled', 'expired' => 'danger',
+                        default => 'gray',
+                    })
                     ->formatStateUsing(fn (string $state): string => match ($state) {
                         'pending' => 'Chờ thanh toán',
                         'paid' => 'Đã thanh toán',
@@ -51,23 +61,20 @@ class OrdersTable
                         default => $state,
                     }),
 
-                TextColumn::make('payments.status')
-                    ->label('Trạng thái TT')
-                    ->badge()
-                    ->formatStateUsing(fn (?string $state): string => match ($state) {
-                        'pending' => 'Đang xử lý',
-                        'succeeded' => 'Thành công',
-                        'failed' => 'Thất bại',
-                        'refunded' => 'Hoàn tiền',
-                        null => 'Chưa có',
-                        default => $state,
+                TextColumn::make('payment_status')
+                    ->label('Trạng thái thanh toán')
+                    ->state(function (Order $record): ?PaymentDisplayStatus {
+                        $payment = $record->settledPayment ?? $record->latestPayment;
+
+                        return $payment === null ? null : PaymentDisplayStatus::forPayment($payment);
                     })
-                    ->color(fn (?string $state): string => match ($state) {
-                        'succeeded' => 'success',
-                        'failed' => 'danger',
-                        'refunded' => 'warning',
-                        default => 'secondary',
-                    }),
+                    ->badge()
+                    ->description(fn (Order $record): ?string => match (true) {
+                        $record->settledPayment !== null => 'Giao dịch đã chốt',
+                        $record->latestPayment !== null => 'Lần thanh toán gần nhất',
+                        default => null,
+                    })
+                    ->placeholder('Chưa có giao dịch'),
 
                 TextColumn::make('created_at')
                     ->label('Ngày tạo')
@@ -90,12 +97,13 @@ class OrdersTable
                         'expired' => 'Đã hết hạn',
                     ]),
             ])
-            ->actions([
+            ->recordActions([
                 ActionGroup::make([
                     ViewAction::make()->label('Chi tiết'),
                 ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
+            ->emptyStateHeading(fn (ListOrders $livewire): string => $livewire->getOrdersEmptyStateHeading())
             ->defaultSort('created_at', 'desc')
-            ->recordUrl(fn ($record) => route('filament.admin.resources.orders.view', ['record' => $record]));
+            ->recordUrl(fn (Order $record): string => OrderResource::getUrl('view', ['record' => $record]));
     }
 }

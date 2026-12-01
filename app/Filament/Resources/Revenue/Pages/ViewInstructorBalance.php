@@ -3,17 +3,23 @@
 namespace App\Filament\Resources\Revenue\Pages;
 
 use App\Filament\Resources\Revenue\InstructorBalanceResource;
+use App\Filament\Resources\Revenue\PayoutResource;
 use App\Models\Payout;
-use App\Models\RevenueAllocation;
 use App\Models\User;
+use App\Services\InstructorRevenueSummary;
+use App\Services\ManageInstructorPayouts;
+use DomainException;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
-use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 
 class ViewInstructorBalance extends ViewRecord
 {
@@ -21,66 +27,50 @@ class ViewInstructorBalance extends ViewRecord
 
     protected function getHeaderActions(): array
     {
+        /** @var User $instructor */
+        $instructor = $this->getRecord();
+
         return [
             Action::make('create_payout')
                 ->label('Tạo lệnh chi trả')
-                ->icon('heroicon-o-banknotes')
-                ->color('success')
-                ->form(function (): array {
-                    /** @var User $instructor */
-                    $instructor = $this->record;
-                    $totalEarned = (float) RevenueAllocation::where('instructor_id', $instructor->id)->sum('net_instructor_amount');
-                    $totalPaid = (float) Payout::where('instructor_id', $instructor->id)->whereIn('status', ['completed', 'confirmed'])->sum('amount');
-                    $available = $totalEarned - $totalPaid;
+                ->icon(Heroicon::OutlinedBanknotes)
+                ->authorize(fn (): bool => Gate::allows('create', Payout::class))
+                ->visible(function (InstructorRevenueSummary $summary) use ($instructor): bool {
+                    if (! $instructor->canReceivePayouts()) {
+                        return false;
+                    }
+
+                    $available = $summary->calculate($instructor)['available'];
+
+                    return $available !== null && $available !== '0';
+                })
+                ->schema(function (InstructorRevenueSummary $summary) use ($instructor): array {
+                    $available = $summary->calculate($instructor)['available'];
 
                     return [
+                        Hidden::make('request_key')->default(fn (): string => (string) Str::uuid())->required()->rules(['uuid']),
                         TextInput::make('amount')
                             ->label('Số tiền chi trả (VND)')
-                            ->numeric()
+                            ->inputMode('numeric')
                             ->required()
-                            ->minValue(1)
-                            ->maxValue($available)
-                            ->hint('Số dư khả dụng: '.number_format($available, 0, ',', '.').' ₫'),
-
-                        Select::make('method')
-                            ->label('Phương thức')
-                            ->options([
-                                'bank_transfer' => 'Chuyển khoản',
-                            ])
-                            ->required()
-                            ->default('bank_transfer'),
-
-                        TextInput::make('channel_account')
-                            ->label('Số tài khoản / Thông tin nhận tiền')
-                            ->nullable(),
-
-                        TextInput::make('external_reference')
-                            ->label('Mã tham chiếu ngoài')
-                            ->nullable(),
+                            ->rules(['regex:/^[1-9][0-9]{0,16}$/D'])
+                            ->hint('Khả dụng: '.$summary->formatAmount($available)),
+                        TextInput::make('channel_account')->label('Tài khoản chuyển tiền')->required()->trim()->maxLength(100),
+                        TextInput::make('bank_name')->label('Ngân hàng nhận')->required()->trim()->maxLength(100),
+                        TextInput::make('account_number')->label('Số tài khoản nhận')->required()->trim()->maxLength(100),
+                        TextInput::make('account_holder')->label('Chủ tài khoản nhận')->required()->trim()->maxLength(100),
                     ];
                 })
-                ->action(function (array $data): void {
-                    /** @var User $instructor */
-                    $instructor = $this->record;
+                ->action(function (Action $action, array $data, ManageInstructorPayouts $payouts) use ($instructor): void {
+                    try {
+                        $payout = $payouts->create(auth()->user(), $instructor, $data);
+                    } catch (DomainException $exception) {
+                        Notification::make()->title($exception->getMessage())->danger()->send();
+                        $action->halt();
+                    }
 
-                    Payout::create([
-                        'instructor_id' => $instructor->id,
-                        'currency' => 'VND',
-                        'environment' => 'production',
-                        'payout_number' => 'PAYOUT-'.time(),
-                        'idempotency_key' => uniqid('payout_'),
-                        'amount' => $data['amount'],
-                        'method' => $data['method'],
-                        'channel_account' => $data['channel_account'] ?? null,
-                        'external_reference' => $data['external_reference'] ?? null,
-                        'status' => 'pending',
-                        'created_by' => auth()->id(),
-                    ]);
-
-                    Notification::make()
-                        ->title('Tạo lệnh chi trả thành công.')
-                        ->success()
-                        ->send();
+                    Notification::make()->title('Đã tạo lệnh chi trả.')->success()->send();
+                    $this->redirect(PayoutResource::getUrl('view', ['record' => $payout]));
                 }),
         ];
     }
@@ -88,54 +78,40 @@ class ViewInstructorBalance extends ViewRecord
     public function infolist(Schema $schema): Schema
     {
         /** @var User $instructor */
-        $instructor = $this->record;
-        $totalEarned = (float) RevenueAllocation::where('instructor_id', $instructor->id)->sum('net_instructor_amount');
-        $totalPaid = (float) Payout::where('instructor_id', $instructor->id)->whereIn('status', ['completed', 'confirmed'])->sum('amount');
-        $available = $totalEarned - $totalPaid;
+        $instructor = $this->getRecord();
+        $summary = app(InstructorRevenueSummary::class);
+        $balance = $summary->calculate($instructor);
+        $payoutStatus = match (true) {
+            $balance['requires_review'] => 'Cần kiểm tra dữ liệu số dư',
+            ! $instructor->canReceivePayouts() => 'Đang hạn chế chi trả',
+            $balance['available'] === '0' => 'Đang chờ số dư khả dụng',
+            default => 'Có thể chi trả',
+        };
 
         return $schema->components([
-            Section::make('Thông tin Giảng viên')
+            Section::make('Thông tin giảng viên')
                 ->columns(2)
                 ->schema([
-                    TextEntry::make('name')
-                        ->label('Họ và tên'),
-
-                    TextEntry::make('email')
-                        ->label('Email'),
-
-                    TextEntry::make('status')
-                        ->label('Trạng thái')
+                    TextEntry::make('name')->label('Họ và tên'),
+                    TextEntry::make('email')->label('Email'),
+                    TextEntry::make('created_at')->label('Ngày đăng ký')->dateTime('d/m/Y H:i', 'Asia/Ho_Chi_Minh'),
+                    TextEntry::make('payout_restriction')
+                        ->label('Trạng thái chi trả')
+                        ->state($payoutStatus)
                         ->badge()
-                        ->formatStateUsing(fn (string $state): string => match ($state) {
-                            'active' => 'Hoạt động',
-                            'locked' => 'Bị khóa',
-                            default => $state,
-                        })
-                        ->color(fn (string $state): string => match ($state) {
-                            'active' => 'success',
-                            'locked' => 'danger',
-                            default => 'secondary',
+                        ->color(match ($payoutStatus) {
+                            'Có thể chi trả' => 'success',
+                            'Đang chờ số dư khả dụng' => 'gray',
+                            default => 'warning',
                         }),
-
-                    TextEntry::make('created_at')
-                        ->label('Ngày đăng ký')
-                        ->dateTime('d/m/Y H:i'),
                 ]),
-
-            Section::make('Thông tin Số dư')
-                ->columns(3)
+            Section::make($summary->environment() === 'sandbox' ? 'Số dư thử nghiệm' : 'Số dư')
+                ->columns(4)
                 ->schema([
-                    TextEntry::make('total_earned')
-                        ->label('Tổng thu nhập')
-                        ->state(fn (): string => number_format($totalEarned, 0, ',', '.').' ₫'),
-
-                    TextEntry::make('total_paid')
-                        ->label('Đã chi trả')
-                        ->state(fn (): string => number_format($totalPaid, 0, ',', '.').' ₫'),
-
-                    TextEntry::make('available_balance')
-                        ->label('Số dư khả dụng')
-                        ->state(fn (): string => number_format($available, 0, ',', '.').' ₫'),
+                    TextEntry::make('earned')->label('Tổng thu nhập')->state($summary->formatAmount($balance['earned'])),
+                    TextEntry::make('paid')->label('Đã chi trả')->state($summary->formatAmount($balance['paid'])),
+                    TextEntry::make('pending_payout')->label('Đang giữ cho lệnh chi trả')->state($summary->formatAmount($balance['pending_payout'])),
+                    TextEntry::make('available')->label('Số dư khả dụng')->state($summary->formatAmount($balance['available'])),
                 ]),
         ]);
     }

@@ -5,11 +5,20 @@
     $pendingPayouts = (int) ($counts['pendingPayouts'] ?? 0);
 @endphp
 
-<x-filament::dropdown placement="top-end" teleport>
+<x-filament::modal
+    id="admin-alerts-modal"
+    class="admin-alerts-modal"
+    slide-over
+    sticky-header
+    teleport="body"
+    width="md"
+>
     <x-slot name="trigger">
         <button
             type="button"
             aria-label="Thông báo vận hành"
+            aria-haspopup="dialog"
+            aria-controls="admin-alerts-modal"
             class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-sm font-medium text-gray-700 transition hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 dark:text-gray-200 dark:hover:bg-white/5"
         >
             <x-filament::icon icon="heroicon-o-bell" class="size-5 shrink-0 text-gray-500 dark:text-gray-400" />
@@ -24,9 +33,14 @@
         </button>
     </x-slot>
 
-    <x-filament::dropdown.header icon="heroicon-o-bell-alert" :color="$totalAlerts > 0 ? 'warning' : 'gray'">
-        Cảnh báo tồn đọng ({{ $totalAlerts }})
-    </x-filament::dropdown.header>
+    <x-slot name="heading">
+        <span class="inline-flex items-center gap-2">
+            Thông báo
+            <x-filament::badge size="sm" :color="$totalAlerts > 0 ? 'warning' : 'gray'">
+                {{ $totalAlerts }}<span class="sr-only"> cảnh báo tồn đọng</span>
+            </x-filament::badge>
+        </span>
+    </x-slot>
 
     <x-filament::dropdown.list>
         <x-filament::dropdown.list.item
@@ -59,4 +73,4 @@
             Yêu cầu chi trả chờ xử lý
         </x-filament::dropdown.list.item>
     </x-filament::dropdown.list>
-</x-filament::dropdown>
+</x-filament::modal>

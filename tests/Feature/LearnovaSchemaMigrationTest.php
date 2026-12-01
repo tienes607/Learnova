@@ -1,8 +1,9 @@
 <?php
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-test('all imported tables and foreign keys are created', function () {
+test('the documented application tables and foreign keys are created', function (): void {
     $tables = [
         'users',
         'password_reset_tokens',
@@ -28,6 +29,9 @@ test('all imported tables and foreign keys are created', function () {
         'payouts',
         'payout_items',
         'audit_logs',
+        'cache',
+        'cache_locks',
+        'notifications',
     ];
 
     expect(collect($tables)->every(fn (string $table): bool => Schema::hasTable($table)))->toBeTrue();
@@ -41,10 +45,39 @@ test('all imported tables and foreign keys are created', function () {
     $publishedRevisionForeignKey = collect(Schema::getForeignKeys('courses'))
         ->first(fn (array $foreignKey): bool => $foreignKey['columns'] === ['id', 'published_revision_id']);
 
-    expect($foreignKeys)->toHaveCount(61)
-        ->and($columnCount)->toBe(307)
+    expect($foreignKeys)->toHaveCount(72)
+        ->and($columnCount)->toBe(337)
         ->and(Schema::hasColumns('courses', ['published_revision_id', 'content_version']))->toBeTrue()
         ->and($publishedRevisionForeignKey)->not->toBeNull()
         ->and($publishedRevisionForeignKey['foreign_table'])->toBe('course_revisions')
         ->and($publishedRevisionForeignKey['foreign_columns'])->toBe(['course_id', 'id']);
+});
+
+test('upgrading extends existing order deadlines across midnight and preserves their recorded events', function (): void {
+    DB::statement('CREATE TEMPORARY TABLE orders (
+        id INT PRIMARY KEY, status VARCHAR(24), created_at DATETIME(6), expires_at DATETIME(6), expired_at DATETIME(6),
+        CONSTRAINT ck_orders_8 CHECK (expires_at = DATE_ADD(created_at, INTERVAL 30 MINUTE))
+    )');
+
+    try {
+        $createdAt = '2026-11-30 23:10:00.123456';
+        $oldDeadline = '2026-11-30 23:40:00.123456';
+        $newDeadline = '2026-12-01 00:10:00.123456';
+        DB::table('orders')->insert([
+            ['id' => 1, 'status' => 'pending', 'created_at' => $createdAt, 'expires_at' => $oldDeadline, 'expired_at' => null],
+            ['id' => 2, 'status' => 'expired', 'created_at' => $createdAt, 'expires_at' => $oldDeadline, 'expired_at' => $oldDeadline],
+        ]);
+        $migration = require database_path('migrations/2026_12_01_050836_extend_order_payment_deadline_to_sixty_minutes.php');
+
+        $migration->up();
+
+        $this->assertDatabaseHas('orders', ['id' => 1, 'status' => 'pending', 'expires_at' => $newDeadline, 'expired_at' => null]);
+        $this->assertDatabaseHas('orders', ['id' => 2, 'status' => 'expired', 'expires_at' => $newDeadline, 'expired_at' => $oldDeadline]);
+
+        $migration->down();
+
+        expect(DB::table('orders')->where('expires_at', $oldDeadline)->count())->toBe(2);
+    } finally {
+        DB::statement('DROP TEMPORARY TABLE orders');
+    }
 });

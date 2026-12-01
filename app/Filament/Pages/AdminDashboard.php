@@ -7,12 +7,15 @@ use App\Filament\Widgets\AlertsGovernanceWidget;
 use App\Filament\Widgets\AlertsWidget;
 use App\Filament\Widgets\CategoryDistributionWidget;
 use App\Filament\Widgets\EnrollmentChartWidget;
+use App\Filament\Widgets\PopularCoursesChartWidget;
 use App\Filament\Widgets\RecentOrdersWidget;
 use App\Filament\Widgets\RevenueChartWidget;
 use App\Models\Category;
+use App\Services\AdminDashboardMetrics;
 use App\Services\CreateAdminAnnouncement;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -75,12 +78,7 @@ class AdminDashboard extends Dashboard
                         Select::make('orderStatus')
                             ->label('Trạng thái đơn hàng')
                             ->placeholder('Chọn trạng thái')
-                            ->options([
-                                'paid' => 'Đã thanh toán',
-                                'pending' => 'Chờ thanh toán',
-                                'cancelled' => 'Đã hủy',
-                                'expired' => 'Hết hạn',
-                            ]),
+                            ->options(AdminDashboardMetrics::ORDER_STATUSES),
                         Select::make('categoryId')
                             ->label('Danh mục khóa học')
                             ->placeholder('Chọn danh mục')
@@ -120,16 +118,24 @@ class AdminDashboard extends Dashboard
     }
 
     /**
-     * @return array<Action>
+     * @return array<Action|ActionGroup>
      */
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('exportReport')
+            ActionGroup::make([
+                Action::make('exportExcel')
+                    ->label('Tải Excel (.xlsx)')
+                    ->url(fn (): string => $this->reportUrl('xlsx')),
+                Action::make('printReport')
+                    ->label('In / Lưu PDF')
+                    ->url(fn (): string => $this->reportUrl('print'))
+                    ->openUrlInNewTab(),
+            ])
+                ->button()
                 ->label('Xuất báo cáo tổng hợp (PDF/Excel)')
                 ->icon(Heroicon::OutlinedArrowDownTray)
-                ->color('gray')
-                ->url(route('filament.admin.pages.admin-dashboard')),
+                ->color('gray'),
 
             Action::make('createAnnouncement')
                 ->label('Tạo thông báo toàn sàn')
@@ -163,9 +169,12 @@ class AdminDashboard extends Dashboard
         ];
     }
 
-    /**
-     * @return array<class-string<Widget>>
-     */
+    private function reportUrl(string $format): string
+    {
+        return route('filament.admin.dashboard.report', ['format' => $format] + ($this->filters ?? []));
+    }
+
+    /** @return array<class-string<Widget>> */
     public function getWidgets(): array
     {
         return [
@@ -173,6 +182,7 @@ class AdminDashboard extends Dashboard
             RevenueChartWidget::class,
             EnrollmentChartWidget::class,
             CategoryDistributionWidget::class,
+            PopularCoursesChartWidget::class,
             RecentOrdersWidget::class,
             AlertsWidget::class,
             AlertsGovernanceWidget::class,

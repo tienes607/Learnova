@@ -2,30 +2,48 @@
 
 namespace App\Filament\Resources\ReviewReports\Tables;
 
-use App\Models\ReviewReport;
-use Filament\Actions\Action;
+use App\Filament\Support\ReviewReportActions;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
-use Filament\Forms\Components\Textarea;
-use Filament\Notifications\Notification;
 use Filament\Tables\Columns\BadgeColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class ReviewReportsTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->stackedOnMobile()
+            ->extraAttributes(['class' => 'responsive-record-table'])
             ->columns([
                 TextColumn::make('id')
-                    ->label('ID')
+                    ->label('Mã báo cáo')
                     ->sortable(),
 
                 TextColumn::make('review_id')
-                    ->label('Mã Review')
+                    ->label('Mã đánh giá')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->copyable(),
+
+                TextColumn::make('review.enrollment.course.title')
+                    ->label('Khóa học')
+                    ->wrap(),
+
+                TextColumn::make('review.rating')
+                    ->label('Số sao')
+                    ->badge()
+                    ->formatStateUsing(fn (int $state): string => $state.' sao'),
+
+                TextColumn::make('review.comment')
+                    ->label('Đánh giá bị báo cáo')
+                    ->placeholder('(Không có nhận xét)')
+                    ->searchable()
+                    ->limit(60)
+                    ->wrap(),
 
                 TextColumn::make('reporter.name')
                     ->label('Người báo cáo')
@@ -34,6 +52,8 @@ class ReviewReportsTable
 
                 TextColumn::make('reason')
                     ->label('Lý do')
+                    ->searchable()
+                    ->wrap()
                     ->limit(60),
 
                 BadgeColumn::make('status')
@@ -52,88 +72,55 @@ class ReviewReportsTable
 
                 TextColumn::make('resolver.name')
                     ->label('Người xử lý')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->placeholder('Chưa xử lý'),
 
                 TextColumn::make('resolved_at')
                     ->label('Thời gian xử lý')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->dateTime('d/m/Y H:i')
                     ->placeholder('Chưa xử lý')
                     ->sortable(),
 
                 TextColumn::make('created_at')
-                    ->label('Ngày tạo')
+                    ->label('Ngày báo cáo')
                     ->dateTime('d/m/Y H:i')
                     ->sortable(),
             ])
             ->filters([
+                SelectFilter::make('course')
+                    ->label('Khóa học')
+                    ->placeholder('Tất cả khóa học')
+                    ->relationship('review.enrollment.course', 'title', fn (Builder $query): Builder => $query->withTrashed())
+                    ->searchable()
+                    ->preload(),
+
+                SelectFilter::make('rating')
+                    ->label('Số sao')
+                    ->placeholder('Tất cả số sao')
+                    ->options([1 => '1 sao', 2 => '2 sao', 3 => '3 sao', 4 => '4 sao', 5 => '5 sao'])
+                    ->query(fn (Builder $query, array $data): Builder => $query->when(
+                        filled($data['value'] ?? null),
+                        fn (Builder $query): Builder => $query->whereRelation('review', 'rating', $data['value']),
+                    )),
+
                 SelectFilter::make('status')
                     ->label('Trạng thái')
+                    ->placeholder('Tất cả trạng thái')
                     ->options([
                         'pending' => 'Chờ xử lý',
                         'resolved' => 'Đã xử lý',
                         'dismissed' => 'Bỏ qua',
                     ]),
-            ])
+            ], layout: FiltersLayout::AboveContent)
+            ->filtersFormColumns(['md' => 3])
+            ->deferFilters(false)
+            ->emptyStateHeading('Không tìm thấy báo cáo vi phạm')
             ->actions([
                 ActionGroup::make([
                     ViewAction::make()->label('Xem'),
 
-                    Action::make('resolve_remove')
-                        ->label('Gỡ Review')
-                        ->icon('heroicon-o-trash')
-                        ->color('danger')
-                        ->modalHeading('Gỡ Review vi phạm')
-                        ->modalDescription('Review sẽ bị ẩn. Vui lòng nhập kết quả xử lý.')
-                        ->form([
-                            Textarea::make('resolution')
-                                ->label('Kết quả xử lý')
-                                ->required()
-                                ->rows(3)
-                                ->placeholder('Mô tả kết quả xử lý báo cáo...'),
-                        ])
-                        ->visible(fn (ReviewReport $record): bool => $record->status === 'pending')
-                        ->action(function (ReviewReport $record, array $data): void {
-                            $record->update([
-                                'status' => 'resolved',
-                                'resolved_by' => auth()->id(),
-                                'resolved_at' => now(),
-                                'resolution' => $data['resolution'],
-                            ]);
-
-                            if ($record->review && $record->review->deleted_at === null) {
-                                $record->review->update([
-                                    'status' => 'deleted',
-                                    'deleted_at' => now(),
-                                ]);
-                            }
-
-                            Notification::make()
-                                ->title('Xử lý báo cáo thành công.')
-                                ->success()
-                                ->send();
-                        }),
-
-                    Action::make('dismiss')
-                        ->label('Bỏ qua')
-                        ->icon('heroicon-o-x-circle')
-                        ->color('secondary')
-                        ->requiresConfirmation()
-                        ->modalHeading('Bỏ qua báo cáo')
-                        ->modalDescription('Báo cáo này sẽ được đánh dấu là không hợp lệ.')
-                        ->modalSubmitActionLabel('Bỏ qua')
-                        ->visible(fn (ReviewReport $record): bool => $record->status === 'pending')
-                        ->action(function (ReviewReport $record): void {
-                            $record->update([
-                                'status' => 'dismissed',
-                                'resolved_by' => auth()->id(),
-                                'resolved_at' => now(),
-                            ]);
-
-                            Notification::make()
-                                ->title('Đã bỏ qua báo cáo.')
-                                ->success()
-                                ->send();
-                        }),
+                    ...ReviewReportActions::make(),
                 ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->defaultSort('created_at', 'desc');

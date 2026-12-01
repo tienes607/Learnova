@@ -14,10 +14,7 @@ class InstructorQualityReportMetrics
      */
     public function getInstructorQualityQuery(): Builder
     {
-        $publishedReviewMetrics = Review::query()
-            ->published()
-            ->join('enrollments', 'reviews.enrollment_id', '=', 'enrollments.id')
-            ->join('courses', 'enrollments.course_id', '=', 'courses.id')
+        $publishedReviewMetrics = $this->publishedCourseReviews()
             ->select('courses.instructor_id')
             ->selectRaw('COUNT(reviews.id) as review_count')
             ->selectRaw('AVG(reviews.rating) as average_rating')
@@ -38,5 +35,37 @@ class InstructorQualityReportMetrics
                 'instructor_quality_metrics.average_rating',
             ])
             ->selectRaw('COALESCE(instructor_quality_metrics.review_count, 0) as review_count');
+    }
+
+    /**
+     * @return array{total_reviews: int, rating_counts: array<int, int>}
+     */
+    public function ratingDistribution(User $instructor): array
+    {
+        $counts = $this->publishedCourseReviews()
+            ->where('courses.instructor_id', $instructor->getKey())
+            ->toBase()
+            ->selectRaw('reviews.rating, COUNT(*) as review_count')
+            ->groupBy('reviews.rating')
+            ->pluck('review_count', 'rating');
+
+        $ratingCounts = [];
+
+        foreach (range(5, 1) as $rating) {
+            $ratingCounts[$rating] = (int) $counts->get($rating, 0);
+        }
+
+        return ['total_reviews' => array_sum($ratingCounts), 'rating_counts' => $ratingCounts];
+    }
+
+    /**
+     * @return Builder<Review>
+     */
+    private function publishedCourseReviews(): Builder
+    {
+        return Review::query()
+            ->published()
+            ->join('enrollments', 'reviews.enrollment_id', '=', 'enrollments.id')
+            ->join('courses', 'enrollments.course_id', '=', 'courses.id');
     }
 }

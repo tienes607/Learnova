@@ -16,6 +16,8 @@ class Payment extends Model
 
     protected $guarded = ['*'];
 
+    protected $hidden = ['pay_url'];
+
     protected $dateFormat = 'Y-m-d H:i:s.u';
 
     protected function casts(): array

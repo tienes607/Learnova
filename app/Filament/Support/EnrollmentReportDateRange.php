@@ -7,10 +7,10 @@ use Carbon\Carbon;
 class EnrollmentReportDateRange
 {
     /**
-     * @param  array<string, mixed>  $filters
+     * @param  array<string, mixed>|null  $filters
      * @return array{0: Carbon, 1: Carbon}
      */
-    public static function fromFilters(array $filters): array
+    public static function fromFilters(?array $filters): array
     {
         $end = filled($filters['endDate'] ?? null)
             ? Carbon::parse((string) $filters['endDate'])->endOfDay()

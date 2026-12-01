@@ -1,29 +1,33 @@
 <?php
 
-use Livewire\Volt\Volt;
+use App\Filament\Resources\Users\Pages\CreateUser;
+use App\Models\User;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Hash;
+use Livewire\Livewire;
 
-test('registration screen can be rendered', function () {
-    $response = $this->get('/register');
+uses(DatabaseTransactions::class);
 
-    $response->assertStatus(200);
+test('account creation is only available through the authenticated admin panel', function (): void {
+    $this->get('/register')->assertNotFound();
+    $this->get(route('filament.admin.resources.students.create'))
+        ->assertRedirect(route('filament.admin.auth.login'));
 });
 
-test('new users can register', function () {
-    $response = Volt::test('auth.register')
-        ->set('name', 'Test User')
-        ->set('email', 'test@example.com')
-        ->set('password', 'password')
-        ->set('password_confirmation', 'password')
-        ->call('register');
+test('an admin creates an active student with the default role and a hashed password', function (): void {
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->test(CreateUser::class)
+        ->fillForm([
+            'name' => 'Test User',
+            'email' => 'test@example.com',
+            'password' => 'SecretPass123!',
+            'status' => 'active',
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
 
-    $response
-        ->assertHasNoErrors()
-        ->assertRedirect(route('dashboard', absolute: false));
-
-    $this->assertAuthenticated();
-    $this->assertDatabaseHas('users', [
-        'email' => 'test@example.com',
-        'role' => 'student',
-        'status' => 'active',
-    ]);
+    $user = User::query()->where('email', 'test@example.com')->firstOrFail();
+    expect($user->role)->toBe('student')
+        ->and($user->status)->toBe('active')
+        ->and(Hash::check('SecretPass123!', $user->password))->toBeTrue();
 });

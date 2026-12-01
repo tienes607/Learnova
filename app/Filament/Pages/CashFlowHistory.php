@@ -2,18 +2,18 @@
 
 namespace App\Filament\Pages;
 
-use Filament\Support\Icons\Heroicon;
-use UnitEnum;
-
-class CashFlowHistory extends AdminPlaceholderPage
+class CashFlowHistory extends CashFlowHistoryPage
 {
-    protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowTrendingUp;
+    protected static string $routePath = '/finance/cash-flow';
 
     protected static ?string $slug = 'finance/cash-flow';
 
-    protected static ?string $navigationLabel = 'Lịch sử doanh thu & chi trả';
-
-    protected static string|UnitEnum|null $navigationGroup = 'Tài chính';
+    protected static string $historyRole = 'admin';
 
     protected static ?int $navigationSort = 4;
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
 }

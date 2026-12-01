@@ -8,6 +8,17 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Payout extends Model
 {
+    public const OPEN_STATUSES = ['requested', 'processing', 'unknown'];
+
+    public const STATUS_LABELS = [
+        'requested' => 'Chờ chi trả',
+        'processing' => 'Đang xử lý',
+        'unknown' => 'Đang đối soát',
+        'succeeded' => 'Đã chi trả',
+        'failed' => 'Thất bại',
+        'cancelled' => 'Đã hủy',
+    ];
+
     protected $guarded = ['*'];
 
     protected $hidden = [
@@ -54,5 +65,20 @@ class Payout extends Model
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class, 'payout_id', 'id');
+    }
+
+    public function isOpen(): bool
+    {
+        return in_array($this->status, self::OPEN_STATUSES, true);
+    }
+
+    public function statusColor(): string
+    {
+        return match ($this->status) {
+            'succeeded' => 'success',
+            'failed', 'cancelled' => 'danger',
+            'requested', 'processing', 'unknown' => 'warning',
+            default => 'gray',
+        };
     }
 }
