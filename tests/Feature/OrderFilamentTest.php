@@ -168,6 +168,34 @@ test('admin can search saved MoMo payments by transaction code and follow the or
         ->assertCanNotSeeTableRecords([$otherPayment]);
 });
 
+test('admins can see reconciliation statuses and filter MoMo payments that need reconciliation', function (): void {
+    $admin = User::factory()->admin()->create();
+    $course = publishedCourseForOrder('Đối soát giao dịch MoMo');
+    $order = Order::factory()->forCourse($course, User::factory()->create())->create();
+    $payments = Payment::factory()->forOrder($order);
+    $required = $payments->create(['reconciliation_status' => 'required']);
+    $none = $payments->create();
+    $resolved = $payments->create([
+        'reconciliation_status' => 'resolved',
+        'reconciled_by' => $admin->id,
+        'reconciled_at' => now(),
+        'reconciliation_outcome' => 'no_change',
+        'reconciliation_reference' => 'MOMO-RECONCILED',
+    ]);
+
+    Livewire::actingAs($admin)
+        ->test(MomoPayments::class)
+        ->assertCanSeeTableRecords([$required, $none, $resolved])
+        ->assertTableColumnFormattedStateSet('reconciliation_status', 'Cần đối soát', $required)
+        ->assertTableColumnFormattedStateSet('reconciliation_status', 'Không yêu cầu', $none->refresh())
+        ->assertTableColumnFormattedStateSet('reconciliation_status', 'Đã đối soát', $resolved)
+        ->filterTable('needs_reconciliation')
+        ->assertCanSeeTableRecords([$required])
+        ->assertCanNotSeeTableRecords([$none, $resolved])
+        ->removeTableFilter('needs_reconciliation')
+        ->assertCanSeeTableRecords([$required, $none, $resolved]);
+});
+
 test('missing order redirects an admin to the list with a notification', function () {
     $admin = User::factory()->admin()->create();
 

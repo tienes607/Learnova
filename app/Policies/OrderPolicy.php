@@ -8,6 +8,17 @@ use Illuminate\Auth\Access\Response;
 
 class OrderPolicy
 {
+    public function viewPurchaseHistory(?User $user): Response
+    {
+        if ($user === null) {
+            return Response::denyWithStatus(401, 'Vui lòng đăng nhập để xem lịch sử mua hàng.');
+        }
+
+        return $user->role === 'student' && $user->isActive()
+            ? Response::allow()
+            : Response::deny();
+    }
+
     public function viewPayment(?User $user, Order $order): Response
     {
         if ($user === null) {

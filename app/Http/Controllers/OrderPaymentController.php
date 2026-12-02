@@ -14,19 +14,10 @@ class OrderPaymentController extends Controller
     public function show(Order $order, MomoCheckout $checkout): Response
     {
         $order->expireIfDue(now());
-        $payment = $order->latestPayment;
-        $confirmedFailure = $payment?->status === 'failed' && $payment->verified_at !== null;
-        $paymentStatus = match (true) {
-            $order->status === 'paid' => 'Thanh toán thành công.',
-            $payment?->status === 'succeeded' && $payment->reconciliation_status === 'required' => 'MoMo đã xác nhận giao dịch. Đơn hàng đang được đối soát.',
-            $confirmedFailure => 'Thanh toán thất bại.',
-            $payment !== null => 'Đang xử lý thanh toán.',
-            default => 'Chưa thanh toán.',
-        };
 
         return response()->view('order-payment', [
             'order' => $order,
-            'paymentStatus' => $paymentStatus,
+            'paymentStatus' => $order->paymentStatusLabel(),
             'canPay' => $checkout->canStart($order),
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
     }

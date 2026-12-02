@@ -48,4 +48,14 @@ enum PaymentDisplayStatus: string implements HasColor, HasLabel
             default => $source,
         };
     }
+
+    public static function reconciliationStatusLabel(string $status): string
+    {
+        return match ($status) {
+            'none' => 'Không yêu cầu',
+            'required' => 'Cần đối soát',
+            'resolved' => 'Đã đối soát',
+            default => $status,
+        };
+    }
 }

@@ -12,7 +12,9 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
 class MomoPayments extends Page implements HasTable
@@ -73,6 +75,12 @@ class MomoPayments extends Page implements HasTable
                     ->state(fn (Payment $record): PaymentDisplayStatus => PaymentDisplayStatus::forPayment($record))
                     ->badge(),
 
+                TextColumn::make('reconciliation_status')
+                    ->label('Trạng thái đối soát')
+                    ->formatStateUsing(fn (string $state): string => PaymentDisplayStatus::reconciliationStatusLabel($state))
+                    ->badge()
+                    ->color(fn (string $state): string => $state === 'required' ? 'warning' : 'gray'),
+
                 TextColumn::make('verification_source')
                     ->label('Nguồn xác minh')
                     ->formatStateUsing(fn (string $state): string => PaymentDisplayStatus::verificationSourceLabel($state))
@@ -82,6 +90,11 @@ class MomoPayments extends Page implements HasTable
                     ->label('Thời điểm tạo')
                     ->dateTime('d/m/Y H:i')
                     ->sortable(),
+            ])
+            ->filters([
+                Filter::make('needs_reconciliation')
+                    ->label(PaymentDisplayStatus::reconciliationStatusLabel('required'))
+                    ->query(fn (Builder $query): Builder => $query->where('reconciliation_status', 'required')),
             ])
             ->defaultSort('created_at', 'desc')
             ->emptyStateHeading('Chưa có giao dịch MoMo.')

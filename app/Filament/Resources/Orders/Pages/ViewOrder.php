@@ -145,12 +145,7 @@ class ViewOrder extends ViewRecord
 
                             TextEntry::make('reconciliation_status')
                                 ->label('Trạng thái đối soát')
-                                ->formatStateUsing(fn (string $state): string => match ($state) {
-                                    'none' => 'Không yêu cầu',
-                                    'required' => 'Cần đối soát',
-                                    'resolved' => 'Đã đối soát',
-                                    default => $state,
-                                }),
+                                ->formatStateUsing(fn (string $state): string => PaymentDisplayStatus::reconciliationStatusLabel($state)),
 
                             TextEntry::make('created_at')
                                 ->label('Thời điểm tạo giao dịch')

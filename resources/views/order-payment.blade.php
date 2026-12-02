@@ -15,12 +15,7 @@
             <dt>Số tiền</dt>
             <dd>{{ number_format($order->amount, 0, ',', '.') }} ₫</dd>
             <dt>Trạng thái đơn hàng</dt>
-            <dd>{{ match ($order->status) {
-                'paid' => 'Đã thanh toán',
-                'expired' => 'Đã hết hạn',
-                'cancelled' => 'Đã hủy',
-                default => 'Chờ thanh toán',
-            } }}</dd>
+            <dd>{{ $order->statusLabel() }}</dd>
             <dt>Trạng thái giao dịch</dt>
             <dd>{{ $paymentStatus }}</dd>
         </dl>

@@ -64,9 +64,37 @@ class Order extends Model
         return $this->hasMany(Payment::class, 'order_id', 'id');
     }
 
+    private function isPastPaymentDeadline(CarbonInterface $at): bool
+    {
+        return $this->status === 'pending' && $this->expires_at <= $at;
+    }
+
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            'paid' => 'Đã thanh toán',
+            'expired' => 'Đã hết hạn',
+            'cancelled' => 'Đã hủy',
+            default => $this->isPastPaymentDeadline(now()) ? 'Đã hết hạn' : 'Chờ thanh toán',
+        };
+    }
+
+    public function paymentStatusLabel(): string
+    {
+        $payment = $this->latestPayment;
+
+        return match (true) {
+            $this->status === 'paid' => 'Thanh toán thành công.',
+            $payment?->status === 'succeeded' && $payment->reconciliation_status === 'required' => 'MoMo đã xác nhận giao dịch. Đơn hàng đang được đối soát.',
+            $payment?->status === 'failed' && $payment->verified_at !== null => 'Thanh toán thất bại.',
+            $payment !== null => 'Đang xử lý thanh toán.',
+            default => 'Chưa thanh toán.',
+        };
+    }
+
     public function expireIfDue(CarbonInterface $at): void
     {
-        if ($this->status !== 'pending' || $this->expires_at > $at) {
+        if (! $this->isPastPaymentDeadline($at)) {
             return;
         }
 
