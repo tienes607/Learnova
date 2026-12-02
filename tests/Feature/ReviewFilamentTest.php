@@ -3,6 +3,7 @@
 use App\Filament\Resources\ReviewReports\Pages\ListReviewReports;
 use App\Filament\Resources\ReviewReports\Pages\ViewReviewReport;
 use App\Filament\Resources\Reviews\Pages\ListReviews;
+use App\Filament\Resources\Reviews\Pages\ViewReview;
 use App\Filament\Widgets\AlertsWidget;
 use App\Models\Category;
 use App\Models\Course;
@@ -242,3 +243,17 @@ test('reviews use a configured page size or fall back to the default', function 
     'unconfigured page size' => [100, 10],
     'all records' => ['all', 10],
 ]);
+
+test('removing a violation from the reviews page preserves history and excludes the review from public results', function (bool $details): void {
+    $review = modelFixture('Review')['root'];
+    Livewire::actingAs(User::factory()->admin()->create());
+    if ($details) {
+        Livewire::test(ViewReview::class, ['record' => $review->id])->callAction('delete_review');
+    } else {
+        Livewire::test(ListReviews::class)->callAction(TestAction::make('delete_review')->table($review));
+    }
+
+    expect($review->fresh()->status)->toBe('deleted')
+        ->and($review->fresh()->deleted_at)->not->toBeNull()
+        ->and(Review::published()->whereKey($review)->exists())->toBeFalse();
+})->with([true, false]);

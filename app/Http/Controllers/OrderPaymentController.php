@@ -11,7 +11,7 @@ use Illuminate\Http\Response;
 
 class OrderPaymentController extends Controller
 {
-    public function show(Order $order): Response
+    public function show(Order $order, MomoCheckout $checkout): Response
     {
         $order->expireIfDue(now());
         $payment = $order->latestPayment;
@@ -27,9 +27,7 @@ class OrderPaymentController extends Controller
         return response()->view('order-payment', [
             'order' => $order,
             'paymentStatus' => $paymentStatus,
-            'canPay' => $order->status === 'pending' && ($confirmedFailure || $payment === null
-                || (in_array($payment->status, ['pending', 'processing', 'unknown'], true)
-                    && ($payment->verified_at === null || $payment->result_code === '1000'))),
+            'canPay' => $checkout->canStart($order),
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
     }
 

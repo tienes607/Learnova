@@ -46,6 +46,8 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            ->spa(hasPrefetching: true)
+            ->spaUrlExceptions(['*/admin/admin-dashboard/report/*'])
             ->authenticatedRoutes(function (): void {
                 Route::get('admin-dashboard/report/{format}', AdminDashboardReportController::class)
                     ->whereIn('format', ['print', 'xlsx'])
@@ -56,6 +58,7 @@ class AdminPanelProvider extends PanelProvider
             ->topbar(false)
             ->globalSearch(position: GlobalSearchPosition::Sidebar)
             ->colors([
+                'notification' => Color::Orange,
                 'primary' => Color::Amber,
             ])
             ->sidebarCollapsibleOnDesktop()
@@ -120,11 +123,7 @@ class AdminPanelProvider extends PanelProvider
                     ->group('Khóa học')
                     ->icon(Heroicon::OutlinedClock)
                     ->sort(2)
-                    ->badge(function (): ?string {
-                        $count = CourseResource::getPendingSubmissionCount();
-
-                        return $count > 0 ? (string) $count : null;
-                    }, color: 'warning')
+                    ->badge(fn (): ?string => app(AdminDashboardNavigationMetrics::class)->navigationBadge(auth()->id(), 'course'), color: 'notification')
                     ->isActiveWhen(fn (): bool => original_request()->routeIs('filament.admin.resources.courses.index')
                         && original_request()->query('tab') === 'pending')
                     ->url(fn (): string => CourseResource::getUrl('index', ['tab' => 'pending'])),
@@ -140,7 +139,7 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::USER_MENU_BEFORE,
                 fn (): string => filament()->auth()->check()
                     ? view('filament.components.topbar-alerts', [
-                        'counts' => app(AdminDashboardNavigationMetrics::class)->getCounts(),
+                        'unreadCount' => array_sum(app(AdminDashboardNavigationMetrics::class)->unreadCounts(auth()->id())),
                     ])->render()
                     : '',
             )

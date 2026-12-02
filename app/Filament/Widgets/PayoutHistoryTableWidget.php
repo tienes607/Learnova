@@ -2,17 +2,16 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Resources\Revenue\Schemas\PayoutItemsEntry;
 use App\Filament\Support\CashFlowHistoryFilters;
 use App\Models\Payout;
 use Filament\Actions\Action;
-use Filament\Infolists\Components\RepeatableEntry;
-use Filament\Infolists\Components\TextEntry;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PayoutHistoryTableWidget extends CashFlowHistoryTableWidget
 {
@@ -26,9 +25,7 @@ class PayoutHistoryTableWidget extends CashFlowHistoryTableWidget
             ->query(fn (): Builder => $this->filterDateRange(Payout::query(), 'created_at')
                 ->select('id', 'instructor_id', 'payout_number', 'amount', 'status', 'external_reference', 'created_at', 'paid_at')
                 ->when($instructorId, fn (Builder $query): Builder => $query->where('instructor_id', $instructorId))
-                ->when($instructorId === null, fn (Builder $query): Builder => $query->with([
-                    'instructor' => fn (BelongsTo $users): Builder => $users->getQuery()->withTrashed()->select('id', 'name'),
-                ]))
+                ->when($instructorId === null, fn (Builder $query): Builder => $query->with('instructor:id,name'))
                 ->when($this->courseId(), fn (Builder $query): Builder => $query
                     ->whereHas('items', $this->filterItems(...))
                     ->withSum(['items as course_amount' => $this->filterItems(...)], 'amount')))
@@ -50,23 +47,11 @@ class PayoutHistoryTableWidget extends CashFlowHistoryTableWidget
                 TextColumn::make('status')
                     ->label('Trạng thái')
                     ->badge()
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'requested' => 'Chờ chi trả',
-                        'processing' => 'Đang xử lý',
-                        'unknown' => 'Đang đối soát',
-                        'succeeded' => 'Đã chi trả',
-                        'failed' => 'Thất bại',
-                        'cancelled' => 'Đã hủy',
-                        default => $state,
-                    })
-                    ->color(fn (string $state): string => match ($state) {
-                        'succeeded' => 'success',
-                        'failed', 'cancelled' => 'danger',
-                        'requested', 'processing', 'unknown' => 'warning',
-                        default => 'gray',
-                    }),
+                    ->formatStateUsing(fn (string $state): string => Payout::STATUS_LABELS[$state] ?? $state)
+                    ->color(fn (Payout $record): string => $record->statusColor()),
                 TextColumn::make('external_reference')
                     ->label('Mã tham chiếu')
+                    ->searchable()
                     ->placeholder('—'),
                 TextColumn::make('created_at')
                     ->label('Ngày tạo')
@@ -78,6 +63,10 @@ class PayoutHistoryTableWidget extends CashFlowHistoryTableWidget
                     ->placeholder('—')
                     ->sortable(),
             ])
+            ->filters([
+                SelectFilter::make('status')->label('Trạng thái lệnh chi trả')->options(Payout::STATUS_LABELS),
+            ], layout: FiltersLayout::AboveContent)
+            ->deferFilters(false)
             ->recordActions([
                 Action::make('viewItems')
                     ->label('Chi tiết')
@@ -86,26 +75,7 @@ class PayoutHistoryTableWidget extends CashFlowHistoryTableWidget
                     ->modalHeading(fn (Payout $record): string => 'Chi tiết lệnh chi trả '.$record->payout_number)
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Đóng')
-                    ->schema([
-                        RepeatableEntry::make('items')
-                            ->label('Các khoản trong lệnh chi trả')
-                            ->state(fn (Payout $record): Collection => $this->filterItems($record->items()->getQuery())
-                                ->with([
-                                    'allocation:id,payment_id',
-                                    'allocation.payment:id,order_id,provider_transaction_id',
-                                    'allocation.payment.order:id,order_number,course_title',
-                                ])
-                                ->orderBy('id')
-                                ->get())
-                            ->placeholder('Chưa có khoản phân bổ trong lệnh chi trả này.')
-                            ->schema([
-                                TextEntry::make('allocation.payment.order.course_title')->label('Khóa học'),
-                                TextEntry::make('allocation.payment.provider_transaction_id')->label('Mã giao dịch')->placeholder('—'),
-                                TextEntry::make('allocation.payment.order.order_number')->label('Mã đơn hàng'),
-                                TextEntry::make('amount')->label('Số tiền trong lệnh')->money('VND'),
-                            ])
-                            ->columns(2),
-                    ]),
+                    ->schema([PayoutItemsEntry::make($this->filterItems(...))]),
             ])
             ->defaultSort('created_at', 'desc')
             ->paginated([10, 25, 50])

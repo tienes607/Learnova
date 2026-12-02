@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services;
+namespace App\Filament\Support;
 
 use App\Models\AuditLog;
 use App\Models\CourseSubmission;

@@ -44,7 +44,7 @@ class Payout extends Model
 
     public function instructor(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'instructor_id', 'id');
+        return $this->belongsTo(User::class, 'instructor_id', 'id')->withTrashed();
     }
 
     public function creator(): BelongsTo

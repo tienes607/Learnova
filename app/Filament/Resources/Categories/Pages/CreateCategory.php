@@ -3,7 +3,9 @@
 namespace App\Filament\Resources\Categories\Pages;
 
 use App\Filament\Resources\Categories\CategoryResource;
+use App\Filament\Support\FormValidation;
 use App\Models\Category;
+use App\Services\ManageCategories;
 use Filament\Resources\Pages\CreateRecord;
 
 class CreateCategory extends CreateRecord
@@ -15,18 +17,7 @@ class CreateCategory extends CreateRecord
      */
     protected function handleRecordCreation(array $data): Category
     {
-        $parentId = $data['parent_id'] ?? null;
-        unset($data['parent_id']);
-
-        /** @var Category $record */
-        $record = Category::create($data);
-
-        if ($parentId !== null) {
-            $record->parent_id = (int) $parentId;
-            $record->save();
-        }
-
-        return $record;
+        return FormValidation::forSchema($this->form, fn (): Category => app(ManageCategories::class)->save(new Category, $data));
     }
 
     protected function getCreatedNotificationTitle(): ?string

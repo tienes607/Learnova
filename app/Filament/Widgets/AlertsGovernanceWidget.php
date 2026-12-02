@@ -2,11 +2,11 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\FormatAdminDashboardAlerts;
 use App\Models\AuditLog;
 use App\Models\CourseSubmission;
 use App\Models\Payout;
 use App\Models\ReviewReport;
-use App\Services\FormatAdminDashboardAlerts;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\Widget;
 

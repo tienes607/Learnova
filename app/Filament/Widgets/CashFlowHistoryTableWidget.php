@@ -59,11 +59,6 @@ abstract class CashFlowHistoryTableWidget extends TableWidget
      */
     protected function filterDateRange(Builder $query, string $column): Builder
     {
-        $start = CashFlowHistoryFilters::date($this->pageFilters['startDate'] ?? null);
-        $end = CashFlowHistoryFilters::date($this->pageFilters['endDate'] ?? null);
-
-        return $query
-            ->when($start, fn (Builder $query): Builder => $query->where($column, '>=', $start->utc()))
-            ->when($end, fn (Builder $query): Builder => $query->where($column, '<', $end->addDay()->utc()));
+        return CashFlowHistoryFilters::applyDateRange($query, $column, $this->pageFilters ?? []);
     }
 }

@@ -22,7 +22,7 @@ class ResolveReviewReport
             ]);
 
             if ($updated && $removeReview) {
-                $report->review()->withoutTrashed()->update(['status' => 'deleted', 'deleted_at' => $now]);
+                $report->review->removeForViolation();
             }
 
             return $updated === 1;

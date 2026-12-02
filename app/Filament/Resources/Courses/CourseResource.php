@@ -8,7 +8,6 @@ use App\Filament\Resources\Courses\Pages\ViewCourse;
 use App\Filament\Resources\Courses\Schemas\CourseForm;
 use App\Filament\Resources\Courses\Tables\CoursesTable;
 use App\Models\Course;
-use App\Models\CourseSubmission;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -36,26 +35,6 @@ class CourseResource extends Resource
     protected static ?string $modelLabel = 'Khóa học';
 
     protected static ?string $pluralModelLabel = 'Khóa học';
-
-    public static function getPendingSubmissionCount(): int
-    {
-        return CourseSubmission::query()
-            ->where('status', 'pending')
-            ->whereHas('course', fn (Builder $query): Builder => $query->whereNull('deleted_at'))
-            ->count();
-    }
-
-    public static function getNavigationBadge(): ?string
-    {
-        $count = static::getPendingSubmissionCount();
-
-        return $count > 0 ? (string) $count : null;
-    }
-
-    public static function getNavigationBadgeColor(): ?string
-    {
-        return 'warning';
-    }
 
     public static function getNavigationItems(): array
     {

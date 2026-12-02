@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Filament\Pages\AdminDashboard;
 use App\Services\AdminDashboardMetrics;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -11,7 +10,7 @@ class ExportDashboardReportRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return AdminDashboard::canAccess();
+        return $this->user()?->can('export-dashboard-report') ?? false;
     }
 
     /**

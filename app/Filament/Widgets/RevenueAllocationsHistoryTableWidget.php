@@ -3,8 +3,13 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Support\CashFlowHistoryFilters;
+use App\Models\Payment;
+use App\Models\Payout;
 use App\Models\RevenueAllocation;
+use Closure;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,12 +22,15 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
 
         return $table
             ->heading('Doanh thu được chia')
+            ->description('Mỗi dòng là một giao dịch. Số tiền chờ chi và đã chi được tính theo trạng thái hiện tại của các lệnh chi trả.')
             ->queryStringIdentifier('revenueAllocations')
             ->query(fn (): Builder => $this->filterDateRange(RevenueAllocation::query(), 'recognized_at')
                 ->when($instructorId, fn (Builder $query): Builder => $query->where('instructor_id', $instructorId))
                 ->when($this->courseId(), fn (Builder $query, int $courseId): Builder => $query->whereHas(
                     'payment.order', fn (Builder $orders): Builder => $orders->where('course_id', $courseId),
                 ))
+                ->withSum(['payoutItems as pending_amount' => $this->payoutItemsWithStatuses(Payout::OPEN_STATUSES)], 'amount')
+                ->withSum(['payoutItems as paid_amount' => $this->payoutItemsWithStatuses(['succeeded'])], 'amount')
                 ->with([
                     'payment:id,order_id,provider_transaction_id',
                     'payment.order:id,course_title,order_number',
@@ -55,8 +63,16 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
                     ->label('Tiền được hưởng')
                     ->money('VND')
                     ->sortable(),
+                TextColumn::make('pending_amount')
+                    ->label('Trong lệnh chờ chi')
+                    ->default(0)
+                    ->money('VND'),
+                TextColumn::make('paid_amount')
+                    ->label('Đã chi trả')
+                    ->default(0)
+                    ->money('VND'),
                 TextColumn::make('availability_status')
-                    ->label('Trạng thái')
+                    ->label('Thời gian chờ')
                     ->badge()
                     ->state(fn (RevenueAllocation $record): string => $record->eligible_at->lte(now()) ? 'eligible' : 'held')
                     ->formatStateUsing(fn (string $state): string => $state === 'eligible' ? 'Qua thời gian chờ' : 'Chưa đến hạn')
@@ -70,8 +86,32 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
                     ->dateTime('d/m/Y H:i', CashFlowHistoryFilters::TIMEZONE)
                     ->sortable(),
             ])
+            ->filters([
+                SelectFilter::make('payout_amount')
+                    ->label('Tình hình chi trả')
+                    ->placeholder('Tất cả giao dịch')
+                    ->options([
+                        'pending' => 'Có tiền chờ chi',
+                        'paid' => 'Có tiền đã chi',
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'pending' => $query->whereHas('payoutItems', $this->payoutItemsWithStatuses(Payout::OPEN_STATUSES)),
+                        'paid' => $query->whereHas('payoutItems', $this->payoutItemsWithStatuses(['succeeded'])),
+                        default => $query,
+                    }),
+            ], layout: FiltersLayout::AboveContent)
+            ->deferFilters(false)
             ->defaultSort('recognized_at', 'desc')
             ->paginated([10, 25, 50])
             ->emptyStateHeading('Chưa có khoản doanh thu được chia.');
+    }
+
+    /** @param  list<string>  $statuses */
+    private function payoutItemsWithStatuses(array $statuses): Closure
+    {
+        return fn (Builder $items): Builder => $items->whereHas('payout', fn (Builder $payouts): Builder => $payouts
+            ->whereIn('status', $statuses)
+            ->whereColumn('payouts.instructor_id', 'revenue_allocations.instructor_id')
+            ->where('environment', Payment::query()->select('environment')->whereColumn('payments.id', 'revenue_allocations.payment_id')));
     }
 }

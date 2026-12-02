@@ -33,7 +33,9 @@ test('a buyer can open MoMo at the stored price and resume the same payment', fu
     Http::fake([MOMO_CREATE_URL => fn (Request $request) => Http::response(momoCreateResult($request))]);
     $startUrl = route('orders.payment.momo', ['order' => $order->order_number]);
 
-    $this->actingAs($order->buyer)->post($startUrl, ['amount' => 1000])->assertRedirect(MOMO_HOSTED_URL);
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', ['order' => $order->order_number]))
+        ->assertOk()->assertSee('Thanh toán bằng MoMo');
+    $this->post($startUrl, ['amount' => 1000])->assertRedirect(MOMO_HOSTED_URL);
     $this->post($startUrl)->assertRedirect(MOMO_HOSTED_URL);
 
     $payment = $order->payments()->sole();
@@ -56,6 +58,32 @@ test('a buyer can open MoMo at the stored price and resume the same payment', fu
             && $request['amount'] === 499005 && $request['autoCapture'] === true
             && $request['signature'] === hash_hmac('sha256', $signedData, 'test-secret-key');
     });
+});
+
+test('checkout hides the payment action and rejects orders outside the MoMo amount limits', function (int $amount): void {
+    $order = momoOrder();
+    $order->forceFill(['list_price' => $amount, 'amount' => $amount])->save();
+    $parameters = ['order' => $order->order_number];
+
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $parameters))
+        ->assertOk()->assertDontSee('Thanh toán bằng MoMo');
+    $this->post(route('orders.payment.momo', $parameters))->assertSessionHasErrors('payment');
+
+    expect($order->payments()->exists())->toBeFalse();
+    Http::assertNothingSent();
+})->with([999, 50_000_001]);
+
+test('a payment from another merchant cannot be resumed from the order page', function (): void {
+    $order = momoOrder();
+    momoAttempt($order, ['merchant_account' => 'OTHER-MERCHANT', 'pay_url' => MOMO_HOSTED_URL]);
+    $parameters = ['order' => $order->order_number];
+
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $parameters))
+        ->assertOk()->assertDontSee('Thanh toán bằng MoMo');
+    $this->post(route('orders.payment.momo', $parameters))->assertSessionHasErrors('payment');
+
+    expect($order->payments()->count())->toBe(1);
+    Http::assertNothingSent();
 });
 
 test('an ambiguous create response retains the attempt and retries with the same provider identity', function (): void {

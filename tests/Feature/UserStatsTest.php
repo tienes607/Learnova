@@ -81,6 +81,11 @@ test('user report counts registrations by role and compares the previous period'
     ];
 
     $stats = $widget->exposedStats();
+    expect($stats[4]->getValue())->toBe('1');
+    User::where('role', 'student')->whereDate('created_at', '2040-11-20')->update(['status' => 'locked']);
+    $updatedStats = $widget->exposedStats();
+    expect($updatedStats[4]->getValue())->toBe('0')
+        ->and($updatedStats[1]->getValue())->toBe('1');
 
     expect($stats[0]->getValue())->toBe('2')
         ->and($stats[0]->getDescription())->toBe('Tăng 100% so với kỳ trước');
@@ -163,6 +168,7 @@ test('user growth chart groups longer periods by week and fills missing weeks', 
 
     User::factory()->create([
         'role' => 'student',
+        'status' => 'locked',
         'created_at' => '2040-10-01 08:00:00.000000',
         'updated_at' => '2040-10-01 08:00:00.000000',
     ]);
@@ -190,6 +196,7 @@ test('user growth chart groups longer periods by week and fills missing weeks', 
     ]);
     expect($data['datasets'][0]['data'])->toBe([1, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect($data['datasets'][1]['data'])->toBe([0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    expect($data['datasets'][2]['data'])->toBe(array_fill(0, 9, 0));
 });
 
 test('user growth chart groups year long periods by month', function (): void {

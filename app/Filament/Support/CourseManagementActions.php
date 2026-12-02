@@ -17,6 +17,7 @@ class CourseManagementActions
     public static function approveAction(
         string $name = 'approve',
         ?Closure $afterAction = null,
+        ?Closure $previewSubmission = null,
     ): Action {
         return Action::make($name)
             ->label($name === 'approve' ? 'Duyệt' : 'Duyệt khóa học')
@@ -27,8 +28,8 @@ class CourseManagementActions
             ->modalDescription('Khóa học sẽ được duyệt và tự động xuất bản công khai cho học viên.')
             ->modalSubmitActionLabel('Xác nhận duyệt')
             ->authorize('approve')
-            ->visible(fn (Course $record): bool => $record->hasPendingSubmission())
-            ->action(function (Course $record) use ($afterAction): void {
+            ->visible(fn (Course $record): bool => $previewSubmission ? $previewSubmission()?->status === 'pending' : $record->hasPendingSubmission())
+            ->action(function (Course $record) use ($afterAction, $previewSubmission): void {
                 $actor = auth()->user();
 
                 if (! $actor instanceof User) {
@@ -36,7 +37,7 @@ class CourseManagementActions
                 }
 
                 try {
-                    app(CourseGovernance::class)->approve($actor, $record);
+                    app(CourseGovernance::class)->approve($actor, $record, $previewSubmission ? $previewSubmission() : $record->pendingSubmission);
                 } catch (InvalidArgumentException $exception) {
                     Notification::make()
                         ->title($exception->getMessage())
@@ -61,6 +62,7 @@ class CourseManagementActions
     public static function rejectAction(
         string $name = 'reject',
         ?Closure $afterAction = null,
+        ?Closure $previewSubmission = null,
     ): Action {
         return Action::make($name)
             ->label('Từ chối')
@@ -81,8 +83,8 @@ class CourseManagementActions
                     ]),
             ])
             ->authorize('reject')
-            ->visible(fn (Course $record): bool => $record->hasPendingSubmission())
-            ->action(function (Course $record, array $data) use ($afterAction): void {
+            ->visible(fn (Course $record): bool => $previewSubmission ? $previewSubmission()?->status === 'pending' : $record->hasPendingSubmission())
+            ->action(function (Course $record, array $data) use ($afterAction, $previewSubmission): void {
                 $actor = auth()->user();
 
                 if (! $actor instanceof User) {
@@ -90,7 +92,7 @@ class CourseManagementActions
                 }
 
                 try {
-                    app(CourseGovernance::class)->reject($actor, $record, (string) ($data['reason'] ?? ''));
+                    app(CourseGovernance::class)->reject($actor, $record, (string) ($data['reason'] ?? ''), $previewSubmission ? $previewSubmission() : $record->pendingSubmission);
                 } catch (InvalidArgumentException $exception) {
                     Notification::make()
                         ->title($exception->getMessage())

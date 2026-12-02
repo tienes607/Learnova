@@ -22,8 +22,12 @@
             @apply gap-0 p-0;
         }
 
+        & .admin-alert-row {
+            @apply border-b border-gray-200 last:border-b-0 dark:border-white/10;
+        }
+
         & .fi-dropdown-list-item {
-            @apply rounded-none border-b border-gray-200 px-6 py-4 dark:border-white/10;
+            @apply w-full rounded-none px-4 pt-3 pb-2;
         }
 
         & .fi-dropdown-list-item-label {
@@ -86,6 +90,7 @@
 
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
+@source '../../../../resources/views/livewire/admin-alert-list.blade.php';
 
 .responsive-record-table {
     container: record-table / inline-size;

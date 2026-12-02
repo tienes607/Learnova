@@ -4,10 +4,13 @@ namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Widgets\CourseManagementOverview;
+use App\Services\AdminDashboardNavigationMetrics;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\On;
 
+#[On('refresh-sidebar')]
 class ListCourses extends ListRecords
 {
     protected static string $resource = CourseResource::class;
@@ -26,13 +29,11 @@ class ListCourses extends ListRecords
 
     public function getTabs(): array
     {
-        $pendingCount = CourseResource::getPendingSubmissionCount();
-
         return [
             'all' => Tab::make('Tất cả'),
             'pending' => Tab::make('Chờ duyệt')
-                ->badge($pendingCount > 0 ? $pendingCount : null)
-                ->badgeColor('warning')
+                ->badge(fn (): ?string => app(AdminDashboardNavigationMetrics::class)->navigationBadge(auth()->id(), 'course'))
+                ->badgeColor('notification')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->whereHas(
                     'submissions',
                     fn (Builder $submissionQuery): Builder => $submissionQuery->where('status', 'pending'),

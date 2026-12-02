@@ -21,6 +21,15 @@ class Review extends Model
         throw new LogicException('Review deletion requires the approved moderation lifecycle.');
     }
 
+    public function removeForViolation(): void
+    {
+        static::query()->whereKey($this->getKey())->update([
+            'status' => 'deleted',
+            'deleted_at' => now(),
+        ]);
+        $this->refresh();
+    }
+
     public function restore(): bool
     {
         throw new LogicException('Review restoration requires the approved moderation lifecycle.');

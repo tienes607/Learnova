@@ -443,7 +443,7 @@ class CourseGovernance
     /**
      * @return array<string, mixed>
      */
-    protected function buildContentSnapshot(Course $course): array
+    public function buildContentSnapshot(Course $course): array
     {
         $sections = $course->sections()
             ->whereNull('archived_at')

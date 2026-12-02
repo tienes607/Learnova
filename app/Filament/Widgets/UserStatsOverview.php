@@ -57,11 +57,12 @@ class UserStatsOverview extends StatsOverviewWidget
                 ->description($averageChange['description'])
                 ->descriptionIcon($averageChange['icon'])
                 ->color($averageChange['color']),
+            Stat::make('Học viên mới đang hoạt động', number_format($totals['active_students_count'], 0, ',', '.')),
         ];
     }
 
     /**
-     * @return array{users_count: int, students_count: int, instructors_count: int}
+     * @return array{users_count: int, students_count: int, instructors_count: int, active_students_count: int}
      */
     private function getTotals(Carbon $start, Carbon $end): array
     {
@@ -71,12 +72,14 @@ class UserStatsOverview extends StatsOverviewWidget
             ->selectRaw('COUNT(*) as users_count')
             ->selectRaw("SUM(CASE WHEN role = 'student' THEN 1 ELSE 0 END) as students_count")
             ->selectRaw("SUM(CASE WHEN role = 'instructor' THEN 1 ELSE 0 END) as instructors_count")
+            ->selectRaw("SUM(CASE WHEN role = 'student' AND status = 'active' THEN 1 ELSE 0 END) as active_students_count")
             ->firstOrFail();
 
         return [
             'users_count' => (int) $totals->users_count,
             'students_count' => (int) $totals->students_count,
             'instructors_count' => (int) $totals->instructors_count,
+            'active_students_count' => (int) $totals->active_students_count,
         ];
     }
 

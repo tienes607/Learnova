@@ -6,6 +6,7 @@ use App\Filament\Resources\ReviewReports\Pages\ListReviewReports;
 use App\Filament\Resources\ReviewReports\Pages\ViewReviewReport;
 use App\Filament\Resources\ReviewReports\Tables\ReviewReportsTable;
 use App\Models\ReviewReport;
+use App\Services\AdminDashboardNavigationMetrics;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -33,16 +34,12 @@ class ReviewReportResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $count = static::getModel()::query()
-            ->where('status', 'pending')
-            ->count();
-
-        return $count > 0 ? (string) $count : null;
+        return app(AdminDashboardNavigationMetrics::class)->navigationBadge(auth()->id(), 'report');
     }
 
     public static function getNavigationBadgeColor(): ?string
     {
-        return 'danger';
+        return 'notification';
     }
 
     public static function form(Schema $schema): Schema

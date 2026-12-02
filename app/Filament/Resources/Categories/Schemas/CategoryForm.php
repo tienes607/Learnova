@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Categories\Schemas;
 
 use App\Models\Category;
+use App\Services\ManageCategories;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -18,6 +19,7 @@ class CategoryForm
                 ->label('Tên danh mục')
                 ->required()
                 ->maxLength(255)
+                ->unique(ignoreRecord: true)
                 ->live(onBlur: true)
                 ->afterStateUpdated(function (string $operation, ?string $state, callable $set): void {
                     if ($operation === 'create' && $state !== null) {
@@ -35,16 +37,7 @@ class CategoryForm
 
             Select::make('parent_id')
                 ->label('Danh mục cha')
-                ->options(fn (?Category $record): array => Category::query()
-                    ->when(
-                        $record,
-                        fn ($q) => $q->where('id', '!=', $record->id)
-                            ->whereNot('parent_id', $record->id)
-                    )
-                    ->orderBy('name')
-                    ->pluck('name', 'id')
-                    ->all()
-                )
+                ->options(fn (?Category $record, ManageCategories $categories): array => $categories->parentOptions($record))
                 ->searchable()
                 ->nullable()
                 ->placeholder('Không có (danh mục gốc)')

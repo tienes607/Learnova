@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Revenue\Pages;
 
 use App\Filament\Resources\Revenue\PayoutResource;
+use App\Filament\Resources\Revenue\Schemas\PayoutItemsEntry;
 use App\Models\Payout;
 use App\Services\InstructorRevenueSummary;
 use App\Services\ManageInstructorPayouts;
@@ -126,6 +127,7 @@ class ViewPayout extends ViewRecord
                     TextEntry::make('destination_holder')->label('Chủ tài khoản nhận')
                         ->state(fn (Payout $record): ?string => data_get($record->destination_snapshot, 'account_holder'))->placeholder('—'),
                 ]),
+            PayoutItemsEntry::make()->columnSpanFull(),
         ]);
     }
 

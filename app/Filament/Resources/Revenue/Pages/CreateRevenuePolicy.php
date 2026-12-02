@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Revenue\Pages;
 
 use App\Filament\Resources\Revenue\RevenuePolicyResource;
+use App\Filament\Support\FormValidation;
 use App\Models\RevenuePolicy;
 use App\Models\User;
 use App\Services\PublishRevenuePolicy;
@@ -21,7 +22,7 @@ class CreateRevenuePolicy extends CreateRecord
         $approver = filament()->auth()->user();
         abort_unless($approver instanceof User, 403);
 
-        return app(PublishRevenuePolicy::class)->publish($approver, $data);
+        return FormValidation::forSchema($this->form, fn (): RevenuePolicy => app(PublishRevenuePolicy::class)->publish($approver, $data));
     }
 
     protected function getCreatedNotificationTitle(): ?string

@@ -28,6 +28,7 @@ class InstructorPanelProvider extends PanelProvider
         return $panel
             ->id('instructor')
             ->path('instructor')
+            ->spa(hasPrefetching: true)
             ->brandName('Learnova')
             ->login(Login::class)
             ->colors([

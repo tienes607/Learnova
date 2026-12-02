@@ -29,6 +29,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\Widget;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * FR-67 — Admin Dashboard (Tổng quan Quản trị & Vận hành)
@@ -133,6 +134,7 @@ class AdminDashboard extends Dashboard
                     ->openUrlInNewTab(),
             ])
                 ->button()
+                ->visible(fn (): bool => Gate::allows('export-dashboard-report'))
                 ->label('Xuất báo cáo tổng hợp (PDF/Excel)')
                 ->icon(Heroicon::OutlinedArrowDownTray)
                 ->color('gray'),

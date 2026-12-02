@@ -1,11 +1,13 @@
 <?php
 
 use App\Filament\Pages\AdminDashboard;
+use App\Filament\Support\FormatAdminDashboardAlerts;
 use App\Filament\Widgets\AdminKpiOverview;
 use App\Filament\Widgets\AlertsGovernanceWidget;
 use App\Filament\Widgets\AlertsWidget;
 use App\Filament\Widgets\CategoryDistributionWidget;
 use App\Filament\Widgets\RecentOrdersWidget;
+use App\Filament\Widgets\RevenueChartWidget;
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Course;
@@ -15,10 +17,11 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\RevenuePolicy;
 use App\Models\User;
-use App\Services\FormatAdminDashboardAlerts;
+use App\Services\AdminDashboardMetrics;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use OpenSpout\Reader\XLSX\Reader;
@@ -64,6 +67,17 @@ test('admin layout places search and the authenticated name in the sidebar witho
         ->assertDontSee('fi-topbar')
         ->assertSee('fi-sidebar-header-controls');
 });
+
+test('sidebar links preload the selected panel page on hover', function (string $role, string $page, string $destination): void {
+    $user = User::factory()->create(['role' => $role]);
+
+    $response = $this->actingAs($user)->get($page)->assertOk();
+
+    $response->assertSeeHtml('href="'.url($destination).'" wire:navigate.hover');
+})->with([
+    'admin' => ['admin', '/admin/admin-dashboard', '/admin/courses?tab=pending'],
+    'instructor' => ['instructor', '/instructor', '/instructor/finance/history'],
+]);
 
 test('admin sidebar highlights only the current destination', function (string $destination): void {
     $admin = User::factory()->admin()->create();
@@ -124,7 +138,7 @@ test('admin dashboard registers the correct widgets', function () {
         ->toContain(AlertsGovernanceWidget::class);
 });
 
-test('admin dashboard alert service formats model results without querying them', function () {
+test('admin dashboard alert formatter builds the panel link for a security alert', function () {
     $securityLog = new AuditLog;
     $securityLog->id = 12;
     $securityLog->action = 'auth.failed';
@@ -140,7 +154,8 @@ test('admin dashboard alert service formats model results without querying them'
     expect($alerts)->toHaveCount(1)
         ->and($alerts[0]['code'])->toBe('#SEC-012')
         ->and($alerts[0]['title'])->toBe('auth.failed')
-        ->and($alerts[0]['description'])->toBe('Repeated failed login');
+        ->and($alerts[0]['description'])->toBe('Repeated failed login')
+        ->and($alerts[0]['url'])->toBe(route('filament.admin.pages.admin-dashboard'));
 });
 
 /**
@@ -155,6 +170,28 @@ test('kpi overview only counts verified successful payments as revenue', functio
     Payment::factory()->forOrder($order)->create([
         'amount' => 50000,
     ]);
+
+    Payment::factory()->forOrder($order)->create([
+        'amount' => 100000,
+        'status' => 'succeeded',
+        'provider_transaction_id' => (string) Str::uuid(),
+        'verification_source' => 'ipn',
+        'verified_at' => now(),
+        'succeeded_at' => now(),
+        'reconciliation_status' => 'required',
+    ]);
+
+    $chart = new class extends RevenueChartWidget
+    {
+        public function amounts(): array
+        {
+            return $this->getData()['datasets'][0]['data'];
+        }
+    };
+    expect(array_sum($chart->amounts()))->toEqual(100000);
+
+    $monthlyCharts = app(AdminDashboardMetrics::class)->monthlyCharts(['categoryId' => $course->category_id]);
+    expect($monthlyCharts['revenue'])->toBe([...array_fill(0, 11, 0.0), 0.1]);
 
     $this->actingAs(User::factory()->admin()->create())
         ->get('/admin/admin-dashboard')
@@ -376,6 +413,7 @@ test('dashboard export links carry the current filters and update when cleared',
         ->test(AdminDashboard::class)
         ->set('filters', $filters)
         ->assertSee(route('filament.admin.dashboard.report', ['format' => 'xlsx'] + $filters))
+        ->assertDontSeeHtml('href="'.e(route('filament.admin.dashboard.report', ['format' => 'xlsx'] + $filters)).'" wire:navigate')
         ->assertSee(route('filament.admin.dashboard.report', ['format' => 'print'] + $filters))
         ->call('clearFilters')
         ->assertDontSee(route('filament.admin.dashboard.report', ['format' => 'xlsx'] + $filters));
@@ -429,6 +467,17 @@ test('dashboard report requires an authenticated admin', function (string $role)
     $this->get($url)->assertRedirect(route('filament.admin.auth.login'));
     $this->actingAs(User::factory()->create(['role' => $role]))->get($url)->assertForbidden();
 })->with(['student', 'instructor']);
+
+test('an admin can view the dashboard independently of permission to export its report', function (): void {
+    Gate::define('export-dashboard-report', fn (User $user): bool => false);
+
+    $this->actingAs(User::factory()->admin()->create())->get('/admin/admin-dashboard')
+        ->assertOk()->assertDontSee('Xuất báo cáo tổng hợp');
+
+    foreach (['xlsx', 'print'] as $format) {
+        $this->get(route('filament.admin.dashboard.report', ['format' => $format]))->assertForbidden();
+    }
+});
 
 test('dashboard report rejects invalid filters', function () {
     $this->actingAs(User::factory()->admin()->create())
@@ -610,9 +659,20 @@ test('kpi overview respects page filters for date range, order status, and categ
 
     $stats = $widget->exposeStats();
 
+    $monthIndex = $webAt->isSameMonth(now()) ? 11 : 10;
+    $expectedRevenue = $expectedEnrollments = array_fill(0, 12, 0.0);
+    $expectedRevenue[$monthIndex] = 0.3;
+    $expectedEnrollments[$monthIndex] = 1.0;
     expect($stats[0]->getValue())->toBe('300.000 ₫')
+        ->and($stats[0]->getChart())->toBe($expectedRevenue)
+        ->and($stats[1]->getChart())->toBe($expectedEnrollments)
         ->and($stats[1]->getValue())->toBe('1')
         ->and($stats[2]->getValue())->toBe('1');
+});
+
+test('all four dashboard trends load in four monthly aggregate queries', function (): void {
+    $this->expectsDatabaseQueryCount(4);
+    app(AdminDashboardMetrics::class)->monthlyCharts([]);
 });
 
 function dashboardPublishedCourse(int $price, ?Category $category = null): Course
@@ -644,3 +704,22 @@ function dashboardSettleOrder(Order $order): Payment
 
     return $payment;
 }
+
+test('an admin announcement reaches every existing account and records its author', function (): void {
+    $admin = User::factory()->admin()->create();
+    $student = User::factory()->create();
+    $instructor = User::factory()->instructor()->create();
+    $deleted = User::factory()->create();
+    $deleted->delete();
+
+    Livewire::actingAs($admin)->test(AdminDashboard::class)
+        ->callAction('createAnnouncement', data: ['title' => 'Lịch bảo trì', 'message' => 'Bảo trì lúc 20 giờ.'])
+        ->assertNotified('Đã phát thông báo toàn sàn.');
+
+    foreach ([$admin, $student, $instructor] as $recipient) {
+        $message = $recipient->notifications()->sole()->data;
+        expect($message['title'])->toBe('Lịch bảo trì')->and($message['body'])->toBe('Bảo trì lúc 20 giờ.');
+    }
+    expect($deleted->notifications()->exists())->toBeFalse();
+    $this->assertDatabaseHas('audit_logs', ['actor_id' => $admin->id, 'action' => 'admin.announcement']);
+});

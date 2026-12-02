@@ -27,10 +27,7 @@ class ViewReview extends ViewRecord
                 ->modalSubmitActionLabel('Xóa')
                 ->visible(fn (): bool => $this->record->deleted_at === null)
                 ->action(function (): void {
-                    $this->record->update([
-                        'status' => 'deleted',
-                        'deleted_at' => now(),
-                    ]);
+                    $this->record->removeForViolation();
                     Notification::make()
                         ->title('Đã xóa review vi phạm thành công.')
                         ->success()

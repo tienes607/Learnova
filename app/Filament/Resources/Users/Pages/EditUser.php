@@ -4,9 +4,9 @@ namespace App\Filament\Resources\Users\Pages;
 
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Support\UserAccountActions;
+use App\Services\UserAccountGovernance;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Arr;
 
 class EditUser extends EditRecord
 {
@@ -35,13 +35,7 @@ class EditUser extends EditRecord
      */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        if ($record->getKey() === auth()->id()) {
-            unset($data['role']);
-        }
-
-        $record->forceFill(Arr::only($data, ['role', 'status']));
-
-        return parent::handleRecordUpdate($record, Arr::except($data, ['role', 'status']));
+        return app(UserAccountGovernance::class)->updateProfile(auth()->user(), $record, $data);
     }
 
     protected function getRedirectUrl(): string

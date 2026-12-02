@@ -3,13 +3,39 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class UserAccountGovernance
 {
+    /** @param array<string, mixed> $data */
+    public function updateProfile(User $actor, User $target, array $data): User
+    {
+        return DB::transaction(function () use ($actor, $target, $data): User {
+            $target = User::query()->lockForUpdate()->findOrFail($target->getKey());
+            Gate::forUser($actor)->authorize('update', $target);
+            $target->fill(Arr::except($data, ['role', 'status']))->save();
+
+            if (isset($data['status']) && $target->status !== $data['status']) {
+                match ($data['status']) {
+                    'active' => $this->unlock($actor, $target),
+                    'locked' => $this->lock($actor, $target),
+                    default => throw new InvalidArgumentException('Trạng thái không hợp lệ.'),
+                };
+            }
+
+            if (isset($data['role']) && $target->role !== $data['role'] && ! $target->is($actor)) {
+                $this->changeRole($actor, $target, $data['role']);
+            }
+
+            return $target;
+        });
+    }
+
     public function lock(User $actor, User $target, ?string $reason = null): void
     {
         $cleanReason = filled($reason) ? trim($reason) : null;

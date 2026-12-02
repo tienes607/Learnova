@@ -9,6 +9,8 @@ use App\Models\Payment;
 use App\Models\ReviewReport;
 use App\Models\User;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 
 class AdminDashboardMetrics
 {
@@ -35,20 +37,9 @@ class AdminDashboardMetrics
         $start = filled($startDate) ? Carbon::parse((string) $startDate)->startOfDay() : null;
         $end = filled($endDate) ? Carbon::parse((string) $endDate)->endOfDay() : null;
 
-        // FR-68 / FR-69: Chỉ tính giao dịch MoMo đã xác minh thành công qua IPN
-        $totalVerifiedRevenue = Payment::query()
-            ->where('status', 'succeeded')
-            ->whereNotNull('verified_at')
-            ->when($start, fn ($query) => $query->where('succeeded_at', '>=', $start))
-            ->when($end, fn ($query) => $query->where('succeeded_at', '<=', $end))
-            ->when(filled($orderStatus), fn ($query) => $query->whereHas(
-                'order',
-                fn ($orderQuery) => $orderQuery->where('status', $orderStatus),
-            ))
-            ->when(filled($categoryId), fn ($query) => $query->whereHas(
-                'order.course',
-                fn ($courseQuery) => $courseQuery->where('category_id', $categoryId),
-            ))
+        $totalVerifiedRevenue = $this->verifiedPayments($orderStatus, $categoryId)
+            ->when($start, fn ($query) => $query->where('succeeded_at', '>=', $start->format('Y-m-d H:i:s.u')))
+            ->when($end, fn ($query) => $query->where('succeeded_at', '<=', $end->format('Y-m-d H:i:s.u')))
             ->sum('amount');
 
         // FR-69 BR01: Tính riêng hoàn tiền / điều chỉnh để hiển thị rõ ràng
@@ -136,5 +127,61 @@ class AdminDashboardMetrics
             'averageRating' => $reviewSummary['average_rating'],
             'reviews' => $reviewSummary['total_reviews'],
         ];
+    }
+
+    /**
+     * @param  array{orderStatus?: ?string, categoryId?: int|string|null}  $filters
+     * @return array{revenue: list<float>, enrollment: list<float>, course: list<float>, alert: list<float>}
+     */
+    public function monthlyCharts(array $filters): array
+    {
+        $firstMonth = CarbonImmutable::now()->startOfMonth()->subMonths(11);
+        $categoryId = $filters['categoryId'] ?? null;
+        $inCategory = fn (Builder $query): Builder => $query->where('category_id', $categoryId);
+        $payments = $this->verifiedPayments($filters['orderStatus'] ?? null, $categoryId);
+        $enrollments = Enrollment::query()
+            ->when(filled($categoryId), fn (Builder $query): Builder => $query->whereHas('course', $inCategory));
+        $courses = Course::query()
+            ->whereIn('status', ['published', 'approved'])
+            ->when(filled($categoryId), $inCategory);
+        $reports = ReviewReport::query()
+            ->when(filled($categoryId), fn (Builder $query): Builder => $query->whereHas('review.enrollment.course', $inCategory));
+
+        return [
+            'revenue' => $this->monthlyTotals($payments, 'succeeded_at', $firstMonth, 'SUM(amount) / 1000000'),
+            'enrollment' => $this->monthlyTotals($enrollments, 'enrolled_at', $firstMonth),
+            'course' => $this->monthlyTotals($courses, 'created_at', $firstMonth),
+            'alert' => $this->monthlyTotals($reports, 'created_at', $firstMonth),
+        ];
+    }
+
+    /** @return Builder<Payment> */
+    private function verifiedPayments(?string $orderStatus, int|string|null $categoryId): Builder
+    {
+        return Payment::query()->verifiedSettlement()
+            ->when(filled($orderStatus), fn (Builder $query): Builder => $query->whereHas(
+                'order', fn (Builder $order): Builder => $order->where('status', $orderStatus),
+            ))
+            ->when(filled($categoryId), fn (Builder $query): Builder => $query->whereHas(
+                'order.course', fn (Builder $course): Builder => $course->where('category_id', $categoryId),
+            ));
+    }
+
+    /** @return list<float> */
+    private function monthlyTotals(Builder $query, string $dateColumn, CarbonImmutable $firstMonth, string $aggregate = 'COUNT(*)'): array
+    {
+        $totals = $query->where($dateColumn, '>=', $firstMonth)
+            ->where($dateColumn, '<', $firstMonth->addYear())
+            ->selectRaw("DATE_FORMAT({$dateColumn}, '%Y-%m') AS month_key, {$aggregate} AS total")
+            ->groupBy('month_key')
+            ->toBase()->pluck('total', 'month_key');
+
+        $series = [];
+        for ($offset = 0; $offset < 12; $offset++) {
+            $month = $firstMonth->addMonths($offset)->format('Y-m');
+            $series[] = (float) $totals->get($month, 0);
+        }
+
+        return $series;
     }
 }

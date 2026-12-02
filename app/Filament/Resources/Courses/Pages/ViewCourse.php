@@ -6,8 +6,7 @@ use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Support\CourseManagementActions;
 use App\Models\Course;
 use App\Models\CourseSubmission;
-use App\Models\Lesson;
-use App\Models\Section as CourseSection;
+use App\Services\CourseGovernance;
 use Filament\Actions\EditAction;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -21,15 +20,20 @@ use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Livewire\Attributes\Locked;
 
 class ViewCourse extends ViewRecord
 {
     protected static string $resource = CourseResource::class;
 
+    #[Locked]
+    public ?CourseSubmission $previewSubmission = null;
+
     public function mount(int|string $record): void
     {
         try {
             parent::mount($record);
+            $this->previewSubmission = $this->getRecord()->pendingSubmission;
         } catch (ModelNotFoundException) {
             Notification::make()
                 ->title('Không tìm thấy thông tin khóa học.')
@@ -44,15 +48,17 @@ class ViewCourse extends ViewRecord
     {
         return $schema->components([
             Group::make([
-                Section::make('Thông tin khóa học')
+                Section::make(fn (): string => $this->previewSubmission ? 'Thông tin phiên bản gửi duyệt' : 'Thông tin khóa học')
                     ->columns(2)
                     ->schema([
                         ImageEntry::make('thumbnail')
+                            ->state(fn (Course $record): ?string => $this->previewSubmission ? $this->previewSubmission->revision->thumbnail : $record->thumbnail)
                             ->label('Ảnh bìa')
                             ->columnSpanFull()
                             ->placeholder('Chưa có ảnh bìa'),
 
                         TextEntry::make('title')
+                            ->state(fn (Course $record): ?string => $this->previewSubmission ? $this->previewSubmission->revision->title : $record->title)
                             ->label('Tên khóa học')
                             ->columnSpanFull(),
 
@@ -61,6 +67,7 @@ class ViewCourse extends ViewRecord
                             ->copyable(),
 
                         TextEntry::make('category.name')
+                            ->state(fn (Course $record): ?string => $this->previewSubmission ? $this->previewSubmission->revision->category?->name : $record->category?->name)
                             ->label('Danh mục')
                             ->placeholder('Chưa phân loại'),
 
@@ -68,6 +75,7 @@ class ViewCourse extends ViewRecord
                             ->label('Giảng viên'),
 
                         TextEntry::make('level')
+                            ->state(fn (Course $record): ?string => $this->previewSubmission ? $this->previewSubmission->revision->level : $record->level)
                             ->label('Cấp độ')
                             ->badge()
                             ->color('gray')
@@ -92,18 +100,22 @@ class ViewCourse extends ViewRecord
                     ->columns(1)
                     ->schema([
                         TextEntry::make('short_description')
+                            ->state(fn (Course $record): ?string => $this->previewSubmission ? ($this->previewSubmission->revision->content_snapshot['short_description'] ?? null) : $record->short_description)
                             ->label('Mô tả ngắn')
                             ->placeholder('Chưa cập nhật'),
 
                         TextEntry::make('description')
+                            ->state(fn (Course $record): ?string => $this->previewSubmission ? ($this->previewSubmission->revision->content_snapshot['description'] ?? null) : $record->description)
                             ->label('Mô tả chi tiết')
                             ->placeholder('Chưa cập nhật'),
 
                         TextEntry::make('objectives')
+                            ->state(fn (Course $record): ?string => $this->previewSubmission ? ($this->previewSubmission->revision->content_snapshot['objectives'] ?? null) : $record->objectives)
                             ->label('Mục tiêu học tập')
                             ->placeholder('Chưa cập nhật'),
 
                         TextEntry::make('prerequisites')
+                            ->state(fn (Course $record): ?string => $this->previewSubmission ? ($this->previewSubmission->revision->content_snapshot['prerequisites'] ?? null) : $record->prerequisites)
                             ->label('Yêu cầu đầu vào')
                             ->placeholder('Chưa cập nhật'),
                     ]),
@@ -189,19 +201,22 @@ class ViewCourse extends ViewRecord
             Section::make('Yêu cầu kiểm duyệt đang chờ')
                 ->columnSpanFull()
                 ->columns(3)
-                ->visible(fn (Course $record): bool => $record->hasPendingSubmission())
+                ->visible(fn (): bool => $this->previewSubmission !== null)
                 ->schema([
                     TextEntry::make('pendingSubmission.revision.version_no')
+                        ->state(fn () => $this->previewSubmission?->revision?->version_no)
                         ->label('Phiên bản gửi duyệt')
                         ->badge()
                         ->color('warning')
                         ->formatStateUsing(fn (?int $state): string => $state !== null ? 'v'.$state : '—'),
 
                     TextEntry::make('pendingSubmission.submitter.name')
+                        ->state(fn () => $this->previewSubmission?->submitter?->name)
                         ->label('Người gửi duyệt')
                         ->placeholder('—'),
 
                     TextEntry::make('pendingSubmission.submitted_at')
+                        ->state(fn () => $this->previewSubmission?->submitted_at)
                         ->label('Thời gian gửi')
                         ->dateTime('d/m/Y H:i')
                         ->placeholder('—'),
@@ -212,18 +227,10 @@ class ViewCourse extends ViewRecord
                 ->schema([
                     RepeatableEntry::make('sections')
                         ->hiddenLabel()
-                        ->state(fn (Course $record): Collection => $record->sections()
-                            ->whereNull('archived_at')
-                            ->with([
-                                'lessons' => fn ($query) => $query->whereNull('archived_at')->orderBy('order_index'),
-                                'lessons.assets' => fn ($query) => $query->whereNull('archived_at')->orderBy('order_index'),
-                            ])
-                            ->orderBy('order_index')
-                            ->get())
+                        ->state(fn (Course $record): array => $this->curriculumPreview($record))
                         ->schema([
                             TextEntry::make('title')
-                                ->label('Chương')
-                                ->formatStateUsing(fn (string $state, CourseSection $record): string => "Chương {$record->order_index}: {$state}"),
+                                ->label('Chương'),
 
                             TextEntry::make('description')
                                 ->label('Mô tả chương')
@@ -251,22 +258,7 @@ class ViewCourse extends ViewRecord
                                     TextEntry::make('duration')
                                         ->formatStateUsing(fn (int $state): string => $state > 0 ? gmdate('i:s', $state) : '—'),
 
-                                    TextEntry::make('content_summary')
-                                        ->state(function (Lesson $lesson): string {
-                                            $assetCount = $lesson->assets->count();
-
-                                            if ($lesson->media_type === 'video') {
-                                                $videoCount = $lesson->assets->where('kind', 'video')->count();
-
-                                                return $videoCount > 0
-                                                    ? "{$videoCount} video ({$assetCount} tệp đính kèm)"
-                                                    : 'Thiếu tệp video';
-                                            }
-
-                                            return filled(trim((string) $lesson->content))
-                                                ? str(strip_tags((string) $lesson->content))->limit(60)->toString()
-                                                : 'Chưa có nội dung';
-                                        }),
+                                    TextEntry::make('content_summary'),
                                 ])
                                 ->placeholder('Chương này chưa có bài học nào.'),
                         ])
@@ -331,17 +323,41 @@ class ViewCourse extends ViewRecord
         ]);
     }
 
+    /** @return list<array<string, mixed>> */
+    private function curriculumPreview(Course $course): array
+    {
+        $snapshot = $this->previewSubmission
+            ? $this->previewSubmission->revision->content_snapshot
+            : app(CourseGovernance::class)->buildContentSnapshot($course);
+
+        $sections = $snapshot['sections'] ?? [];
+        foreach ($sections as $index => $section) {
+            $sections[$index]['title'] = "Chương {$section['order_index']}: {$section['title']}";
+            foreach ($section['lessons'] ?? [] as $lessonIndex => $lesson) {
+                $assets = collect($lesson['assets'] ?? []);
+                $videoCount = $assets->where('kind', 'video')->count();
+                $sections[$index]['lessons'][$lessonIndex]['content_summary'] = ($lesson['media_type'] ?? null) === 'video'
+                    ? ($videoCount ? "{$videoCount} video ({$assets->count()} tệp đính kèm)" : 'Thiếu tệp video')
+                    : (trim(strip_tags($lesson['content'] ?? '')) ?: 'Chưa có nội dung');
+            }
+        }
+
+        return $sections;
+    }
+
     protected function getHeaderActions(): array
     {
         return [
             EditAction::make()->label('Chỉnh sửa'),
             CourseManagementActions::approveAction(
                 name: 'approveCourse',
-                afterAction: fn () => $this->record->refresh(),
+                previewSubmission: fn (): ?CourseSubmission => $this->previewSubmission,
+                afterAction: fn () => $this->previewSubmission = $this->record->refresh()->pendingSubmission,
             ),
             CourseManagementActions::rejectAction(
                 name: 'rejectCourse',
-                afterAction: fn () => $this->record->refresh(),
+                previewSubmission: fn (): ?CourseSubmission => $this->previewSubmission,
+                afterAction: fn () => $this->previewSubmission = $this->record->refresh()->pendingSubmission,
             ),
             CourseManagementActions::publishAction(
                 name: 'publishCourse',

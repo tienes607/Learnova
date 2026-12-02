@@ -44,10 +44,8 @@ class RevenueChartWidget extends ChartWidget
             default => 'DATE(succeeded_at)',
         };
 
-        $payments = Payment::query()
-            ->where('status', 'succeeded')
-            ->whereNotNull('verified_at')
-            ->whereBetween('succeeded_at', [$start, $end])
+        $base = Payment::query()
+            ->verifiedSettlement()
             ->when(filled($orderStatus), fn ($query) => $query->whereHas(
                 'order',
                 fn ($orderQuery) => $orderQuery->where('status', $orderStatus),
@@ -55,7 +53,10 @@ class RevenueChartWidget extends ChartWidget
             ->when(filled($categoryId), fn ($query) => $query->whereHas(
                 'order.course',
                 fn ($courseQuery) => $courseQuery->where('category_id', $categoryId),
-            ))
+            ));
+
+        $payments = (clone $base)
+            ->whereBetween('succeeded_at', [$start->format('Y-m-d H:i:s.u'), $end->format('Y-m-d H:i:s.u')])
             ->selectRaw("{$periodExpression} as period, SUM(amount) as total")
             ->groupBy('period')
             ->orderBy('period')
@@ -65,10 +66,8 @@ class RevenueChartWidget extends ChartWidget
         $prevStart = $start->copy()->subYear();
         $prevEnd = $end->copy()->subYear();
 
-        $previousPayments = Payment::query()
-            ->where('status', 'succeeded')
-            ->whereNotNull('verified_at')
-            ->whereBetween('succeeded_at', [$prevStart, $prevEnd])
+        $previousPayments = $base
+            ->whereBetween('succeeded_at', [$prevStart->format('Y-m-d H:i:s.u'), $prevEnd->format('Y-m-d H:i:s.u')])
             ->selectRaw("{$periodExpression} as period, SUM(amount) as total")
             ->groupBy('period')
             ->orderBy('period')

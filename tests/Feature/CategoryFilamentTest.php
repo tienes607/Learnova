@@ -6,10 +6,19 @@ use App\Filament\Resources\Categories\Pages\ListCategories;
 use App\Models\Category;
 use App\Models\Course;
 use App\Models\User;
+use App\Services\ManageCategories;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 uses(DatabaseTransactions::class);
+
+test('category creation reports duplicate names using the category field', function (): void {
+    $category = Category::factory()->create();
+
+    expect(fn () => app(ManageCategories::class)->save(new Category, ['name' => $category->name, 'slug' => 'new-slug']))
+        ->toThrow(fn (ValidationException $error) => expect($error->errors())->toHaveKey('name'));
+});
 
 test('non-admin cannot access category management', function (): void {
     $student = User::factory()->create(['role' => 'student']);
@@ -181,6 +190,36 @@ test('admin cannot delete a category that has courses', function (): void {
         ->assertNotified();
 
     expect(Category::find($category->id))->not->toBeNull();
+});
+
+test('category names must be unique even when the slugs differ', function (): void {
+    $existing = Category::factory()->create();
+    Livewire::actingAs(User::factory()->admin()->create())->test(CreateCategory::class)
+        ->fillForm(['name' => $existing->name, 'slug' => 'another-slug'])
+        ->call('create')->assertHasFormErrors(['name' => 'unique']);
+    expect(Category::where('slug', 'another-slug')->exists())->toBeFalse();
+});
+
+test('an admin can move a branch to another root but cannot make a descendant its parent', function (): void {
+    $root = Category::factory()->create();
+    $child = Category::factory()->for($root, 'parent')->create();
+    $grandchild = Category::factory()->for($child, 'parent')->create();
+    $other = Category::factory()->create();
+
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(EditCategory::class, ['record' => $root->id]);
+    $page->fillForm(['parent_id' => $grandchild->id])->call('save')->assertHasFormErrors(['parent_id']);
+    expect($root->fresh()->parent_id)->toBeNull();
+    $page->fillForm(['parent_id' => $other->id])->call('save')->assertHasNoFormErrors();
+    expect($root->fresh()->parent_id)->toBe($other->id);
+});
+
+test('a historical course prevents deleting a category and detaching its children', function (): void {
+    $category = Category::factory()->create();
+    $child = Category::factory()->for($category, 'parent')->create();
+    Course::factory()->for($category)->create()->delete();
+    Livewire::actingAs(User::factory()->admin()->create())->test(EditCategory::class, ['record' => $category->id])
+        ->callAction('delete')->assertNotified();
+    expect($category->fresh())->not->toBeNull()->and($child->fresh()->parent_id)->toBe($category->id);
 });
 
 test('admin can delete an empty category with no courses or children', function (): void {

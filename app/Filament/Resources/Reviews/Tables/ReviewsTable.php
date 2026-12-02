@@ -138,10 +138,7 @@ class ReviewsTable
                         ->modalSubmitActionLabel('Xóa')
                         ->visible(fn (Review $record): bool => $record->deleted_at === null)
                         ->action(function (Review $record): void {
-                            $record->update([
-                                'status' => 'deleted',
-                                'deleted_at' => now(),
-                            ]);
+                            $record->removeForViolation();
                             Notification::make()
                                 ->title('Đã xóa review vi phạm thành công.')
                                 ->success()

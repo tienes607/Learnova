@@ -6,6 +6,7 @@ use App\Filament\Resources\Revenue\Pages\ListPayouts;
 use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Filament\Resources\Revenue\Tables\PayoutsTable;
 use App\Models\Payout;
+use App\Services\AdminDashboardNavigationMetrics;
 use App\Services\InstructorRevenueSummary;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -34,17 +35,14 @@ class PayoutResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $count = static::getModel()::query()
-            ->where('environment', app(InstructorRevenueSummary::class)->environment())
-            ->whereIn('status', Payout::OPEN_STATUSES)
-            ->count();
-
-        return $count > 0 ? (string) $count : null;
+        return app(AdminDashboardNavigationMetrics::class)->navigationBadge(
+            auth()->id(), 'payout', app(InstructorRevenueSummary::class)->environment(),
+        );
     }
 
     public static function getNavigationBadgeColor(): ?string
     {
-        return 'warning';
+        return 'notification';
     }
 
     public static function form(Schema $schema): Schema

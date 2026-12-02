@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Categories\Tables;
 
 use App\Models\Category;
+use App\Services\ManageCategories;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -59,60 +60,43 @@ class CategoriesTable
                 ActionGroup::make([
                     EditAction::make()->label('Sửa'),
 
-                    DeleteAction::make()
-                        ->label('Xóa')
-                        ->before(function (Category $record, DeleteAction $action): void {
-                            $courseCount = $record->courses()->count();
-
-                            if ($courseCount > 0) {
-                                Notification::make()
-                                    ->title("Không thể xóa danh mục đang có {$courseCount} khóa học.")
-                                    ->body('Vui lòng chuyển khóa học sang danh mục khác trước.')
-                                    ->danger()
-                                    ->send();
-
-                                $action->cancel();
-
-                                return;
-                            }
-
-                            $childrenCount = $record->children()->count();
-
-                            if ($childrenCount > 0) {
-                                $record->children()->update(['parent_id' => null]);
-                            }
-                        }),
+                    self::deleteAction(),
                 ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->bulkActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make()
                         ->label('Xóa đã chọn')
-                        ->before(function (Collection $records, DeleteBulkAction $action): void {
-                            $blocked = $records->filter(fn (Category $c): bool => $c->courses()->count() > 0);
-
-                            if ($blocked->isNotEmpty()) {
-                                $names = $blocked->pluck('name')->join(', ');
-
-                                Notification::make()
-                                    ->title('Không thể xóa các danh mục đang có khóa học.')
-                                    ->body("Danh mục có khóa học: {$names}. Vui lòng chuyển khóa học sang danh mục khác trước.")
-                                    ->danger()
-                                    ->send();
-
+                        ->using(function (Collection $records, DeleteBulkAction $action, ManageCategories $categories): void {
+                            if (! $categories->delete($records->modelKeys())) {
+                                self::notifyDeletionBlocked();
                                 $action->cancel();
-
-                                return;
-                            }
-
-                            foreach ($records as $record) {
-                                if ($record->children()->count() > 0) {
-                                    $record->children()->update(['parent_id' => null]);
-                                }
                             }
                         }),
                 ]),
             ])
             ->defaultSort('name');
+    }
+
+    public static function deleteAction(): DeleteAction
+    {
+        return DeleteAction::make()
+            ->label('Xóa')
+            ->using(function (Category $record, DeleteAction $action, ManageCategories $categories): bool {
+                if (! $categories->delete([$record->getKey()])) {
+                    self::notifyDeletionBlocked();
+                    $action->cancel();
+                }
+
+                return true;
+            });
+    }
+
+    private static function notifyDeletionBlocked(): void
+    {
+        Notification::make()
+            ->title('Không thể xóa danh mục còn khóa học hoặc dữ liệu lịch sử.')
+            ->danger()
+            ->send();
     }
 }

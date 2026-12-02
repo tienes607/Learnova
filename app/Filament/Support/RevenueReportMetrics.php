@@ -146,13 +146,8 @@ class RevenueReportMetrics
     private function verifiedPayments(Carbon $start, Carbon $end): Builder
     {
         return Payment::query()
-            ->where('payments.status', 'succeeded')
-            ->whereBetween('payments.succeeded_at', [$start->format('Y-m-d H:i:s.u'), $end->format('Y-m-d H:i:s.u')])
-            ->whereNotNull('payments.verified_at')
-            ->whereNotNull('payments.succeeded_at')
-            ->whereHas('order', function (Builder $query): void {
-                $query->whereColumn('orders.settled_payment_id', 'payments.id');
-            });
+            ->verifiedSettlement()
+            ->whereBetween('payments.succeeded_at', [$start->format('Y-m-d H:i:s.u'), $end->format('Y-m-d H:i:s.u')]);
     }
 
     private function verifiedAdjustments(Carbon $start, Carbon $end): Builder
@@ -162,12 +157,8 @@ class RevenueReportMetrics
             ->whereBetween('financial_adjustments.effective_at', [$start->format('Y-m-d H:i:s.u'), $end->format('Y-m-d H:i:s.u')])
             ->whereHas('allocation.payment', function (Builder $query): void {
                 $query
-                    ->where('payments.status', 'succeeded')
-                    ->whereNotNull('payments.verified_at')
-                    ->whereNotNull('payments.succeeded_at')
-                    ->whereHas('order', function (Builder $orderQuery): void {
-                        $orderQuery->whereColumn('orders.settled_payment_id', 'payments.id');
-                    });
+                    ->verifiedSettlement()
+                    ->whereNotNull('payments.succeeded_at');
             });
     }
 }

@@ -130,6 +130,9 @@ test('admin can update an instructor from filament edit page', function () {
         ->and($instructor->experience)->toBe('8 năm giảng dạy Fullstack')
         ->and($instructor->bio)->toBe('Tiểu sử mới cập nhật.')
         ->and($instructor->status)->toBe('locked');
+    Livewire::test(EditInstructor::class, ['record' => $instructor->getRouteKey()])
+        ->fillForm(['status' => 'active'])->call('save')->assertHasNoFormErrors();
+    $this->assertDatabaseHas('audit_logs', ['subject_user_id' => $instructor->id, 'action' => 'instructor.unlocked']);
 });
 
 test('admin can lock and unlock an instructor account from table actions', function () {
@@ -183,6 +186,17 @@ test('admin cannot delete an instructor who has active published courses', funct
         ->callTableAction('delete', $instructor);
 
     expect($instructor->fresh()->deleted_at)->toBeNull();
+});
+
+test('instructor details count a learner once across multiple courses', function (): void {
+    $instructor = User::factory()->instructor()->create();
+    $learner = User::factory()->create();
+    foreach (Course::factory()->count(2)->for($instructor, 'instructor')->create() as $course) {
+        $course->enrollments()->forceCreate(['user_id' => $learner->id, 'enrolled_at' => now()]);
+    }
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ViewInstructor::class, ['record' => $instructor->id])
+        ->assertSchemaComponentStateSet('students_count', 1, 'infolist');
 });
 
 test('non-admin and locked admin cannot access instructor management routes', function (string $role, string $status) {

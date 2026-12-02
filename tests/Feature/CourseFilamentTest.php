@@ -122,7 +122,11 @@ test('admin can view all non-deleted courses sorted by latest created_at and pen
         ->whereHas('course', fn ($q) => $q->whereNull('deleted_at'))
         ->count();
 
-    expect(CourseResource::getNavigationBadge())->toBe((string) $expectedPendingCount);
+    $this->actingAs($admin);
+    $pendingItem = collect(filament()->getPanel('admin')->getNavigationItems())->first(fn ($item) => $item->getLabel() === 'Chờ duyệt');
+
+    expect(CourseResource::getNavigationBadge())->toBeNull()
+        ->and($pendingItem->getBadge())->toBe((string) $expectedPendingCount);
 
     Livewire::actingAs($admin)
         ->test(ListCourses::class)
@@ -662,4 +666,23 @@ test('rejecting pending course persists feedback notification and notifies instr
         ->and($dbNotification->data['course_id'])->toBe($course->id)
         ->and($dbNotification->data['status'])->toBe('rejected')
         ->and($dbNotification->data['reason'])->toBe('Can bo sung bai tap thuc hanh');
+});
+
+test('the admin previews and approves the submitted revision even after the draft changes', function (): void {
+    $course = Course::factory()->create(['title' => 'Bản hiện tại']);
+    $section = Section::factory()->for($course)->create(['title' => 'Chương sửa sau khi gửi']);
+    $snapshot = ['sections' => [[
+        'order_index' => 1, 'title' => 'Chương đã gửi', 'description' => null,
+        'lessons' => [['order_index' => 1, 'title' => 'Bài đã gửi', 'media_type' => 'text', 'duration' => 0, 'content' => 'Nội dung đã gửi', 'assets' => []]],
+    ]]];
+    $revision = CourseRevision::factory()->for($course)->create(['title' => 'Phiên bản đã gửi', 'content_snapshot' => $snapshot]);
+    $submitted = $course->submissions()->forceCreate(['revision_id' => $revision->id, 'submitted_by' => $course->instructor_id, 'status' => 'pending', 'submitted_at' => now()]);
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(ViewCourse::class, ['record' => $course->id])
+        ->assertSee('Phiên bản đã gửi')->assertSee('Chương đã gửi')->assertSee('Nội dung đã gửi')->assertDontSee($section->title);
+
+    $newRevision = CourseRevision::factory()->for($course)->create();
+    $next = $course->submissions()->forceCreate(['revision_id' => $newRevision->id, 'submitted_by' => $course->instructor_id, 'status' => 'pending', 'submitted_at' => now()]);
+    $page->callAction('approveCourse');
+    expect($submitted->fresh()->status)->toBe('approved')->and($next->fresh()->status)->toBe('pending')
+        ->and($course->fresh()->published_revision_id)->toBe($revision->id);
 });

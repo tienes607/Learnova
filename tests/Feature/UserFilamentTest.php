@@ -253,7 +253,11 @@ test('admin can change student role and cannot change own role or keep unchanged
     $anotherStudent->refresh();
     expect($anotherStudent->name)->toBe('Updated Student Name')
         ->and($anotherStudent->role)->toBe('instructor')
-        ->and($anotherStudent->status)->toBe('locked');
+        ->and($anotherStudent->status)->toBe('locked')
+        ->and($anotherStudent->remember_token)->toBeNull();
+    foreach (['user.role_changed', 'user.locked'] as $action) {
+        $this->assertDatabaseHas('audit_logs', ['actor_id' => $admin->id, 'subject_user_id' => $anotherStudent->id, 'action' => $action]);
+    }
 });
 
 test('admin must confirm two-step deletion and cannot delete students with orders or enrollments', function () {

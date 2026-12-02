@@ -50,7 +50,7 @@ class PublishRevenuePolicy
                     || $previousPolicy->effective_from >= $effectiveFrom
                     || $effectiveFrom < $approvedAt) {
                     throw ValidationException::withMessages([
-                        'data.effective_from' => 'Khoảng hiệu lực bị trùng với một chính sách đã lưu.',
+                        'effective_from' => 'Khoảng hiệu lực bị trùng với một chính sách đã lưu.',
                     ]);
                 }
 

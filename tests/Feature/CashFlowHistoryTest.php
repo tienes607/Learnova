@@ -1,7 +1,10 @@
 <?php
 
 use App\Filament\Instructor\Pages\InstructorCashFlowHistory;
+use App\Filament\Resources\Revenue\Pages\ListPayouts;
+use App\Filament\Resources\Revenue\PayoutResource;
 use App\Filament\Widgets\PayoutHistoryTableWidget;
+use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
 use App\Models\FinancialAdjustment;
 use App\Models\PayoutItem;
 use App\Models\User;
@@ -57,6 +60,71 @@ test('admins see all allocations, adjustments and payouts with their transaction
         ->assertSee('Chờ chi trả')
         ->assertSee('Đã chi trả')
         ->assertSee('25/11/2026 10:45');
+
+    foreach ([ListPayouts::class, PayoutHistoryTableWidget::class] as $table) {
+        Livewire::test($table)
+            ->searchTable('BANK-SECOND')
+            ->assertCanSeeTableRecords([$second['Payout']])
+            ->assertCanNotSeeTableRecords([$first['Payout']]);
+    }
+
+    $this->get(PayoutResource::getUrl('view', ['record' => $second['Payout']], panel: 'admin'))
+        ->assertOk()
+        ->assertSeeText('Giảng viên đã xóa SECOND')
+        ->assertSeeText('Tên lúc mua SECOND')
+        ->assertSeeText('MOMO-SECOND')
+        ->assertSeeText($second['Order']->order_number)
+        ->assertDontSeeText('MOMO-FIRST');
+
+    Livewire::test(ListPayouts::class)
+        ->searchTable('Giảng viên đã xóa SECOND')
+        ->assertCanSeeTableRecords([$second['Payout']])
+        ->assertCanNotSeeTableRecords([$first['Payout']]);
+});
+
+test('allocation history separates partial paid and pending amounts and releases cancelled items', function (): void {
+    $fixture = cashFlowHistoryFixture('PARTIAL');
+    $allocation = $fixture['RevenueAllocation'];
+    $pending = $fixture['Payout'];
+    $paid = $pending->replicate()->forceFill([
+        'idempotency_key' => 'paid-'.$pending->id,
+        'payout_number' => 'PAY-PAID',
+        'amount' => 1,
+        'status' => 'succeeded',
+        'approved_at' => now(),
+        'confirmed_by' => $fixture['Admin']->id,
+        'confirmed_at' => now(),
+        'paid_at' => now(),
+        'external_reference' => 'BANK-PAID',
+        'evidence_key' => 'proof/paid',
+        'evidence_hash' => str_repeat('e', 64),
+    ]);
+    $paid->saveOrFail();
+    $paid->items()->forceCreate(['allocation_id' => $allocation->id, 'amount' => 1]);
+
+    Livewire::actingAs($fixture['Instructor'])->test(RevenueAllocationsHistoryTableWidget::class)
+        ->assertTableColumnStateSet('instructor_amount', '4.00', $allocation)
+        ->assertTableColumnStateSet('pending_amount', '2.00', $allocation)
+        ->assertTableColumnStateSet('paid_amount', '1.00', $allocation)
+        ->filterTable('payout_amount', 'pending')
+        ->assertCanSeeTableRecords([$allocation])
+        ->filterTable('payout_amount', 'paid')
+        ->assertCanSeeTableRecords([$allocation]);
+
+    $pending->forceFill(['status' => 'cancelled', 'failure_reason' => 'Ngân hàng từ chối'])->saveOrFail();
+
+    Livewire::test(RevenueAllocationsHistoryTableWidget::class)
+        ->assertTableColumnStateSet('pending_amount', 0, $allocation)
+        ->assertTableColumnStateSet('paid_amount', '1.00', $allocation)
+        ->filterTable('payout_amount', 'pending')
+        ->assertCanNotSeeTableRecords([$allocation]);
+
+    Livewire::test(PayoutHistoryTableWidget::class)
+        ->filterTable('status', 'succeeded')
+        ->assertCanSeeTableRecords([$paid])
+        ->assertCanNotSeeTableRecords([$pending])
+        ->removeTableFilters()
+        ->assertCanSeeTableRecords([$paid, $pending]);
 });
 
 test('instructors can only see their own cash flow and cannot open another payout', function (): void {
@@ -83,11 +151,12 @@ test('instructors can only see their own cash flow and cannot open another payou
 test('the date filter includes both ends of a Vietnam calendar day', function (): void {
     $selectedDate = '2026-11-25';
     $first = cashFlowHistoryFixture('START', '2026-11-24 17:00:00.000000');
-    cashFlowHistoryFixture('END', '2026-11-25 16:59:59.999999');
-    cashFlowHistoryFixture('BEFORE', '2026-11-24 16:59:59.999999');
-    cashFlowHistoryFixture('AFTER', '2026-11-25 17:00:00.000000');
+    $end = cashFlowHistoryFixture('END', '2026-11-25 16:59:59.999999');
+    $before = cashFlowHistoryFixture('BEFORE', '2026-11-24 16:59:59.999999', $first['Instructor']);
+    $after = cashFlowHistoryFixture('AFTER', '2026-11-25 17:00:00.000000');
+    $first['Instructor']->delete();
 
-    $this->actingAs($first['Admin'])
+    $response = $this->actingAs($first['Admin'])
         ->get(route('filament.admin.pages.finance.cash-flow', [
             'filters' => ['startDate' => $selectedDate, 'endDate' => $selectedDate],
         ]))
@@ -96,14 +165,24 @@ test('the date filter includes both ends of a Vietnam calendar day', function ()
         ->assertSee('MOMO-END')
         ->assertSee('Điều chỉnh START')
         ->assertSee('Điều chỉnh END')
-        ->assertSee('PAY-START')
-        ->assertSee('PAY-END')
         ->assertDontSee('MOMO-BEFORE')
         ->assertDontSee('MOMO-AFTER')
         ->assertDontSee('Điều chỉnh BEFORE')
-        ->assertDontSee('Điều chỉnh AFTER')
-        ->assertDontSee('PAY-BEFORE')
-        ->assertDontSee('PAY-AFTER');
+        ->assertDontSee('Điều chỉnh AFTER');
+
+    $document = new DOMDocument;
+    $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $cells = (new DOMXPath($document))->query('//td[contains(@class, "fi-ta-cell-payout-number")]');
+    $payoutNumbers = collect(iterator_to_array($cells))->map(fn (DOMNode $cell): string => $cell->textContent)->implode(' ');
+    expect($payoutNumbers)->toContain('PAY-START', 'PAY-END')->not->toContain('PAY-BEFORE', 'PAY-AFTER');
+
+    Livewire::test(ListPayouts::class)
+        ->filterTable('created_at', ['startDate' => $selectedDate, 'endDate' => $selectedDate])
+        ->assertCanSeeTableRecords([$first['Payout'], $end['Payout']])
+        ->assertCanNotSeeTableRecords([$before['Payout'], $after['Payout']])
+        ->filterTable('instructor', $first['Instructor'])
+        ->assertCanSeeTableRecords([$first['Payout']])
+        ->assertCanNotSeeTableRecords([$before['Payout'], $end['Payout']]);
 });
 
 test('the course filter preserves a payout total and shows the matching items and subtotal', function (): void {
@@ -126,6 +205,13 @@ test('the course filter preserves a payout total and shows the matching items an
         ->assertDontSee('PAY-UNSELECTED');
 
     $action = TestAction::make('viewItems')->table($payout);
+
+    Livewire::test(RevenueAllocationsHistoryTableWidget::class, ['pageFilters' => $filters])
+        ->filterTable('payout_amount', 'paid')
+        ->assertCanNotSeeTableRecords([$selected['RevenueAllocation']])
+        ->filterTable('payout_amount', 'pending')
+        ->assertCanSeeTableRecords([$selected['RevenueAllocation']])
+        ->assertCanNotSeeTableRecords([$other['RevenueAllocation']]);
 
     Livewire::test(PayoutHistoryTableWidget::class, ['pageFilters' => $filters])
         ->assertTableColumnStateSet('amount', '3.00', $payout)

@@ -67,6 +67,7 @@ class UserGrowthReportChartWidget extends ChartWidget
             ->whereIn('role', ['student', 'instructor'])
             ->selectRaw("{$periodExpression} as period")
             ->selectRaw("SUM(CASE WHEN role = 'student' THEN 1 ELSE 0 END) as students_count")
+            ->selectRaw("SUM(CASE WHEN role = 'student' AND status = 'active' THEN 1 ELSE 0 END) as active_students_count")
             ->selectRaw("SUM(CASE WHEN role = 'instructor' THEN 1 ELSE 0 END) as instructors_count")
             ->groupBy('period')
             ->orderBy('period')
@@ -80,6 +81,7 @@ class UserGrowthReportChartWidget extends ChartWidget
         $labels = [];
         $students = [];
         $instructors = [];
+        $activeStudents = [];
         $current = match ($groupBy) {
             'week' => $start->copy()->startOfWeek(CarbonInterface::MONDAY),
             'month' => $start->copy()->startOfMonth(),
@@ -97,6 +99,7 @@ class UserGrowthReportChartWidget extends ChartWidget
                 default => $current->format('d/m'),
             };
             $students[] = isset($registrationsByPeriod[$key]) ? (int) $registrationsByPeriod[$key]->students_count : 0;
+            $activeStudents[] = (int) ($registrationsByPeriod->get($key)?->active_students_count ?? 0);
             $instructors[] = isset($registrationsByPeriod[$key]) ? (int) $registrationsByPeriod[$key]->instructors_count : 0;
 
             $current = match ($groupBy) {
@@ -129,6 +132,13 @@ class UserGrowthReportChartWidget extends ChartWidget
                     'pointRadius' => 3,
                     'pointHoverRadius' => 5,
                     'tension' => 0.2,
+                ],
+                [
+                    'label' => 'Học viên mới đang hoạt động',
+                    'data' => $activeStudents,
+                    'borderColor' => 'rgb(13, 148, 136)',
+                    'borderDash' => [5, 4],
+                    'fill' => false,
                 ],
             ],
             'labels' => $labels,

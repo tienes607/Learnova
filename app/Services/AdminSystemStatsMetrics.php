@@ -29,9 +29,7 @@ class AdminSystemStatsMetrics
     {
         return Cache::remember('admin.system-stats.metrics.v2', now()->addMinutes(5), function (): array {
             $payments = Payment::query()
-                ->where('status', 'succeeded')
-                ->whereNotNull('verified_at')
-                ->whereHas('settledOrder')
+                ->verifiedSettlement()
                 ->toBase()
                 ->selectRaw('COUNT(*) AS entries, COALESCE(SUM(amount), 0) AS total')
                 ->first();

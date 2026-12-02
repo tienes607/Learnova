@@ -83,7 +83,7 @@ class ViewInstructor extends ViewRecord
                             ->label('Số học viên')
                             ->state(fn (User $record): int => Enrollment::query()
                                 ->whereHas('course', fn (Builder $query): Builder => $query->where('instructor_id', $record->id))
-                                ->count()),
+                                ->distinct()->count('user_id')),
 
                         TextEntry::make('total_revenue')
                             ->label('Doanh thu giảng viên')
