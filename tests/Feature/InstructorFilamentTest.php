@@ -1,13 +1,16 @@
 <?php
 
+use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Instructors\Pages\CreateInstructor;
 use App\Filament\Resources\Instructors\Pages\EditInstructor;
 use App\Filament\Resources\Instructors\Pages\ListInstructors;
 use App\Filament\Resources\Instructors\Pages\ViewInstructor;
+use App\Filament\Resources\Instructors\RelationManagers\TaughtCoursesRelationManager;
 use App\Models\AuditLog;
 use App\Models\Course;
 use App\Models\CourseRevision;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -31,6 +34,38 @@ test('admin can list instructors and only see instructor accounts', function () 
         ->assertOk()
         ->assertCanSeeTableRecords([$instructor])
         ->assertCanNotSeeTableRecords([$student, $admin]);
+});
+
+test('admin can preview an instructor and their taught courses from the list', function (): void {
+    $instructor = User::factory()->instructor()->create(['experience' => 'Giảng dạy thiết kế dữ liệu']);
+    $other = User::factory()->instructor()->create();
+    Course::factory()->for($instructor, 'instructor')->create(['title' => 'Mô hình dữ liệu']);
+    Course::factory()->for($other, 'instructor')->create(['title' => 'Nhập môn đồ họa']);
+
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(ListInstructors::class)
+        ->assertDontSee('Xem nhanh');
+    $table = $page->instance()->getTable();
+    expect($table->getRecordUrl($instructor))->toBeNull();
+
+    $page->mountAction(TestAction::make($table->getRecordAction($instructor))->table($instructor))
+        ->assertMountedActionModalSee([$instructor->email, $instructor->experience, 'Mô hình dữ liệu'])
+        ->assertMountedActionModalDontSee(['Nhập môn đồ họa', 'Mở khóa tài khoản'])
+        ->assertMountedActionModalSee(['Chỉnh sửa', 'Đổi vai trò', 'Khóa tài khoản', 'Xóa tài khoản'])
+        ->assertMountedActionModalSeeHtml(['height: 48px', 'width: 48px', route('filament.admin.resources.instructors.edit', $instructor)])
+        ->mountAction('lock')
+        ->assertMountedActionModalSee('Khóa tài khoản giảng viên')
+        ->callMountedAction()
+        ->assertHasNoErrors();
+
+    expect($instructor->refresh()->status)->toBe('locked')
+        ->and($other->refresh()->status)->toBe('active');
+
+    $page->assertMountedActionModalSee(['Bị khóa', 'Mở khóa tài khoản'])
+        ->mountAction('unlock')
+        ->assertMountedActionModalSee('Mở khóa tài khoản giảng viên')
+        ->callMountedAction();
+
+    expect($instructor->refresh()->status)->toBe('active');
 });
 
 test('admin can create an instructor from filament create page', function () {
@@ -100,7 +135,8 @@ test('admin can view instructor details', function () {
         ->assertSee('Pham Minh Tri')
         ->assertSee('instructor.view@learnova.test')
         ->assertSee('Chuyên gia hệ thống phân tán')
-        ->assertSee('Thống kê giảng dạy');
+        ->assertSee('Thống kê giảng dạy')
+        ->assertSee('Chưa có ghi danh');
 });
 
 test('admin can update an instructor from filament edit page', function () {
@@ -191,12 +227,73 @@ test('admin cannot delete an instructor who has active published courses', funct
 test('instructor details count a learner once across multiple courses', function (): void {
     $instructor = User::factory()->instructor()->create();
     $learner = User::factory()->create();
-    foreach (Course::factory()->count(2)->for($instructor, 'instructor')->create() as $course) {
-        $course->enrollments()->forceCreate(['user_id' => $learner->id, 'enrolled_at' => now()]);
-    }
+    $enrolledAt = now()->subDay()->startOfMinute();
+    [$draft, $published] = Course::factory()->count(2)->for($instructor, 'instructor')->create();
+    $draft->enrollments()->forceCreate(['user_id' => $learner->id, 'enrolled_at' => $enrolledAt->copy()->subDay()]);
+    $published->enrollments()->forceCreate(['user_id' => $learner->id, 'enrolled_at' => $enrolledAt]);
+    $revision = CourseRevision::factory()->for($published)->create();
+    $published->forceFill(['status' => 'published', 'published_revision_id' => $revision->id])->save();
+    $deleted = Course::factory()->for($instructor, 'instructor')->create();
+    $deleted->enrollments()->forceCreate(['user_id' => User::factory()->create()->id, 'enrolled_at' => now()->addDay()]);
+    $deleted->delete();
 
     Livewire::actingAs(User::factory()->admin()->create())->test(ViewInstructor::class, ['record' => $instructor->id])
-        ->assertSchemaComponentStateSet('students_count', 1, 'infolist');
+        ->assertSchemaComponentStateSet('students_count', 1, 'infolist')
+        ->assertSchemaComponentStateSet('enrollments_count', 2, 'infolist')
+        ->assertSchemaComponentStateSet('published_courses_count', 1, 'infolist')
+        ->assertSee($enrolledAt->format('d/m/Y H:i'));
+
+    Livewire::test(ListInstructors::class)
+        ->searchTable($instructor->email)
+        ->sortTable('students_count', 'desc')
+        ->assertTableColumnStateSet('students_count', 1, $instructor)
+        ->sortTable('published_courses_count', 'desc')
+        ->assertTableColumnStateSet('published_courses_count', 1, $instructor);
+});
+
+test('admin can search and filter courses within an instructor profile', function (): void {
+    $instructor = User::factory()->instructor()->create();
+    $target = Course::factory()->for($instructor, 'instructor')->create(['title' => 'Laravel nâng cao']);
+    $target->submissions()->forceCreate([
+        'revision_id' => CourseRevision::factory()->for($target)->create()->id,
+        'submitted_by' => $instructor->id,
+        'status' => 'pending',
+        'submitted_at' => now(),
+    ]);
+    $unpublished = Course::factory()->for($instructor, 'instructor')->create(['title' => 'Laravel nhập môn', 'status' => 'unpublished']);
+    $otherTitle = Course::factory()->for($instructor, 'instructor')->create(['title' => 'Thiết kế giao diện']);
+    $anotherInstructorCourse = Course::factory()->create(['title' => $target->title]);
+    $deleted = Course::factory()->for($instructor, 'instructor')->create(['title' => $target->title]);
+    $deleted->delete();
+
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->test(TaughtCoursesRelationManager::class, ['ownerRecord' => $instructor, 'pageClass' => ViewInstructor::class])
+        ->assertCanSeeTableRecords([$target, $unpublished, $otherTitle])
+        ->assertCanNotSeeTableRecords([$anotherInstructorCourse, $deleted])
+        ->assertSee(CourseResource::getUrl('view', ['record' => $target]))
+        ->filterTable('submission_status', 'pending')
+        ->assertCanSeeTableRecords([$target])
+        ->assertCanNotSeeTableRecords([$unpublished, $otherTitle])
+        ->resetTableFilters()
+        ->searchTable('Laravel')
+        ->filterTable('status', 'draft')
+        ->assertCanSeeTableRecords([$target])
+        ->assertCanNotSeeTableRecords([$unpublished, $otherTitle, $anotherInstructorCourse, $deleted]);
+});
+
+test('admin can page through the courses on an instructor profile', function (): void {
+    $instructor = User::factory()->instructor()->create();
+    $olderCourse = Course::factory()->for($instructor, 'instructor')->create(['created_at' => now()->subDay()]);
+    $recentCourses = Course::factory()->count(10)->for($instructor, 'instructor')->create();
+
+    $table = Livewire::actingAs(User::factory()->admin()->create())
+        ->test(TaughtCoursesRelationManager::class, ['ownerRecord' => $instructor, 'pageClass' => ViewInstructor::class])
+        ->assertCanSeeTableRecords($recentCourses)
+        ->assertCanNotSeeTableRecords([$olderCourse]);
+
+    $table->call('setPage', 2, $table->instance()->getTablePaginationPageName())
+        ->assertCanSeeTableRecords([$olderCourse])
+        ->assertCanNotSeeTableRecords($recentCourses);
 });
 
 test('non-admin and locked admin cannot access instructor management routes', function (string $role, string $status) {

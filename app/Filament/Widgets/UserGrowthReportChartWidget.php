@@ -3,7 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Support\UserReportDateRange;
-use App\Models\User;
+use App\Filament\Support\UserReportMetrics;
 use Carbon\CarbonInterface;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
@@ -26,7 +26,7 @@ class UserGrowthReportChartWidget extends ChartWidget
 
     protected static ?int $sort = 2;
 
-    protected int|string|array $columnSpan = 'full';
+    protected int|string|array $columnSpan = ['xl' => 2];
 
     protected static bool $isLazy = true;
 
@@ -47,7 +47,7 @@ class UserGrowthReportChartWidget extends ChartWidget
 
     protected function getData(): array
     {
-        [$start, $end] = UserReportDateRange::fromFilters($this->pageFilters);
+        [$start, $end] = UserReportDateRange::fromFilters($this->pageFilters ?? []);
         $days = UserReportDateRange::days($start, $end);
         $groupBy = match (true) {
             in_array($this->filter, ['day', 'week', 'month'], true) => $this->filter,
@@ -62,13 +62,8 @@ class UserGrowthReportChartWidget extends ChartWidget
             default => 'DATE(created_at)',
         };
 
-        $registrationsByPeriod = User::query()
-            ->whereBetween('created_at', [$start, $end])
-            ->whereIn('role', ['student', 'instructor'])
+        $registrationsByPeriod = app(UserReportMetrics::class)->registrationCounts($start, $end)
             ->selectRaw("{$periodExpression} as period")
-            ->selectRaw("SUM(CASE WHEN role = 'student' THEN 1 ELSE 0 END) as students_count")
-            ->selectRaw("SUM(CASE WHEN role = 'student' AND status = 'active' THEN 1 ELSE 0 END) as active_students_count")
-            ->selectRaw("SUM(CASE WHEN role = 'instructor' THEN 1 ELSE 0 END) as instructors_count")
             ->groupBy('period')
             ->orderBy('period')
             ->get()

@@ -19,6 +19,8 @@ class RevenueStatsOverview extends StatsOverviewWidget
 
     protected int|string|array $columnSpan = 'full';
 
+    protected int|array|null $columns = ['md' => 2, 'xl' => 4];
+
     protected static bool $isLazy = true;
 
     /**
@@ -54,6 +56,14 @@ class RevenueStatsOverview extends StatsOverviewWidget
                 ->description('Xem danh sách giao dịch đã xác minh')
                 ->descriptionIcon('heroicon-m-check-badge')
                 ->color('info'),
+            Stat::make('Giá trị giao dịch trung bình', $this->formatMoney($totals['average_payment']))
+                ->description('Tính trên giao dịch đã xác minh, trước điều chỉnh'),
+            Stat::make('Người mua', number_format($totals['buyer_count'], 0, ',', '.'))
+                ->description('Số người đã thanh toán trong kỳ'),
+            Stat::make('Khóa học bán được', number_format($totals['course_count'], 0, ',', '.'))
+                ->description('Số khóa học có ít nhất một giao dịch'),
+            Stat::make('Giảng viên có doanh số', number_format($totals['instructor_count'], 0, ',', '.'))
+                ->description('Số giảng viên có khóa học bán được'),
         ];
     }
 

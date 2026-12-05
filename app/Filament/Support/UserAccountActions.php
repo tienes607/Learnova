@@ -7,14 +7,48 @@ use App\Services\UserAccountGovernance;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use InvalidArgumentException;
 
 class UserAccountActions
 {
+    public static function quickViewAction(Closure $profile, Closure $courses, bool $isInstructor = false): ViewAction
+    {
+        return ViewAction::make('quickView')
+            ->label('Xem nhanh')
+            ->modal()
+            ->modalHeading(fn (User $record): string => $record->name)
+            ->modalWidth('4xl')
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->extraModalFooterActions([
+                EditAction::make()->label('Chỉnh sửa'),
+                self::changeRoleAction()->label('Đổi vai trò')->cancelParentActions(),
+                self::lockAction(isInstructor: $isInstructor)->label('Khóa tài khoản'),
+                self::unlockAction(isInstructor: $isInstructor)->label('Mở khóa tài khoản'),
+                ($isInstructor ? self::deleteInstructorAction() : self::deleteStudentAction())
+                    ->label('Xóa tài khoản')
+                    ->cancelParentActions(),
+            ])
+            ->modalCancelActionLabel('Đóng')
+            ->schema([
+                Tabs::make('Chi tiết')
+                    ->contained(false)
+                    ->dense()
+                    ->tabs([
+                        Tab::make('Hồ sơ')->columns(2)->schema($profile),
+                        Tab::make('Khóa học')->schema($courses),
+                    ]),
+            ]);
+    }
+
     public static function lockAction(
         string $name = 'lock',
         bool $isInstructor = false,

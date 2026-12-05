@@ -4,11 +4,13 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Support\CourseReportMetrics;
 use Filament\Widgets\Concerns\CanPoll;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\Widget;
 
 class CourseCategoryDistributionWidget extends Widget
 {
     use CanPoll;
+    use InteractsWithPageFilters;
 
     protected static ?int $sort = 2;
 
@@ -19,7 +21,7 @@ class CourseCategoryDistributionWidget extends Widget
      */
     protected function getViewData(): array
     {
-        $items = app(CourseReportMetrics::class)->categoryStatusBreakdown();
+        $items = app(CourseReportMetrics::class)->categoryStatusBreakdown($this->pageFilters);
         $total = array_sum(array_column($items, 'count'));
 
         return [

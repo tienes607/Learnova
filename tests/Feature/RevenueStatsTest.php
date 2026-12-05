@@ -3,8 +3,15 @@
 use App\Filament\Pages\RevenueReportDetails;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\RevenueReportDateRange;
+use App\Filament\Support\RevenueReportMetrics;
+use App\Filament\Widgets\CategoryRevenueWidget;
 use App\Filament\Widgets\RevenueReportChartWidget;
 use App\Filament\Widgets\RevenueStatsOverview;
+use App\Filament\Widgets\TopRevenueCoursesWidget;
+use App\Models\Category;
+use App\Models\Course;
+use App\Models\CourseRevision;
+use App\Models\Order;
 use App\Models\Payment;
 use App\Models\User;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -30,7 +37,13 @@ test('admins can view the revenue report with the recent thirty day default', fu
         ->assertSee('Áp dụng bộ lọc 30 ngày gần nhất.')
         ->assertSee('Khoảng nhanh')
         ->assertSee('Tổng quan doanh thu')
-        ->assertSee('Thanh toán thành công đã xác minh');
+        ->assertSee('Thanh toán thành công đã xác minh')
+        ->assertSee('Giá trị giao dịch trung bình')
+        ->assertSee('Người mua')
+        ->assertSee('Khóa học bán được')
+        ->assertSee('Giảng viên có doanh số')
+        ->assertSee('Top 10 khóa học theo doanh thu')
+        ->assertSee('Doanh thu theo danh mục');
 });
 
 test('students cannot view the revenue report', function (): void {
@@ -42,6 +55,10 @@ test('students cannot view the revenue report', function (): void {
 
     $this->get(RevenueReportDetails::getUrl(['from' => '2026-11-20', 'until' => '2026-11-21 23:59:59.999999'], panel: 'admin'))
         ->assertForbidden();
+
+    foreach ([TopRevenueCoursesWidget::class, CategoryRevenueWidget::class] as $widget) {
+        Livewire::actingAs($student)->withoutLazyLoading()->test($widget)->assertForbidden();
+    }
 });
 
 test('revenue report counts settled verified payments once and separates approved adjustments', function (): void {
@@ -111,6 +128,12 @@ test('revenue report counts settled verified payments once and separates approve
     expect($stats[1]->getValue())->toBe('-2 ₫');
     expect($stats[2]->getValue())->toBe('3 ₫');
     expect($stats[3]->getValue())->toBe('1');
+
+    foreach ([TopRevenueCoursesWidget::class => $fixture['models']['Course'], CategoryRevenueWidget::class => $fixture['models']['Category']] as $widget => $record) {
+        Livewire::actingAs($admin)->withoutLazyLoading()->test($widget, ['pageFilters' => $overview->pageFilters])
+            ->assertCountTableRecords(1)
+            ->assertTableColumnStateSet('payment_total', '5.00', $record);
+    }
 
     $this->actingAs($admin);
     $this->get($stats[0]->getUrl())
@@ -209,4 +232,66 @@ test('revenue report groups long date ranges by month', function (): void {
         now()->subMonths(7)->startOfDay(),
         now()->endOfDay(),
     ))->toBe('month');
+});
+
+test('course rankings and category totals reflect verified sales at purchase time', function (): void {
+    travelTo('2019-03-12 10:00:00');
+    $admin = User::factory()->admin()->create();
+    $buyer = User::factory()->create();
+    $instructor = User::factory()->instructor()->create();
+    $programming = Category::factory()->create(['name' => 'Lập trình']);
+    $design = Category::factory()->create(['name' => 'Thiết kế']);
+    $courses = [];
+    $settle = function (Course $course, User $buyer): void {
+        $order = Order::factory()->forCourse($course, $buyer)->create();
+        $payment = Payment::factory()->forOrder($order)->create([
+            'status' => 'succeeded',
+            'provider_transaction_id' => (string) Str::uuid(),
+            'verification_source' => 'ipn',
+            'verified_at' => now(),
+            'succeeded_at' => now(),
+        ]);
+        $order->forceFill(['status' => 'paid', 'settled_payment_id' => $payment->id, 'paid_at' => now()])->saveOrFail();
+    };
+
+    foreach (range(1, 11) as $index) {
+        $course = Course::factory()->for($instructor, 'instructor')->for($index === 11 ? $design : $programming)
+            ->create(['price' => 10000 * $index]);
+        $revision = CourseRevision::factory()->for($course)->create();
+        $course->forceFill(['status' => 'published', 'published_revision_id' => $revision->id])->saveOrFail();
+        $settle($course, $buyer);
+        $courses[$index] = $course;
+    }
+    $settle($courses[6], User::factory()->create());
+    $courses[6]->category()->associate($design)->saveOrFail();
+    $courses[6]->delete();
+
+    $filters = ['startDate' => '2019-03-12', 'endDate' => '2019-03-12'];
+    Livewire::actingAs($admin)->withoutLazyLoading()->test(TopRevenueCoursesWidget::class, ['pageFilters' => $filters])
+        ->assertCountTableRecords(10)
+        ->assertCanSeeTableRecords([$courses[6], $courses[11], $courses[10]], inOrder: true)
+        ->assertCanNotSeeTableRecords([$courses[1]])
+        ->assertTableColumnStateSet('payment_total', '120000.00', $courses[6])
+        ->assertTableColumnStateSet('payment_count', 2, $courses[6]);
+    Livewire::test(CategoryRevenueWidget::class, ['pageFilters' => $filters])
+        ->assertCanSeeTableRecords([$programming, $design], inOrder: true)
+        ->assertTableColumnStateSet('payment_total', '610000.00', $programming)
+        ->assertTableColumnStateSet('payment_count', 11, $programming)
+        ->assertTableColumnStateSet('payment_total', '110000.00', $design);
+
+    $summary = app(RevenueReportMetrics::class)->summary(...RevenueReportDateRange::fromFilters($filters));
+    expect($summary)->toMatchArray(['buyer_count' => 2, 'course_count' => 11, 'instructor_count' => 1, 'average_payment' => 60000.0]);
+});
+
+test('a period without sales shows empty rankings and zero sales metrics', function (): void {
+    $filters = ['startDate' => '2010-01-01', 'endDate' => '2010-01-01'];
+    $this->actingAs(User::factory()->admin()->create());
+
+    foreach ([TopRevenueCoursesWidget::class, CategoryRevenueWidget::class] as $widget) {
+        Livewire::withoutLazyLoading()->test($widget, ['pageFilters' => $filters])
+            ->assertSee('Chưa có giao dịch đã xác minh trong kỳ');
+    }
+
+    $summary = app(RevenueReportMetrics::class)->summary(...RevenueReportDateRange::fromFilters($filters));
+    expect($summary)->toMatchArray(['buyer_count' => 0, 'course_count' => 0, 'instructor_count' => 0, 'average_payment' => 0.0]);
 });

@@ -3,8 +3,10 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\RevenueReportDateRange;
+use App\Filament\Widgets\CategoryRevenueWidget;
 use App\Filament\Widgets\RevenueReportChartWidget;
 use App\Filament\Widgets\RevenueStatsOverview;
+use App\Filament\Widgets\TopRevenueCoursesWidget;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\ToggleButtons;
@@ -144,6 +146,8 @@ class RevenueStats extends Dashboard
         return [
             RevenueStatsOverview::class,
             RevenueReportChartWidget::class,
+            TopRevenueCoursesWidget::class,
+            CategoryRevenueWidget::class,
         ];
     }
 

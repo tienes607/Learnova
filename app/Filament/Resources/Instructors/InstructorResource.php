@@ -7,6 +7,7 @@ use App\Filament\Resources\Instructors\Pages\EditInstructor;
 use App\Filament\Resources\Instructors\Pages\ListInstructors;
 use App\Filament\Resources\Instructors\Pages\ViewInstructor;
 use App\Filament\Resources\Instructors\Schemas\InstructorForm;
+use App\Filament\Resources\Instructors\Schemas\InstructorInfolist;
 use App\Filament\Resources\Instructors\Tables\InstructorsTable;
 use App\Models\User;
 use BackedEnum;
@@ -40,6 +41,11 @@ class InstructorResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return InstructorForm::configure($schema);
+    }
+
+    public static function infolist(Schema $schema): Schema
+    {
+        return $schema->components(InstructorInfolist::components());
     }
 
     public static function table(Table $table): Table

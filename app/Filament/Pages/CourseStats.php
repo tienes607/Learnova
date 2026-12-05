@@ -3,9 +3,15 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Widgets\CourseCategoryDistributionWidget;
+use App\Filament\Widgets\CourseCategoryStatusChartWidget;
+use App\Filament\Widgets\CourseCreationChartWidget;
 use App\Filament\Widgets\CourseStatsOverview;
 use App\Filament\Widgets\CourseStatsWidget;
+use App\Models\Category;
+use Filament\Forms\Components\Select;
 use Filament\Pages\Dashboard;
+use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\Widget;
 use UnitEnum;
@@ -15,6 +21,8 @@ use UnitEnum;
  */
 class CourseStats extends Dashboard
 {
+    use HasFiltersForm;
+
     protected static string $routePath = '/reports/courses';
 
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedBookOpen;
@@ -37,6 +45,18 @@ class CourseStats extends Dashboard
         return auth()->check() && auth()->user()->role === 'admin';
     }
 
+    public function filtersForm(Schema $schema): Schema
+    {
+        return $schema->components([
+            Select::make('categoryId')
+                ->label('Danh mục khóa học')
+                ->placeholder('Tất cả danh mục')
+                ->options(fn (): array => Category::query()->orderBy('name')->pluck('name', 'id')->all())
+                ->searchable()
+                ->live(),
+        ]);
+    }
+
     /**
      * @return array<class-string<Widget>>
      */
@@ -46,6 +66,8 @@ class CourseStats extends Dashboard
             CourseStatsOverview::class,
             CourseStatsWidget::class,
             CourseCategoryDistributionWidget::class,
+            CourseCreationChartWidget::class,
+            CourseCategoryStatusChartWidget::class,
         ];
     }
 

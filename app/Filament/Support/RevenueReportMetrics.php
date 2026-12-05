@@ -2,6 +2,8 @@
 
 namespace App\Filament\Support;
 
+use App\Models\Category;
+use App\Models\Course;
 use App\Models\FinancialAdjustment;
 use App\Models\Payment;
 use Carbon\Carbon;
@@ -11,14 +13,15 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 class RevenueReportMetrics
 {
     /**
-     * @return array{payment_total: float, adjustment_total: float, adjusted_total: float, payment_count: int}
+     * @return array{payment_total: float, adjustment_total: float, adjusted_total: float, payment_count: int, buyer_count: int, course_count: int, instructor_count: int, average_payment: float}
      */
     public function summary(Carbon $start, Carbon $end): array
     {
-        $payments = $this->verifiedPayments($start, $end);
-
-        $paymentTotal = (float) (clone $payments)->sum('payments.amount');
-        $paymentCount = (clone $payments)->count('payments.id');
+        $sales = $this->verifiedSales($start, $end)
+            ->selectRaw('SUM(payments.amount) as payment_total, COUNT(*) as payment_count, AVG(payments.amount) as average_payment')
+            ->selectRaw('COUNT(DISTINCT orders.user_id) as buyer_count, COUNT(DISTINCT orders.course_id) as course_count, COUNT(DISTINCT orders.instructor_id) as instructor_count')
+            ->first();
+        $paymentTotal = (float) $sales->payment_total;
         $adjustmentTotal = (float) $this->verifiedAdjustments($start, $end)
             ->sum('financial_adjustments.basis_delta');
 
@@ -26,8 +29,46 @@ class RevenueReportMetrics
             'payment_total' => $paymentTotal,
             'adjustment_total' => $adjustmentTotal,
             'adjusted_total' => $paymentTotal + $adjustmentTotal,
-            'payment_count' => $paymentCount,
+            'payment_count' => (int) $sales->payment_count,
+            'buyer_count' => (int) $sales->buyer_count,
+            'course_count' => (int) $sales->course_count,
+            'instructor_count' => (int) $sales->instructor_count,
+            'average_payment' => (float) $sales->average_payment,
         ];
+    }
+
+    /** @return Builder<Course> */
+    public function topCourses(Carbon $start, Carbon $end): Builder
+    {
+        $totals = $this->verifiedSales($start, $end)
+            ->select('orders.course_id')
+            ->selectRaw('SUM(payments.amount) as payment_total, COUNT(*) as payment_count')
+            ->groupBy('orders.course_id')
+            ->orderByDesc('payment_total')
+            ->orderBy('orders.course_id')
+            ->limit(10);
+
+        return Course::withTrashed()
+            ->joinSub($totals, 'sales', 'courses.id', '=', 'sales.course_id')
+            ->select('courses.id', 'courses.title', 'sales.payment_total', 'sales.payment_count')
+            ->orderByDesc('sales.payment_total')
+            ->orderBy('courses.id');
+    }
+
+    /** @return Builder<Category> */
+    public function categoryRevenue(Carbon $start, Carbon $end): Builder
+    {
+        $totals = $this->verifiedSales($start, $end)
+            ->join('course_revisions', 'course_revisions.id', '=', 'orders.purchased_revision_id')
+            ->select('course_revisions.category_id')
+            ->selectRaw('SUM(payments.amount) as payment_total, COUNT(*) as payment_count')
+            ->groupBy('course_revisions.category_id');
+
+        return Category::query()
+            ->joinSub($totals, 'sales', 'categories.id', '=', 'sales.category_id')
+            ->select('categories.id', 'categories.name', 'sales.payment_total', 'sales.payment_count')
+            ->orderByDesc('sales.payment_total')
+            ->orderBy('categories.id');
     }
 
     /**
@@ -121,11 +162,9 @@ class RevenueReportMetrics
 
     public function detailRows(Carbon $start, Carbon $end, string $type): QueryBuilder
     {
-        $payments = $this->verifiedPayments($start, $end)
-            ->join('orders', 'orders.id', '=', 'payments.order_id')
+        $payments = $this->verifiedSales($start, $end)
             ->select('orders.id as order_id', 'orders.order_number', 'orders.course_title', 'payments.provider_transaction_id', 'payments.amount')
-            ->selectRaw("CONCAT('payment-', payments.id) as `key`, 'payment' as kind, payments.succeeded_at as occurred_at, NULL as reason")
-            ->toBase();
+            ->selectRaw("CONCAT('payment-', payments.id) as `key`, 'payment' as kind, payments.succeeded_at as occurred_at, NULL as reason");
         $adjustments = $this->verifiedAdjustments($start, $end)
             ->join('revenue_allocations', 'revenue_allocations.id', '=', 'financial_adjustments.allocation_id')
             ->join('payments', 'payments.id', '=', 'revenue_allocations.payment_id')
@@ -148,6 +187,13 @@ class RevenueReportMetrics
         return Payment::query()
             ->verifiedSettlement()
             ->whereBetween('payments.succeeded_at', [$start->format('Y-m-d H:i:s.u'), $end->format('Y-m-d H:i:s.u')]);
+    }
+
+    private function verifiedSales(Carbon $start, Carbon $end): QueryBuilder
+    {
+        return $this->verifiedPayments($start, $end)
+            ->join('orders', 'orders.id', '=', 'payments.order_id')
+            ->toBase();
     }
 
     private function verifiedAdjustments(Carbon $start, Carbon $end): Builder

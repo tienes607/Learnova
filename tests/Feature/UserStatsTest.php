@@ -2,6 +2,7 @@
 
 use App\Filament\Pages\UserStats;
 use App\Filament\Widgets\UserGrowthReportChartWidget;
+use App\Filament\Widgets\UserRoleDistributionWidget;
 use App\Filament\Widgets\UserStatsOverview;
 use App\Models\User;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -234,13 +235,40 @@ test('user growth chart groups year long periods by month', function (): void {
     expect($data['datasets'][1]['data'])->toBe([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
 });
 
-test('user report displays its summary and growth chart widgets', function (): void {
+test('user report displays its summary, growth and role distribution widgets', function (): void {
     $page = new UserStats;
 
     expect($page->getWidgets())->toBe([
         UserStatsOverview::class,
         UserGrowthReportChartWidget::class,
+        UserRoleDistributionWidget::class,
     ]);
+});
+
+test('user report shows cumulative users through the end date and role shares for new registrations', function (): void {
+    $admin = User::factory()->admin()->create(['created_at' => '2001-01-15']);
+    User::factory()->create(['created_at' => '2000-12-31']);
+    User::factory()->create(['created_at' => '2001-01-01']);
+    User::factory()->locked()->create(['created_at' => '2001-01-15']);
+    User::factory()->instructor()->create(['created_at' => '2001-01-31 23:59:59.999999']);
+    User::factory()->create(['created_at' => '2001-02-01']);
+    User::factory()->create(['created_at' => '2001-01-20'])->delete();
+
+    $filters = ['pageFilters' => ['startDate' => '2001-01-01', 'endDate' => '2001-01-31']];
+
+    Livewire::actingAs($admin)->withoutLazyLoading()->test(UserStatsOverview::class, $filters)
+        ->assertSeeInOrder(['Tổng người dùng', '4', 'Lũy kế đến ngày 31/01/2001']);
+
+    Livewire::test(UserRoleDistributionWidget::class, $filters)
+        ->assertSee('2 học viên (66,7%) · 1 giảng viên (33,3%)');
+});
+
+test('user role distribution shows an empty state for a period without registrations', function (): void {
+    $admin = User::factory()->admin()->create(['created_at' => '2040-01-15']);
+
+    Livewire::actingAs($admin)->withoutLazyLoading()->test(UserRoleDistributionWidget::class, [
+        'pageFilters' => ['startDate' => '2040-01-01', 'endDate' => '2040-01-31'],
+    ])->assertSee('Chưa có người dùng mới trong kỳ');
 });
 
 test('admins can regroup registrations across the new year without changing the date range', function (): void {

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Filament\Resources\Users\Schemas\UserInfolist;
 use App\Filament\Support\UserAccountActions;
 use App\Models\User;
 use App\Services\UserAccountGovernance;
@@ -24,6 +25,8 @@ class UsersTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->recordUrl(null)
+            ->recordAction('quickView')
             ->columns([
                 TextColumn::make('id')
                     ->label('ID')
@@ -39,6 +42,10 @@ class UsersTable
 
                 TextColumn::make('name')
                     ->label('Họ và tên')
+                    ->action(UserAccountActions::quickViewAction(
+                        UserInfolist::profileComponents(...),
+                        fn (): array => [UserInfolist::enrollmentHistory()],
+                    ))
                     ->searchable()
                     ->sortable()
                     ->toggleable(),

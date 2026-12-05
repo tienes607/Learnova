@@ -10,6 +10,7 @@ use App\Models\CourseRevision;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\UserAccountGovernance;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -133,6 +134,38 @@ test('admin can view student details with enrollment history', function () {
         ->assertSee('student.view@learnova.test')
         ->assertSee('Lịch sử ghi danh khóa học')
         ->assertSee('Laravel Livewire Mastery');
+});
+
+test('admin can preview student profiles and their own enrollment history from the list', function (): void {
+    $student = User::factory()->create();
+    $other = User::factory()->create();
+    $course = Course::factory()->create(['title' => 'Thiết kế cơ sở dữ liệu']);
+    DB::table('enrollments')->insert([
+        'user_id' => $student->id,
+        'course_id' => $course->id,
+        'enrolled_at' => '2026-11-20 08:00:00',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(ListUsers::class)
+        ->assertDontSee('Xem nhanh');
+    $table = $page->instance()->getTable();
+    expect($table->getRecordUrl($student))->toBeNull();
+
+    $page->mountAction(TestAction::make($table->getRecordAction($student))->table($student))
+        ->assertMountedActionModalSee([$student->email, $course->title, '20/11/2026'])
+        ->call('unmountAction')
+        ->mountAction(TestAction::make('quickView')->table($other))
+        ->assertMountedActionModalSee([$other->email, 'Học viên chưa ghi danh khóa học nào.'])
+        ->assertMountedActionModalDontSee([$course->title])
+        ->assertMountedActionModalSee(['Chỉnh sửa', 'Đổi vai trò', 'Xóa tài khoản'])
+        ->mountAction('delete')
+        ->assertMountedActionModalSee('Xóa học viên')
+        ->callMountedAction()
+        ->assertHasFormErrors(['confirm_delete']);
+
+    $this->assertNotSoftDeleted($other);
 });
 
 test('viewing a non-existent student redirects back to student list', function () {

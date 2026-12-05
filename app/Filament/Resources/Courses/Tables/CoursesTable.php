@@ -23,6 +23,61 @@ class CoursesTable
 {
     public static function configure(Table $table): Table
     {
+        return self::catalog($table)
+            ->actions([
+                ActionGroup::make([
+                    ViewAction::make()->label('Xem'),
+                    EditAction::make()->label('Sửa'),
+                    CourseManagementActions::approveAction(),
+                    CourseManagementActions::rejectAction(),
+                    CourseManagementActions::publishAction(),
+                    CourseManagementActions::unpublishAction(),
+                    CourseManagementActions::deleteAction(),
+                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
+            ])
+            ->bulkActions([
+                BulkActionGroup::make([
+                    DeleteBulkAction::make()
+                        ->label('Xóa đã chọn')
+                        ->modalHeading('Xóa các khóa học đã chọn')
+                        ->modalDescription('Chỉ những khóa học chưa có học viên ghi danh hoặc đơn hàng mới có thể xóa mềm.')
+                        ->before(function (Collection $records, DeleteBulkAction $action): void {
+                            $governance = app(CourseGovernance::class);
+                            $hasConstraints = $records->contains(
+                                fn (Course $record): bool => $governance->hasDeletionConstraints($record)
+                            );
+
+                            if ($hasConstraints) {
+                                Notification::make()
+                                    ->title('Không thể xóa khóa học đã có học viên. Vui lòng Unpublish.')
+                                    ->danger()
+                                    ->send();
+
+                                $action->cancel();
+                            }
+                        })
+                        ->using(function (Collection $records): void {
+                            $actor = auth()->user();
+
+                            if (! $actor instanceof User) {
+                                return;
+                            }
+
+                            $governance = app(CourseGovernance::class);
+
+                            foreach ($records as $record) {
+                                if ($record instanceof Course) {
+                                    $governance->softDelete($actor, $record);
+                                }
+                            }
+                        })
+                        ->successNotificationTitle('Xóa khóa học thành công.'),
+                ]),
+            ]);
+    }
+
+    public static function catalog(Table $table, bool $showInstructor = true): Table
+    {
         return $table
             ->columns([
                 TextColumn::make('id')
@@ -47,6 +102,7 @@ class CoursesTable
                     ->toggleable(),
 
                 TextColumn::make('instructor.name')
+                    ->hidden(! $showInstructor)
                     ->label('Giảng viên')
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         $term = self::sanitizeSearch($search);
@@ -185,6 +241,7 @@ class CoursesTable
                     ->preload(),
 
                 SelectFilter::make('instructor_id')
+                    ->hidden(! $showInstructor)
                     ->label('Giảng viên')
                     ->options(fn (): array => User::query()
                         ->where('role', 'instructor')
@@ -202,56 +259,6 @@ class CoursesTable
                         'intermediate' => 'Trung cấp',
                         'advanced' => 'Nâng cao',
                     ]),
-            ])
-            ->actions([
-                ActionGroup::make([
-                    ViewAction::make()->label('Xem'),
-                    EditAction::make()->label('Sửa'),
-                    CourseManagementActions::approveAction(),
-                    CourseManagementActions::rejectAction(),
-                    CourseManagementActions::publishAction(),
-                    CourseManagementActions::unpublishAction(),
-                    CourseManagementActions::deleteAction(),
-                ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
-            ])
-            ->bulkActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make()
-                        ->label('Xóa đã chọn')
-                        ->modalHeading('Xóa các khóa học đã chọn')
-                        ->modalDescription('Chỉ những khóa học chưa có học viên ghi danh hoặc đơn hàng mới có thể xóa mềm.')
-                        ->before(function (Collection $records, DeleteBulkAction $action): void {
-                            $governance = app(CourseGovernance::class);
-                            $hasConstraints = $records->contains(
-                                fn (Course $record): bool => $governance->hasDeletionConstraints($record)
-                            );
-
-                            if ($hasConstraints) {
-                                Notification::make()
-                                    ->title('Không thể xóa khóa học đã có học viên. Vui lòng Unpublish.')
-                                    ->danger()
-                                    ->send();
-
-                                $action->cancel();
-                            }
-                        })
-                        ->using(function (Collection $records): void {
-                            $actor = auth()->user();
-
-                            if (! $actor instanceof User) {
-                                return;
-                            }
-
-                            $governance = app(CourseGovernance::class);
-
-                            foreach ($records as $record) {
-                                if ($record instanceof Course) {
-                                    $governance->softDelete($actor, $record);
-                                }
-                            }
-                        })
-                        ->successNotificationTitle('Xóa khóa học thành công.'),
-                ]),
             ])
             ->defaultSort('created_at', 'desc')
             ->paginated([10, 25, 50, 100])

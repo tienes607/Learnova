@@ -8,6 +8,7 @@ use Filament\Panel;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -88,6 +89,12 @@ class User extends Authenticatable implements FilamentUser
     public function taughtCourses(): HasMany
     {
         return $this->hasMany(Course::class, 'instructor_id', 'id');
+    }
+
+    /** @return HasManyThrough<Enrollment, Course, $this> */
+    public function teachingEnrollments(): HasManyThrough
+    {
+        return $this->hasManyThrough(Enrollment::class, Course::class, 'instructor_id', 'course_id');
     }
 
     public function blockedCourses(): HasMany

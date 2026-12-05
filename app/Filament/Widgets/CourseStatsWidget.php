@@ -4,9 +4,12 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Support\CourseReportMetrics;
 use Filament\Widgets\ChartWidget;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
 class CourseStatsWidget extends ChartWidget
 {
+    use InteractsWithPageFilters;
+
     protected string $view = 'filament.widgets.course-status-distribution';
 
     protected ?string $heading = 'Số khóa học theo trạng thái';
@@ -25,25 +28,18 @@ class CourseStatsWidget extends ChartWidget
 
     protected function getData(): array
     {
-        $distribution = app(CourseReportMetrics::class)->statusDistribution();
+        $distribution = app(CourseReportMetrics::class)->statusDistribution($this->pageFilters);
 
         if (array_sum($distribution['counts']) === 0) {
             return [];
         }
-
-        $colors = [
-            'rgba(100, 116, 139, 0.8)',
-            'rgba(234, 179, 8, 0.8)',
-            'rgba(34, 197, 94, 0.8)',
-            'rgba(249, 115, 22, 0.8)',
-        ];
 
         return [
             'datasets' => [
                 [
                     'label' => 'Số khóa học',
                     'data' => $distribution['counts'],
-                    'backgroundColor' => $colors,
+                    'backgroundColor' => CourseReportMetrics::STATUS_COLORS,
                     'borderWidth' => 1,
                 ],
             ],

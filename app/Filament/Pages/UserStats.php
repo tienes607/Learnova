@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Support\UserReportDateRange;
 use App\Filament\Widgets\UserGrowthReportChartWidget;
+use App\Filament\Widgets\UserRoleDistributionWidget;
 use App\Filament\Widgets\UserStatsOverview;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -130,13 +131,15 @@ class UserStats extends Dashboard
         return [
             UserStatsOverview::class,
             UserGrowthReportChartWidget::class,
+            UserRoleDistributionWidget::class,
         ];
     }
 
     public function getColumns(): int|array
     {
         return [
-            'md' => 2,
+            'default' => 1,
+            'xl' => 3,
         ];
     }
 }

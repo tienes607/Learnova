@@ -4,12 +4,15 @@ namespace App\Filament\Support;
 
 use App\Models\Course;
 use App\Models\CourseSubmission;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 
 class CourseReportMetrics
 {
+    public const STATUS_COLORS = ['#64748b', '#eab308', '#22c55e', '#f97316'];
+
     private const STATUS_LABELS = [
         'draft' => 'Nháp',
         'pending' => 'Chờ duyệt',
@@ -20,9 +23,9 @@ class CourseReportMetrics
     /**
      * @return array{labels: list<string>, counts: list<int>}
      */
-    public function statusDistribution(): array
+    public function statusDistribution(?array $filters = null): array
     {
-        $counts = DB::query()->fromSub($this->classifiedCourses(), 'classified')
+        $counts = DB::query()->fromSub($this->classifiedCourses($filters), 'classified')
             ->selectRaw('report_status, COUNT(*) AS total')
             ->groupBy('report_status')
             ->pluck('total', 'report_status');
@@ -36,14 +39,54 @@ class CourseReportMetrics
         ];
     }
 
-    private function classifiedCourses(): Builder
+    /** @return EloquentBuilder<Course> */
+    private function courses(?array $filters): EloquentBuilder
+    {
+        $categoryId = $filters['categoryId'] ?? null;
+        $courses = Course::query();
+
+        if (filled($categoryId)) {
+            $courses->where('courses.category_id', filter_var($categoryId, FILTER_VALIDATE_INT) ?: 0);
+        }
+
+        return $courses;
+    }
+
+    public function categoryCount(?array $filters): int
+    {
+        return $this->courses($filters)->distinct()->count('category_id');
+    }
+
+    /** @return array{labels: list<string>, counts: list<int>} */
+    public function monthlyCreations(?array $filters): array
+    {
+        $now = now()->toImmutable();
+        $firstMonth = $now->startOfMonth()->subMonths(11);
+        $counts = $this->courses($filters)
+            ->where('created_at', '>=', $firstMonth)
+            ->where('created_at', '<=', $now->format('Y-m-d H:i:s.u'))
+            ->selectRaw("DATE_FORMAT(created_at, '%Y-%m') AS month_key, COUNT(*) AS total")
+            ->groupBy('month_key')
+            ->pluck('total', 'month_key');
+
+        $labels = [];
+        $values = [];
+        for ($month = $firstMonth; $month <= $now; $month = $month->addMonth()) {
+            $labels[] = $month->format('m/Y');
+            $values[] = (int) ($counts[$month->format('Y-m')] ?? 0);
+        }
+
+        return ['labels' => $labels, 'counts' => $values];
+    }
+
+    private function classifiedCourses(?array $filters): Builder
     {
         $pendingSubmissions = CourseSubmission::query()
             ->select('course_id')
             ->where('status', 'pending')
             ->groupBy('course_id');
 
-        return Course::query()
+        return $this->courses($filters)
             ->leftJoinSub($pendingSubmissions, 'pending_submissions', function (JoinClause $join): void {
                 $join->on('courses.id', '=', 'pending_submissions.course_id');
             })
@@ -68,9 +111,9 @@ class CourseReportMetrics
     /**
      * @return list<array{id: int, label: string, count: int, statuses: array<string, int>}>
      */
-    public function categoryStatusBreakdown(): array
+    public function categoryStatusBreakdown(?array $filters = null, ?int $limit = null): array
     {
-        $query = DB::query()->fromSub($this->classifiedCourses(), 'classified')
+        $query = DB::query()->fromSub($this->classifiedCourses($filters), 'classified')
             ->join('categories', 'classified.category_id', '=', 'categories.id')
             ->select('categories.id', 'categories.name')
             ->selectRaw('COUNT(*) AS total')
@@ -78,6 +121,10 @@ class CourseReportMetrics
             ->orderByDesc('total')
             ->orderBy('categories.name')
             ->orderBy('categories.id');
+
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
 
         foreach (array_keys(self::STATUS_LABELS) as $status) {
             $query->selectRaw("SUM(CASE WHEN report_status = ? THEN 1 ELSE 0 END) AS {$status}_count", [$status]);

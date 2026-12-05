@@ -2,6 +2,9 @@
 
 namespace App\Filament\Resources\Instructors\Tables;
 
+use App\Filament\Resources\Instructors\Pages\ViewInstructor;
+use App\Filament\Resources\Instructors\RelationManagers\TaughtCoursesRelationManager;
+use App\Filament\Resources\Instructors\Schemas\InstructorInfolist;
 use App\Filament\Support\UserAccountActions;
 use App\Models\User;
 use App\Services\UserAccountGovernance;
@@ -11,19 +14,29 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Livewire;
 use Filament\Tables\Columns\BadgeColumn;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 class InstructorsTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->recordUrl(null)
+            ->recordAction('quickView')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->withAggregate(
+                'teachingEnrollments as students_count',
+                DB::raw('distinct enrollments.user_id'),
+                'count',
+            ))
             ->columns([
                 TextColumn::make('id')
                     ->label('ID')
@@ -38,6 +51,16 @@ class InstructorsTable
 
                 TextColumn::make('name')
                     ->label('Họ và tên')
+                    ->action(UserAccountActions::quickViewAction(
+                        InstructorInfolist::components(...),
+                        fn (User $record): array => [
+                            Livewire::make(TaughtCoursesRelationManager::class, [
+                                'ownerRecord' => $record,
+                                'pageClass' => ViewInstructor::class,
+                            ])->key('taught-courses-'.$record->getKey()),
+                        ],
+                        isInstructor: true,
+                    ))
                     ->searchable()
                     ->sortable()
                     ->toggleable(),
@@ -65,6 +88,18 @@ class InstructorsTable
                 TextColumn::make('taught_courses_count')
                     ->label('Số khóa học')
                     ->counts('taughtCourses')
+                    ->sortable()
+                    ->toggleable(),
+
+                TextColumn::make('published_courses_count')
+                    ->label('Đã xuất bản')
+                    ->counts(['taughtCourses as published_courses_count' => fn (Builder $query): Builder => $query->where('status', 'published')])
+                    ->sortable()
+                    ->toggleable(),
+
+                TextColumn::make('students_count')
+                    ->label('Số học viên')
+                    ->tooltip('Mỗi học viên được tính một lần cho mỗi giảng viên.')
                     ->sortable()
                     ->toggleable(),
 
