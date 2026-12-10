@@ -1,0 +1,708 @@
+@startuml Learnova_Overview_Class_Diagram
+title Hệ Thống Learnova - UML Class Diagram Tổng Quan (Kiến trúc 4 Tầng)
+!theme plain
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam roundCorner 6
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 11
+skinparam linetype ortho
+
+' Styling for Packages (Clean transparent style)
+skinparam package {
+  BackgroundColor transparent
+  BorderColor #A0AEC0
+  BorderThickness 1.5
+  FontStyle bold
+}
+
+' ==========================================
+' TẦNG 1: ENUMS & VALUE OBJECTS (#B1DDF0)
+' ==========================================
+package "Enums & Supporting Types" as PkgEnums {
+  enum Role #B1DDF0 {
+    student
+    instructor
+    admin
+  }
+
+  enum UserStatus #B1DDF0 {
+    active
+    locked
+  }
+
+  enum CourseStatus #B1DDF0 {
+    draft
+    pending
+    approved
+    published
+    unpublished
+    rejected
+  }
+
+  enum CourseLevel #B1DDF0 {
+    beginner
+    intermediate
+    advanced
+    all_levels
+  }
+
+  enum MediaType #B1DDF0 {
+    video
+    pdf
+    text
+  }
+
+  enum AssetKind #B1DDF0 {
+    video
+    pdf
+    thumbnail
+    attachment
+  }
+
+  enum SubmissionStatus #B1DDF0 {
+    pending
+    approved
+    rejected
+  }
+
+  enum OrderStatus #B1DDF0 {
+    pending
+    completed
+    cancelled
+    expired
+  }
+
+  enum PaymentStatus #B1DDF0 {
+    pending
+    success
+    failed
+    cancelled
+  }
+
+  enum PaymentProvider #B1DDF0 {
+    momo
+    vnpay
+    zalopay
+    stripe
+  }
+
+  enum CompletionMethod #B1DDF0 {
+    manual
+    auto_video
+  }
+
+  enum PayoutStatus #B1DDF0 {
+    pending
+    processing
+    completed
+    failed
+    cancelled
+  }
+
+  enum AdjustmentKind #B1DDF0 {
+    refund
+    chargeback
+    manual_correction
+  }
+
+  enum ReviewStatus #B1DDF0 {
+    published
+    hidden
+    deleted
+  }
+
+  enum ReportStatus #B1DDF0 {
+    pending
+    resolved
+    dismissed
+  }
+
+}
+
+' ==========================================
+' TẦNG 2: CONTROLLER LAYER (#E1D5E7)
+' ==========================================
+package "Controller Layer" as PkgControllers {
+  class AuthController #E1D5E7 {
+    + register(): void
+    + login(): void
+    + logout(): void
+    + forgotPassword(): void
+    + resetPassword(): void
+  }
+
+  class UsersController #E1D5E7 {
+    + listUsers(): void
+    + getUser(): void
+    + updateProfile(): void
+    + changePassword(): void
+    + updateStatus(): void
+  }
+
+  class CategoriesController #E1D5E7 {
+    + list(): void
+    + getById(): void
+    + create(): void
+    + update(): void
+    + delete(): void
+  }
+
+  class CoursesController #E1D5E7 {
+    + list(): void
+    + getDetail(): void
+    + create(): void
+    + update(): void
+    + delete(): void
+    + search(): void
+  }
+
+  class SectionsController #E1D5E7 {
+    + create(): void
+    + update(): void
+    + delete(): void
+    + reorder(): void
+  }
+
+  class LessonsController #E1D5E7 {
+    + create(): void
+    + update(): void
+    + delete(): void
+    + reorder(): void
+    + getDetail(): void
+  }
+
+  class MediaController #E1D5E7 {
+    + getPresignedUploadUrl(): void
+    + getPresignedDownloadUrl(): void
+  }
+
+  class CourseApprovalController #E1D5E7 {
+    + submitForReview(): void
+    + listSubmissions(): void
+    + approveSubmission(): void
+    + rejectSubmission(): void
+    + unpublishCourse(): void
+  }
+
+  class LearningController #E1D5E7 {
+    + getLearningSpace(): void
+    + getLessonContent(): void
+    + sendHeartbeat(): void
+    + markCompleted(): void
+    + getMyCourses(): void
+  }
+
+  class ReviewsController #E1D5E7 {
+    + create(): void
+    + listByCourse(): void
+    + report(): void
+    + resolveReport(): void
+  }
+
+  class OrdersController #E1D5E7 {
+    + createOrder(): void
+    + getOrderDetail(): void
+    + cancelOrder(): void
+    + listOrders(): void
+  }
+
+  class PaymentsController #E1D5E7 {
+    + initiatePayment(): void
+    + handleIpnWebhook(): void
+    + verifyPayment(): void
+  }
+
+  class RevenueController #E1D5E7 {
+    + listAllocations(): void
+    + createAdjustment(): void
+    + requestPayout(): void
+    + confirmPayout(): void
+  }
+
+  class AdminController #E1D5E7 {
+    + getDashboardStats(): void
+    + getRevenueStats(): void
+    + listAuditLogs(): void
+  }
+
+}
+
+' ==========================================
+' TẦNG 3: SERVICE LAYER (#D5E8D4)
+' ==========================================
+package "Service Layer" as PkgServices {
+  class AuthService #D5E8D4 {
+    + register(): void
+    + login(): void
+    + logout(): void
+    + resetPassword(): void
+  }
+
+  class UsersService #D5E8D4 {
+    + listUsers(): void
+    + getUser(): void
+    + updateProfile(): void
+    + changePassword(): void
+    + updateStatus(): void
+  }
+
+  class CategoriesService #D5E8D4 {
+    + list(): void
+    + getById(): void
+    + create(): void
+    + update(): void
+    + delete(): void
+  }
+
+  class CoursesService #D5E8D4 {
+    + list(): void
+    + getDetail(): void
+    + create(): void
+    + update(): void
+    + delete(): void
+    + search(): void
+  }
+
+  class SectionsService #D5E8D4 {
+    + create(): void
+    + update(): void
+    + delete(): void
+    + reorder(): void
+  }
+
+  class LessonsService #D5E8D4 {
+    + create(): void
+    + update(): void
+    + delete(): void
+    + reorder(): void
+    + getDetail(): void
+  }
+
+  class MediaService #D5E8D4 {
+    + createPresignedUploadUrl(): void
+    + createPresignedDownloadUrl(): void
+    + deleteObject(): void
+  }
+
+  class CourseApprovalService #D5E8D4 {
+    + validatePreflight(): void
+    + createSubmission(): void
+    + createRevisionSnapshot(): void
+    + approveAndPublish(): void
+    + reject(): void
+  }
+
+  class LearningService #D5E8D4 {
+    + verifyAccess(): void
+    + recordHeartbeat(): void
+    + updateLessonProgress(): void
+    + calculateCourseProgress(): void
+  }
+
+  class ReviewsService #D5E8D4 {
+    + createReview(): void
+    + listReviews(): void
+    + submitReport(): void
+    + resolveReport(): void
+  }
+
+  class OrdersService #D5E8D4 {
+    + createOrder(): void
+    + validatePricing(): void
+    + cancelOrder(): void
+    + expireOrders(): void
+  }
+
+  class PaymentsService #D5E8D4 {
+    + createPayment(): void
+    + verifyWebhookSignature(): void
+    + processPaymentSuccess(): void
+    + grantEnrollment(): void
+  }
+
+  class RevenueService #D5E8D4 {
+    + allocateRevenue(): void
+    + applyPolicy(): void
+    + createAdjustment(): void
+    + generatePayout(): void
+  }
+
+  class AdminService #D5E8D4 {
+    + aggregateDashboard(): void
+    + recordAudit(): void
+    + queryAuditLogs(): void
+  }
+
+}
+
+' ==========================================
+' TẦNG 4: DOMAIN ENTITY MODEL (#FFF2CC - Option 1)
+' ==========================================
+package "Domain Entity Model" as PkgEntities {
+  class User #FFF2CC {
+    - id: Long
+    - name: String
+    - email: String
+    - password: String
+    - avatar: String
+    - phone: String
+    - bio: String
+    - experience: String
+    - role: Role
+    - status: UserStatus
+    - payoutsBlocked: Boolean
+    - emailVerifiedAt: DateTime
+    - createdAt: DateTime
+    - updatedAt: DateTime
+  }
+
+  class Category #FFF2CC {
+    - id: Long
+    - parentId: Long
+    - name: String
+    - slug: String
+    - description: String
+    - createdAt: DateTime
+  }
+
+  class Course #FFF2CC {
+    - id: Long
+    - instructorId: Long
+    - categoryId: Long
+    - title: String
+    - slug: String
+    - shortDescription: String
+    - description: String
+    - objectives: String
+    - prerequisites: String
+    - level: CourseLevel
+    - price: Decimal
+    - currency: String
+    - thumbnail: String
+    - status: CourseStatus
+    - contentVersion: Integer
+    - publishedRevisionId: Long
+    - publishedAt: DateTime
+  }
+
+  class Section #FFF2CC {
+    - id: Long
+    - courseId: Long
+    - title: String
+    - description: String
+    - orderIndex: Integer
+    - archivedAt: DateTime
+  }
+
+  class Lesson #FFF2CC {
+    - id: Long
+    - sectionId: Long
+    - courseId: Long
+    - title: String
+    - content: String
+    - mediaType: MediaType
+    - duration: Integer
+    - orderIndex: Integer
+    - archivedAt: DateTime
+  }
+
+  class LessonAsset #FFF2CC {
+    - id: Long
+    - lessonId: Long
+    - kind: AssetKind
+    - storageDisk: String
+    - objectKey: String
+    - originalName: String
+    - mimeType: String
+    - sizeBytes: Long
+    - sha256: String
+    - orderIndex: Integer
+  }
+
+  class Review #FFF2CC {
+    - id: Long
+    - enrollmentId: Long
+    - rating: Integer
+    - comment: String
+    - status: ReviewStatus
+    - deletedAt: DateTime
+    - createdAt: DateTime
+  }
+
+  class Order #FFF2CC {
+    - id: Long
+    - userId: Long
+    - courseId: Long
+    - instructorId: Long
+    - orderNumber: String
+    - courseTitle: String
+    - listPrice: Decimal
+    - discountAmount: Decimal
+    - amount: Decimal
+    - currency: String
+    - status: OrderStatus
+    - expiresAt: DateTime
+    - settledPaymentId: Long
+    - paidAt: DateTime
+  }
+
+  class Payment #FFF2CC {
+    - id: Long
+    - orderId: Long
+    - provider: PaymentProvider
+    - environment: String
+    - merchantAccount: String
+    - requestId: String
+    - providerOrderId: String
+    - providerTransactionId: String
+    - amount: Decimal
+    - currency: String
+    - status: PaymentStatus
+    - resultCode: String
+    - verifiedAt: DateTime
+    - succeededAt: DateTime
+  }
+
+  class CourseRevision #FFF2CC {
+    - id: Long
+    - courseId: Long
+    - versionNo: Integer
+    - sourceEditVersion: Integer
+    - title: String
+    - categoryId: Long
+    - level: CourseLevel
+    - thumbnail: String
+    - contentSnapshot: JSON
+    - snapshotHash: String
+    - createdBy: Long
+    - createdAt: DateTime
+  }
+
+  class CourseSubmission #FFF2CC {
+    - id: Long
+    - courseId: Long
+    - revisionId: Long
+    - submittedBy: Long
+    - status: SubmissionStatus
+    - submittedAt: DateTime
+    - reviewedBy: Long
+    - reviewedAt: DateTime
+    - reason: String
+  }
+
+  class Enrollment #FFF2CC {
+    - id: Long
+    - userId: Long
+    - courseId: Long
+    - enrolledAt: DateTime
+    - startedAt: DateTime
+    - createdAt: DateTime
+  }
+
+  class EnrollmentGrant #FFF2CC {
+    - id: Long
+    - enrollmentId: Long
+    - paymentId: Long
+    - source: String
+    - sourceKey: String
+    - grantedRevisionId: Long
+    - grantedAt: DateTime
+  }
+
+  class LessonProgress #FFF2CC {
+    - id: Long
+    - enrollmentId: Long
+    - lessonId: Long
+    - isCompleted: Boolean
+    - completedAt: DateTime
+    - completionMethod: CompletionMethod
+    - lastAccessedAt: DateTime
+    - lastPositionSeconds: Integer
+    - lastRevisionId: Long
+    - completedRevisionId: Long
+  }
+
+  class ReviewReport #FFF2CC {
+    - id: Long
+    - reviewId: Long
+    - userId: Long
+    - reason: String
+    - status: ReportStatus
+    - resolvedBy: Long
+    - resolvedAt: DateTime
+    - resolution: String
+  }
+
+  class PaymentNotification #FFF2CC {
+    - id: Long
+    - paymentId: Long
+    - provider: String
+    - environment: String
+    - deliveryKey: String
+    - payload: JSON
+    - payloadHash: String
+    - verificationStatus: String
+    - processingStatus: String
+    - receivedAt: DateTime
+    - processedAt: DateTime
+  }
+
+  class RevenuePolicy #FFF2CC {
+    - id: Long
+    - version: String
+    - effectiveFrom: DateTime
+    - effectiveTo: DateTime
+    - instructorRate: Decimal
+    - basisRule: String
+    - feeRule: String
+    - waitingPeriodDays: Integer
+    - approvedBy: Long
+  }
+
+  class RevenueAllocation #FFF2CC {
+    - id: Long
+    - paymentId: Long
+    - instructorId: Long
+    - policyId: Long
+    - basisAmount: Decimal
+    - gatewayFeeAmount: Decimal
+    - instructorRate: Decimal
+    - instructorAmount: Decimal
+    - platformAmount: Decimal
+    - roundingDelta: Decimal
+    - currency: String
+    - recognizedAt: DateTime
+    - eligibleAt: DateTime
+  }
+
+  class FinancialAdjustment #FFF2CC {
+    - id: Long
+    - allocationId: Long
+    - reversesId: Long
+    - idempotencyKey: String
+    - kind: AdjustmentKind
+    - instructorDelta: Decimal
+    - platformDelta: Decimal
+    - reason: String
+    - effectiveAt: DateTime
+    - approvedBy: Long
+  }
+
+  class Payout #FFF2CC {
+    - id: Long
+    - instructorId: Long
+    - currency: String
+    - payoutNumber: String
+    - idempotencyKey: String
+    - amount: Decimal
+    - method: String
+    - channelAccount: String
+    - status: PayoutStatus
+    - createdBy: Long
+    - confirmedBy: Long
+    - confirmedAt: DateTime
+    - paidAt: DateTime
+  }
+
+  class PayoutItem #FFF2CC {
+    - id: Long
+    - payoutId: Long
+    - allocationId: Long
+    - amount: Decimal
+    - createdAt: DateTime
+  }
+
+  class AuditLog #FFF2CC {
+    - id: Long
+    - actorId: Long
+    - eventKind: String
+    - action: String
+    - subjectType: String
+    - subjectId: String
+    - fromStatus: String
+    - toStatus: String
+    - reason: String
+    - beforeData: JSON
+    - afterData: JSON
+    - idempotencyKey: String
+    - occurredAt: DateTime
+  }
+
+}
+
+' ==========================================
+' QUAN HỆ & LIÊN KẾT GIỮA CÁC LỚP
+' ==========================================
+' --- Dependencies (Controller -> Service) ---
+AuthController ..> AuthService
+UsersController ..> UsersService
+CategoriesController ..> CategoriesService
+CoursesController ..> CoursesService
+SectionsController ..> SectionsService
+LessonsController ..> LessonsService
+MediaController ..> MediaService
+CourseApprovalController ..> CourseApprovalService
+LearningController ..> LearningService
+ReviewsController ..> ReviewsService
+OrdersController ..> OrdersService
+PaymentsController ..> PaymentsService
+RevenueController ..> RevenueService
+AdminController ..> AdminService
+AuthService ..> User
+UsersService ..> User
+CategoriesService ..> Category
+CoursesService ..> Course
+SectionsService ..> Section
+LessonsService ..> Lesson
+MediaService ..> LessonAsset
+CourseApprovalService ..> CourseSubmission
+CourseApprovalService ..> CourseRevision
+LearningService ..> Enrollment
+LearningService ..> LessonProgress
+ReviewsService ..> Review
+OrdersService ..> Order
+PaymentsService ..> Payment
+RevenueService ..> RevenueAllocation
+RevenueService ..> Payout
+AdminService ..> AuditLog
+
+' --- Compositions (Cấu thành) ---
+Course "1" *-- "1..*" Section : consists of
+Section "1" *-- "1..*" Lesson : contains
+Lesson "1" *-- "0..*" LessonAsset : attaches
+Payout "1" *-- "1..*" PayoutItem : contains
+
+' --- Aggregations (Tập hợp) ---
+Course "1" o-- "1..*" CourseRevision : snapshots
+Enrollment "1" o-- "0..*" LessonProgress : tracks
+
+' --- Associations (Liên kết dữ liệu) ---
+User "1" -- "0..*" Course : teaches
+User "1" -- "0..*" Enrollment : enrolls
+User "1" -- "0..*" Order : places
+Category "0..1" -- "0..*" Category : parent/child
+Category "1" -- "0..*" Course : categorizes
+Course "1" -- "0..*" CourseSubmission : submits
+CourseRevision "1" -- "0..1" CourseSubmission : targets
+Course "1" -- "0..*" Enrollment : learners
+Enrollment "1" -- "1" EnrollmentGrant : granted by
+EnrollmentGrant "0..*" -- "1" CourseRevision : unlocks
+Lesson "1" -- "0..*" LessonProgress : applies to
+Enrollment "1" -- "0..1" Review : writes
+Review "1" -- "0..*" ReviewReport : reports
+Order "0..*" -- "1" Course : item
+Order "1" -- "0..*" Payment : pays with
+Payment "1" -- "0..*" PaymentNotification : notifications
+Payment "0..1" -- "1" EnrollmentGrant : grants
+Payment "1" -- "1" RevenueAllocation : splits
+RevenuePolicy "1" -- "0..*" RevenueAllocation : governed by
+RevenueAllocation "1" -- "0..*" FinancialAdjustment : adjusts
+FinancialAdjustment "0..1" -- "0..1" FinancialAdjustment : reverses
+RevenueAllocation "1" -- "0..*" PayoutItem : paid in
+User "1" -- "0..*" Payout : requests
+User "1" -- "0..*" AuditLog : actor
+Payout "0..1" -- "0..*" AuditLog : audited
+CourseSubmission "0..1" -- "0..*" AuditLog : logs
+
+@enduml

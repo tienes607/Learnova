@@ -57,6 +57,25 @@ return [
             'throw' => false,
         ],
 
+        'course_thumbnails_s3' => [
+            'driver' => 's3',
+
+            'key' => env('AWS_ACCESS_KEY_ID'),
+            'secret' => env('AWS_SECRET_ACCESS_KEY'),
+            'token' => env('AWS_SESSION_TOKEN'),
+
+            'region' => env('AWS_DEFAULT_REGION', 'ap-southeast-1'),
+            'bucket' => env('AWS_BUCKET'),
+
+            'use_path_style_endpoint' => false,
+            'throw' => true,
+
+            'options' => [
+                'ACL' => 'bucket-owner-full-control',
+                'CacheControl' => 'private, no-store',
+            ],
+        ],
+
     ],
 
     /*

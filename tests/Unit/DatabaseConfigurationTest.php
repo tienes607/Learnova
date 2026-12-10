@@ -26,8 +26,11 @@ test('database SSL options load without deprecations and preserve the CA setting
         }
     }
 
-    $expectedOptions = extension_loaded('pdo_mysql') && $certificateAuthority !== null
-        ? [1008 => $certificateAuthority]
+    $sslCaOption = extension_loaded('pdo_mysql')
+        ? constant(PHP_VERSION_ID >= 80400 ? 'Pdo\\Mysql::ATTR_SSL_CA' : 'PDO::MYSQL_ATTR_SSL_CA')
+        : null;
+    $expectedOptions = $sslCaOption !== null && $certificateAuthority !== null
+        ? [$sslCaOption => $certificateAuthority]
         : [];
 
     expect($configuration['connections']['mysql']['options'])->toBe($expectedOptions);

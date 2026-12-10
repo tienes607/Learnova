@@ -1,7 +1,70 @@
 <?php
 
+use App\Http\Controllers\Auth\SessionController;
+use App\Http\Controllers\Instructor\CourseController;
+use App\Http\Controllers\Instructor\PlaceholderSectionController;
+use App\Http\Middleware\EnsureCourseInstructor;
+use App\Models\User;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\HtmlString;
 
 Route::get('/', function () {
     return view('welcome');
 })->name('home');
+
+Route::middleware('guest:web')->group(function (): void {
+    Route::get('login', [SessionController::class, 'create'])->name('login');
+    Route::post('login', [SessionController::class, 'store'])->middleware('throttle:login')->name('login.store');
+});
+Route::post('logout', [SessionController::class, 'destroy'])->middleware('auth:web')->name('logout');
+
+Route::prefix('instructor')->name('instructor.')
+    ->middleware(EnsureCourseInstructor::class)
+    ->group(function (): void {
+        Route::get('dashboard', PlaceholderSectionController::class)
+            ->defaults('section', 'dashboard')
+            ->name('dashboard');
+        Route::get('courses', PlaceholderSectionController::class)
+            ->defaults('section', 'courses')
+            ->name('courses.index');
+        Route::resource('courses', CourseController::class)->only(['create', 'store', 'edit', 'update']);
+        Route::get('courses/{course}/thumbnail', [CourseController::class, 'thumbnail'])
+            ->name('courses.thumbnail');
+        Route::get('students', PlaceholderSectionController::class)
+            ->defaults('section', 'students')
+            ->name('students.index');
+        Route::get('reviews', PlaceholderSectionController::class)
+            ->defaults('section', 'reviews')
+            ->name('reviews.index');
+        Route::get('revenue', PlaceholderSectionController::class)
+            ->defaults('section', 'revenue')
+            ->name('revenue.index');
+        Route::get('payouts', PlaceholderSectionController::class)
+            ->defaults('section', 'payouts')
+            ->name('payouts.index');
+        Route::get('profile', PlaceholderSectionController::class)
+            ->defaults('section', 'profile')
+            ->name('profile.edit');
+    });
+
+if (app()->isLocal()) {
+    Route::get('/_preview/instructor-shell', function () {
+        $previewUser = new User([
+            'name' => 'Giảng viên Learnova',
+        ]);
+        $previewUser->email_verified_at = now();
+
+        return view('layouts.instructor', [
+            'title' => 'Xem trước Shell Giảng viên',
+            'heading' => 'Khung giao diện Giảng viên (Task 0.3)',
+            'activeNav' => 'courses',
+            'user' => $previewUser,
+            'slot' => new HtmlString(
+                '<section class="rounded-panel border border-line bg-surface p-6">'
+                .'<h2 class="font-heading text-heading-3 text-ink">Vùng nội dung chính</h2>'
+                .'<p class="mt-2 text-body text-muted">Đây là khung xem trước ở môi trường local cho Task 0.3 (Shell Instructor). Các biểu mẫu và màn hình nghiệp vụ sẽ được gắn vào vùng này ở các task tiếp theo.</p>'
+                .'</section>'
+            ),
+        ]);
+    })->name('preview.instructor-shell');
+}

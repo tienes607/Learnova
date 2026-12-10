@@ -1,12 +1,24 @@
 <?php
 
+use App\Models\User;
+
 return [
+    'login_attempts_per_minute' => 5,
     'defaults' => [
-        'guard' => null,
+        'guard' => 'web',
         'passwords' => null,
     ],
-
-    'guards' => [],
-    'providers' => [],
+    'guards' => [
+        'web' => [
+            'driver' => 'session',
+            'provider' => 'users',
+        ],
+    ],
+    'providers' => [
+        'users' => [
+            'driver' => 'eloquent',
+            'model' => User::class,
+        ],
+    ],
     'passwords' => [],
 ];

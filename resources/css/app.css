@@ -1,7 +1,98 @@
 @import 'tailwindcss';
 @import '../../vendor/livewire/flux/dist/flux.css';
 
+@plugin 'daisyui' {
+    themes: false;
+    root: '[data-theme="learnova"]';
+    exclude: rootscrollgutter;
+}
+
+/* Figma 5:2. Opt in on new layouts; preserve the existing Flux scaffold. */
+@plugin 'daisyui/theme' {
+    name: 'learnova';
+    default: false;
+    prefersdark: false;
+    color-scheme: light;
+    --color-base-100: #ffffff;
+    --color-base-200: #f7f8fc;
+    --color-base-300: #dfe4ef;
+    --color-base-content: #17213b;
+    --color-primary: #4338ca;
+    --color-primary-content: #ffffff;
+    --color-secondary: #eeecff;
+    --color-secondary-content: #4338ca;
+    --color-accent: #4338ca;
+    --color-accent-content: #ffffff;
+    --color-neutral: #17213b;
+    --color-neutral-content: #ffffff;
+    --color-success: #116749;
+    --color-success-content: #ffffff;
+    --color-warning: #8a4b0c;
+    --color-warning-content: #ffffff;
+    /* Control geometry is finalized against each component in Task 0.4. */
+    --radius-selector: 0.75rem;
+    --radius-field: 0.75rem;
+    --radius-box: 0.75rem;
+    --size-selector: 0.25rem;
+    --size-field: 0.25rem;
+    --border: 1px;
+    --depth: 0;
+    --noise: 0;
+}
+
+@theme {
+    --font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-heading: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    --color-brand: #4338ca;
+    --color-ink: #17213b;
+    --color-muted: #59647a;
+    --color-canvas: #f7f8fc;
+    --color-surface: #ffffff;
+    --color-line: #dfe4ef;
+    --color-tint: #eeecff;
+    --color-payment: #a50064;
+    --radius-panel: 12px;
+    --radius-feature: 24px;
+    --radius-pill: 999px;
+    --text-display: 56px;
+    --text-display--line-height: 66px;
+    --text-display--font-weight: 700;
+    --text-heading-1: 40px;
+    --text-heading-1--line-height: 50px;
+    --text-heading-1--font-weight: 700;
+    --text-heading-2: 28px;
+    --text-heading-2--line-height: 38px;
+    --text-heading-2--font-weight: 700;
+    --text-heading-3: 20px;
+    --text-heading-3--line-height: 30px;
+    --text-heading-3--font-weight: 600;
+    --text-body-lg: 18px;
+    --text-body-lg--line-height: 28px;
+    --text-body: 16px;
+    --text-body--line-height: 26px;
+    --text-label: 14px;
+    --text-label--line-height: 22px;
+    --text-label--font-weight: 600;
+    --text-caption: 12px;
+    --text-caption--line-height: 18px;
+    --text-caption--font-weight: 500;
+}
+
 @source "../views";
+
+@layer components {
+    .learnova-control {
+        @apply block w-full rounded-lg border border-line bg-surface px-3.5 py-3.5 text-sm leading-6 text-ink placeholder:text-muted focus:border-brand focus:outline-2 focus:outline-offset-2 focus:outline-brand;
+    }
+
+    .learnova-control[aria-invalid="true"] {
+        @apply border-red-600;
+    }
+
+    .learnova-primary {
+        @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand;
+    }
+}
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../vendor/livewire/flux-pro/stubs/**/*.blade.php';
 @source '../../vendor/livewire/flux/stubs/**/*.blade.php';

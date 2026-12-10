@@ -9,7 +9,6 @@ test('home renders without a database connection', function () {
 test('starter authentication and account pages are no longer available', function (string $path) {
     $this->get($path)->assertNotFound();
 })->with([
-    '/login',
     '/register',
     '/forgot-password',
     '/reset-password/demo-token',
@@ -23,6 +22,6 @@ test('starter authentication and account pages are no longer available', functio
     '/settings/appearance',
 ]);
 
-test('the starter logout endpoint is no longer available', function () {
-    $this->post('/logout')->assertNotFound();
+test('logout requires a signed in session', function () {
+    $this->post('/logout')->assertRedirect(route('login'));
 });

@@ -2,6 +2,7 @@ FROM php:8.3-fpm
 
 WORKDIR /var/www
 
+# System dependencies required by PHP extensions
 RUN apt-get update && apt-get install -y \
     git \
     curl \
@@ -9,15 +10,34 @@ RUN apt-get update && apt-get install -y \
     libonig-dev \
     libxml2-dev \
     libzip-dev \
+    libicu-dev \
     zip \
-    unzip
+    unzip \
+    && rm -rf /var/lib/apt/lists/*
 
-RUN docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath zip gd xml
+# PHP extensions
+RUN docker-php-ext-install \
+    pdo_mysql \
+    mbstring \
+    exif \
+    pcntl \
+    bcmath \
+    zip \
+    gd \
+    xml \
+    intl
 
+# Trust only the bind-mounted Learnova repository
+RUN git config --system --add safe.directory /var/www
+
+# Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
+# Node.js 20
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
-    && apt-get install -y nodejs
+    && apt-get update \
+    && apt-get install -y nodejs \
+    && rm -rf /var/lib/apt/lists/*
 
 EXPOSE 9000
 
