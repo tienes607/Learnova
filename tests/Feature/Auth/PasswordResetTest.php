@@ -1,66 +1,138 @@
 <?php
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
-use Illuminate\Support\Facades\Notification;
-use Livewire\Volt\Volt;
+use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 
-test('reset password link screen can be rendered', function () {
-    $response = $this->get('/forgot-password');
+test('forgot password screen can be rendered', function () {
+    $response = $this->get(route('password.request'));
 
-    $response->assertStatus(200);
+    $response
+        ->assertOk()
+        ->assertSee('Quên mật khẩu?')
+        ->assertSee('Email đăng ký')
+        ->assertSee(route('login'));
 });
 
-test('reset password link can be requested', function () {
-    Notification::fake();
+test('submitting registered email redirects directly to reset password page', function () {
+    $user = User::factory()->create([
+        'email' => 'minhanh@learnova.vn',
+    ]);
 
-    $user = User::factory()->create();
+    $response = $this->post(route('password.email'), [
+        'email' => '  MinhAnh@Learnova.VN ',
+    ]);
 
-    Volt::test('auth.forgot-password')
-        ->set('email', $user->email)
-        ->call('sendPasswordResetLink');
+    $response->assertRedirect();
 
-    Notification::assertSentTo($user, ResetPassword::class);
+    $location = (string) $response->headers->get('Location');
+    expect($location)->toContain('/reset-password/')
+        ->and($location)->toContain('email=minhanh%40learnova.vn');
+
+    $this->get($location)
+        ->assertOk()
+        ->assertSee('Đặt mật khẩu mới')
+        ->assertSee('Mật khẩu mới')
+        ->assertSee('Xác nhận mật khẩu mới');
 });
 
-test('reset password screen can be rendered', function () {
-    Notification::fake();
+test('submitting unregistered email returns validation error', function () {
+    $response = $this->from(route('password.request'))->post(route('password.email'), [
+        'email' => 'unknown@learnova.vn',
+    ]);
 
-    $user = User::factory()->create();
-
-    Volt::test('auth.forgot-password')
-        ->set('email', $user->email)
-        ->call('sendPasswordResetLink');
-
-    Notification::assertSentTo($user, ResetPassword::class, function ($notification) {
-        $response = $this->get('/reset-password/'.$notification->token);
-
-        $response->assertStatus(200);
-
-        return true;
-    });
+    $response
+        ->assertRedirect(route('password.request', absolute: false))
+        ->assertSessionHasErrors([
+            'email' => 'Email này chưa được đăng ký trong hệ thống.',
+        ]);
 });
 
-test('password can be reset with valid token', function () {
-    Notification::fake();
+test('reset password screen can be rendered with valid token', function () {
+    $user = User::factory()->create([
+        'email' => 'minhanh@learnova.vn',
+    ]);
+    $token = Password::broker()->createToken($user);
 
-    $user = User::factory()->create();
+    $response = $this->get(route('password.reset', [
+        'token' => $token,
+        'email' => $user->email,
+    ]));
 
-    Volt::test('auth.forgot-password')
-        ->set('email', $user->email)
-        ->call('sendPasswordResetLink');
+    $response
+        ->assertOk()
+        ->assertSee('Đặt mật khẩu mới');
+});
 
-    Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user) {
-        $response = Volt::test('auth.reset-password', ['token' => $notification->token])
-            ->set('email', $user->email)
-            ->set('password', 'password')
-            ->set('password_confirmation', 'password')
-            ->call('resetPassword');
+test('password can be reset with valid token and new password', function () {
+    Event::fake([PasswordReset::class]);
 
-        $response
-            ->assertHasNoErrors()
-            ->assertRedirect(route('login', absolute: false));
+    $user = User::factory()->create([
+        'email' => 'minhanh@learnova.vn',
+    ]);
+    $token = Password::broker()->createToken($user);
 
-        return true;
-    });
+    $response = $this->post(route('password.update'), [
+        'token' => $token,
+        'email' => $user->email,
+        'password' => 'newpass123',
+        'password_confirmation' => 'newpass123',
+    ]);
+
+    $response
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('login', absolute: false))
+        ->assertSessionHas('status', 'Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.');
+
+    expect(Hash::check('newpass123', $user->fresh()->password))->toBeTrue();
+
+    Event::assertDispatched(PasswordReset::class);
+});
+
+test('reset password fails when new password is shorter than 6 characters', function () {
+    $user = User::factory()->create([
+        'email' => 'minhanh@learnova.vn',
+    ]);
+    $token = Password::broker()->createToken($user);
+    $resetUrl = route('password.reset', ['token' => $token, 'email' => $user->email]);
+
+    $response = $this->from($resetUrl)->post(route('password.update'), [
+        'token' => $token,
+        'email' => $user->email,
+        'password' => '12345',
+        'password_confirmation' => '12345',
+    ]);
+
+    $response
+        ->assertRedirect($resetUrl)
+        ->assertSessionHasErrors([
+            'password' => 'Mật khẩu mới phải có ít nhất 6 ký tự.',
+        ]);
+
+    expect(Hash::check('password', $user->fresh()->password))->toBeTrue();
+});
+
+test('reset password fails when confirmation password does not match', function () {
+    $user = User::factory()->create([
+        'email' => 'minhanh@learnova.vn',
+    ]);
+    $token = Password::broker()->createToken($user);
+    $resetUrl = route('password.reset', ['token' => $token, 'email' => $user->email]);
+
+    $response = $this->from($resetUrl)->post(route('password.update'), [
+        'token' => $token,
+        'email' => $user->email,
+        'password' => 'newpass123',
+        'password_confirmation' => 'mismatch123',
+    ]);
+
+    $response
+        ->assertRedirect($resetUrl)
+        ->assertSessionHasErrors([
+            'password_confirmation' => 'Xác nhận mật khẩu mới không khớp. Vui lòng nhập lại.',
+        ]);
+
+    expect(Hash::check('password', $user->fresh()->password))->toBeTrue();
 });

@@ -1,21 +1,38 @@
 <?php
 
+use App\Http\Controllers\Auth\ForgotPasswordController;
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Auth\ResetPasswordController;
 use App\Http\Controllers\Auth\VerifyEmailController;
+use App\Livewire\Actions\Logout;
 use Illuminate\Support\Facades\Route;
 use Livewire\Volt\Volt;
 
 Route::middleware('guest')->group(function () {
-    Volt::route('login', 'auth.login')
+    Route::get('login', [LoginController::class, 'create'])
         ->name('login');
 
-    Volt::route('register', 'auth.register')
+    Route::post('login', [LoginController::class, 'store'])
+        ->name('login.store');
+
+    Route::get('register', [RegisterController::class, 'create'])
         ->name('register');
 
-    Volt::route('forgot-password', 'auth.forgot-password')
+    Route::post('register', [RegisterController::class, 'store'])
+        ->name('register.store');
+
+    Route::get('forgot-password', [ForgotPasswordController::class, 'create'])
         ->name('password.request');
 
-    Volt::route('reset-password/{token}', 'auth.reset-password')
+    Route::post('forgot-password', [ForgotPasswordController::class, 'store'])
+        ->name('password.email');
+
+    Route::get('reset-password/{token}', [ResetPasswordController::class, 'create'])
         ->name('password.reset');
+
+    Route::post('reset-password', [ResetPasswordController::class, 'store'])
+        ->name('password.update');
 
 });
 
@@ -31,5 +48,5 @@ Route::middleware('auth')->group(function () {
         ->name('password.confirm');
 });
 
-Route::post('logout', App\Livewire\Actions\Logout::class)
+Route::post('logout', Logout::class)
     ->name('logout');
