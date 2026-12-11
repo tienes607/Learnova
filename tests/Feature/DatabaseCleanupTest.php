@@ -3,16 +3,14 @@
 test('home renders without a database connection', function () {
     config(['database.default' => 'unavailable']);
 
-    $this->get('/')->assertOk();
+    $this->get('/')->assertOk()
+        ->assertSee(route('login'))
+        ->assertSee(route('register'));
 });
 
 test('starter authentication and account pages are no longer available', function (string $path) {
     $this->get($path)->assertNotFound();
 })->with([
-    '/login',
-    '/register',
-    '/forgot-password',
-    '/reset-password/demo-token',
     '/verify-email',
     '/verify-email/1/demo-hash',
     '/confirm-password',
@@ -23,6 +21,6 @@ test('starter authentication and account pages are no longer available', functio
     '/settings/appearance',
 ]);
 
-test('the starter logout endpoint is no longer available', function () {
-    $this->post('/logout')->assertNotFound();
+test('guests posting to logout are directed to sign in', function () {
+    $this->post('/logout')->assertRedirectToRoute('login');
 });

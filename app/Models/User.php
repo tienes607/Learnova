@@ -23,6 +23,14 @@ class User extends Authenticatable implements FilamentUser
     use Notifiable;
     use SoftDeletes;
 
+    public const ROLE_STUDENT = 'student';
+
+    public const ROLE_INSTRUCTOR = 'instructor';
+
+    public const ROLE_ADMIN = 'admin';
+
+    public const STATUS_ACTIVE = 'active';
+
     protected $fillable = [
         'name',
         'email',
@@ -83,7 +91,7 @@ class User extends Authenticatable implements FilamentUser
 
     public function isActive(): bool
     {
-        return $this->status === 'active';
+        return $this->status === self::STATUS_ACTIVE;
     }
 
     public function isLocked(): bool

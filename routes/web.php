@@ -17,3 +17,5 @@ Route::post('/orders/{order:order_number}/payments/vnpay', [OrderPaymentControll
     ->can('viewPayment', 'order')->name('orders.payment.vnpay');
 Route::get('/payments/vnpay/ipn', [OrderPaymentController::class, 'receiveNotification'])
     ->name('payments.vnpay.ipn');
+
+require __DIR__.'/auth.php';
