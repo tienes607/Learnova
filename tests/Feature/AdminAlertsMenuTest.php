@@ -10,7 +10,7 @@ require_once __DIR__.'/../Support/ModelFixture.php';
 
 uses(DatabaseTransactions::class);
 
-test('the alerts button opens a right-side panel and loads individual alerts on demand', function () {
+test('the alerts button opens a centered dialog and loads individual alerts on demand', function () {
     $this->actingAs(User::factory()->admin()->create());
     $modal = $this->view('filament.components.topbar-alerts', [
         'unreadCount' => 3,
@@ -23,8 +23,8 @@ test('the alerts button opens a right-side panel and loads individual alerts on 
             '<template x-teleport="body">',
             'aria-labelledby="admin-alerts-modal.heading"',
             'role="dialog"',
-            'fi-modal-slide-over-from-end',
         ])
+        ->assertDontSeeHtml('fi-modal-slide-over')
         ->assertSeeTextInOrder([
             'Thông báo',
             '3',

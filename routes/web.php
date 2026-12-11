@@ -13,7 +13,7 @@ Route::get('/orders', [PurchaseHistoryController::class, 'index'])
     ->can('viewPurchaseHistory', Order::class)->name('orders.index');
 Route::get('/orders/{order:order_number}/payment', [OrderPaymentController::class, 'show'])
     ->can('viewPayment', 'order')->name('orders.payment.show');
-Route::post('/orders/{order:order_number}/payments/momo', [OrderPaymentController::class, 'store'])
-    ->can('viewPayment', 'order')->name('orders.payment.momo');
-Route::post('/payments/momo/ipn', [OrderPaymentController::class, 'receiveNotification'])
-    ->name('payments.momo.ipn');
+Route::post('/orders/{order:order_number}/payments/vnpay', [OrderPaymentController::class, 'store'])
+    ->can('viewPayment', 'order')->name('orders.payment.vnpay');
+Route::get('/payments/vnpay/ipn', [OrderPaymentController::class, 'receiveNotification'])
+    ->name('payments.vnpay.ipn');

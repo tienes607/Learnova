@@ -14,7 +14,7 @@ class OrderPolicy
             return Response::denyWithStatus(401, 'Vui lòng đăng nhập để xem lịch sử mua hàng.');
         }
 
-        return $user->role === 'student' && $user->isActive()
+        return $user->hasPermission('orders.view-own')
             ? Response::allow()
             : Response::deny();
     }
@@ -25,14 +25,14 @@ class OrderPolicy
             return Response::denyWithStatus(401, 'Vui lòng đăng nhập để xem thanh toán.');
         }
 
-        return $user->role === 'student' && $user->isActive() && $user->getKey() === $order->user_id
+        return $user->hasPermission('orders.pay-own') && $user->getKey() === $order->user_id
             ? Response::allow()
             : Response::denyAsNotFound();
     }
 
     public function viewAny(User $user): bool
     {
-        return $user->role === 'admin' && $user->isActive();
+        return $user->hasPermission('orders.manage');
     }
 
     public function view(User $user, Order $order): bool

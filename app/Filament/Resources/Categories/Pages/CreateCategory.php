@@ -4,12 +4,17 @@ namespace App\Filament\Resources\Categories\Pages;
 
 use App\Filament\Resources\Categories\CategoryResource;
 use App\Filament\Support\FormValidation;
+use App\Filament\Support\HasRecordFormActions;
+use App\Filament\Support\RemembersNewFormData;
 use App\Models\Category;
 use App\Services\ManageCategories;
 use Filament\Resources\Pages\CreateRecord;
 
 class CreateCategory extends CreateRecord
 {
+    use HasRecordFormActions;
+    use RemembersNewFormData;
+
     protected static string $resource = CategoryResource::class;
 
     /**

@@ -2,10 +2,14 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Resources\Revenue\Schemas\PayoutDestinationEntries;
 use App\Filament\Resources\Revenue\Schemas\PayoutItemsEntry;
 use App\Filament\Support\CashFlowHistoryFilters;
+use App\Filament\Support\DownloadPayoutEvidenceAction;
 use App\Models\Payout;
+use Carbon\CarbonInterface;
 use Filament\Actions\Action;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
@@ -23,7 +27,10 @@ class PayoutHistoryTableWidget extends CashFlowHistoryTableWidget
             ->heading('Lịch sử chi trả')
             ->queryStringIdentifier('payouts')
             ->query(fn (): Builder => $this->filterDateRange(Payout::query(), 'created_at')
-                ->select('id', 'instructor_id', 'payout_number', 'amount', 'status', 'external_reference', 'created_at', 'paid_at')
+                ->select([
+                    'id', 'instructor_id', 'payout_number', 'amount', 'method', 'status', 'external_reference', 'destination_snapshot',
+                    'evidence_key', 'evidence_hash', 'created_by', 'confirmed_by', 'confirmed_at', 'failure_reason', 'created_at', 'paid_at',
+                ])
                 ->when($instructorId, fn (Builder $query): Builder => $query->where('instructor_id', $instructorId))
                 ->when($instructorId === null, fn (Builder $query): Builder => $query->with('instructor:id,name'))
                 ->when($this->courseId(), fn (Builder $query): Builder => $query
@@ -75,7 +82,23 @@ class PayoutHistoryTableWidget extends CashFlowHistoryTableWidget
                     ->modalHeading(fn (Payout $record): string => 'Chi tiết lệnh chi trả '.$record->payout_number)
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Đóng')
-                    ->schema([PayoutItemsEntry::make($this->filterItems(...))]),
+                    ->schema([
+                        ...PayoutDestinationEntries::make(),
+                        TextEntry::make('created_by')->label('Người tạo lệnh')
+                            ->state(fn (Payout $record): string => $record->creator?->name ?? "Tài khoản #{$record->created_by}"),
+                        TextEntry::make('confirmed_by')->label('Người xác nhận chuyển khoản')
+                            ->visible(fn (Payout $record): bool => $record->confirmed_by !== null)
+                            ->state(fn (Payout $record): string => $record->confirmer?->name ?? "Tài khoản #{$record->confirmed_by}"),
+                        TextEntry::make('confirmed_at')->label('Thời điểm xác nhận')
+                            ->state(fn (Payout $record): ?CarbonInterface => $record->confirmed_at)
+                            ->dateTime('d/m/Y H:i', CashFlowHistoryFilters::TIMEZONE)
+                            ->visible(fn (Payout $record): bool => $record->confirmed_at !== null),
+                        TextEntry::make('failure_reason')->label('Lý do hủy hoặc thất bại')
+                            ->state(fn (Payout $record): ?string => $record->failure_reason)
+                            ->visible(fn (Payout $record): bool => filled($record->failure_reason)),
+                        PayoutItemsEntry::make($this->filterItems(...)),
+                    ]),
+                DownloadPayoutEvidenceAction::make(),
             ])
             ->defaultSort('created_at', 'desc')
             ->paginated([10, 25, 50])

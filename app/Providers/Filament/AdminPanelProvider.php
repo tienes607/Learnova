@@ -47,6 +47,7 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->spa(hasPrefetching: true)
+            ->unsavedChangesAlerts()
             ->spaUrlExceptions(['*/admin/admin-dashboard/report/*'])
             ->authenticatedRoutes(function (): void {
                 Route::get('admin-dashboard/report/{format}', AdminDashboardReportController::class)

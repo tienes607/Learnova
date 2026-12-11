@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Revenue\Pages;
 
 use App\Filament\Resources\Revenue\RevenuePolicyResource;
 use App\Filament\Support\FormValidation;
+use App\Filament\Support\HasRecordFormActions;
 use App\Models\RevenuePolicy;
 use App\Models\User;
 use App\Services\PublishRevenuePolicy;
@@ -11,6 +12,8 @@ use Filament\Resources\Pages\CreateRecord;
 
 class CreateRevenuePolicy extends CreateRecord
 {
+    use HasRecordFormActions;
+
     protected static string $resource = RevenuePolicyResource::class;
 
     protected static ?string $title = 'Tạo chính sách doanh thu';

@@ -27,7 +27,7 @@
                         <div class="flex flex-wrap items-center justify-between gap-3 sm:flex-col sm:items-end">
                             <p class="text-lg font-semibold tabular-nums">{{ number_format($order->amount, 0, ',', '.') }} ₫</p>
                             <a class="rounded text-sm font-medium underline underline-offset-4" href="{{ route('orders.payment.show', ['order' => $order->order_number]) }}">
-                                Xem thanh toán MoMo<span class="sr-only"> cho đơn {{ $order->order_number }}</span>
+                                Xem thanh toán<span class="sr-only"> cho đơn {{ $order->order_number }}</span>
                             </a>
                         </div>
                     </li>

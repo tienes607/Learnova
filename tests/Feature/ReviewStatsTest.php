@@ -2,10 +2,12 @@
 
 use App\Filament\Pages\ReviewStats;
 use App\Filament\Resources\Reviews\ReviewResource;
+use App\Filament\Widgets\FiveStarCoursesWidget;
 use App\Filament\Widgets\LowRatedCoursesWidget;
 use App\Filament\Widgets\ReviewStatsWidget;
 use App\Filament\Widgets\ReviewTrendChartWidget;
 use App\Models\Category;
+use App\Models\Course;
 use App\Models\User;
 use App\Services\ReviewStatsMetrics;
 use Carbon\Carbon;
@@ -34,8 +36,10 @@ test('admins can view the review report and its rating distribution', function (
         ->assertSee('Thống kê đánh giá')
         ->assertSee('Tổng số đánh giá')
         ->assertSee('Điểm đánh giá trung bình')
-        ->assertSee('Đánh giá 1–2 sao')
-        ->assertSee('33,3% tổng số đánh giá')
+        ->assertSeeTextInOrder([
+            'Đánh giá 1–2 sao', '1 lượt', '33,3% tổng số đánh giá',
+            'Đánh giá 5 sao', '2 lượt', '66,7% tổng số đánh giá',
+        ])
         ->assertSee('Lượt đánh giá theo thời gian')
         ->assertSee('02/11/2026 – 01/12/2026')
         ->assertSee('Xem tất cả đánh giá')
@@ -91,15 +95,53 @@ test('review report displays zero and a message when no reviews exist', function
         ->get('/admin/reports/reviews')
         ->assertSeeText('0 lượt')
         ->assertSeeText('0,0 / 5 sao')
-        ->assertSeeText('Chưa có dữ liệu đánh giá.')
+        ->assertSeeTextInOrder(['Đánh giá 5 sao', '0 lượt', 'Chưa có dữ liệu đánh giá.'])
+        ->assertDontSeeText('% tổng số đánh giá')
         ->assertSeeText('Chưa có đánh giá trong khoảng thời gian này.')
-        ->assertSeeText('Chưa có khóa học nào có đánh giá 1–2 sao trong phạm vi này.')
+        ->assertSeeTextInOrder([
+            'Khóa học có nhiều đánh giá 5 sao nhất',
+            'Chưa có khóa học nào có đánh giá 5 sao trong phạm vi này.',
+            'Khóa học có nhiều đánh giá 1–2 sao nhất',
+            'Chưa có khóa học nào có đánh giá 1–2 sao trong phạm vi này.',
+        ])
         ->assertDontSeeText('Phân bổ theo số sao');
 
-    expect((new ReviewStats)->getWidgets())->toBe([ReviewStatsWidget::class, ReviewTrendChartWidget::class, LowRatedCoursesWidget::class]);
+    expect((new ReviewStats)->getWidgets())->toBe([ReviewStatsWidget::class, ReviewTrendChartWidget::class, FiveStarCoursesWidget::class, LowRatedCoursesWidget::class]);
 });
 
-test('the low-rated course ranking links to the reviews counted under the active filters', function (): void {
+test('courses are ranked by five-star review count within the selected dates and category', function (): void {
+    $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
+    $this->actingAs(User::factory()->admin()->create());
+    $category = Category::factory()->create();
+    [$runnerUp, $leader, $fourStarsOnly] = Course::factory()->for($category)->count(3)->create();
+    $outsideCategory = Course::factory()->create();
+
+    foreach ([
+        [$runnerUp, ['rating' => 5]],
+        [$leader, ['rating' => 5]],
+        [$leader, ['rating' => 5, 'status' => 'hidden']],
+        [$runnerUp, ['rating' => 5, 'created_at' => now()->subDay()]],
+        [$runnerUp, ['rating' => 5, 'status' => 'deleted', 'deleted_at' => now()]],
+        [$fourStarsOnly, ['rating' => 4]],
+        [$outsideCategory, ['rating' => 5]],
+    ] as [$course, $review]) {
+        $enrollment = $course->enrollments()->forceCreate([
+            'user_id' => User::factory()->create()->id,
+            'enrolled_at' => now()->subWeek(),
+        ]);
+        $enrollment->review()->forceCreate($review);
+    }
+
+    Livewire::withoutLazyLoading()->test(FiveStarCoursesWidget::class, ['pageFilters' => [
+        'startDate' => '2026-12-01', 'endDate' => '2026-12-01', 'categoryId' => $category->id,
+    ]])
+        ->assertCanSeeTableRecords([$leader, $runnerUp], inOrder: true)
+        ->assertTableColumnStateSet('five_star_count', 2, $leader)
+        ->assertTableColumnStateSet('five_star_count', 1, $runnerUp)
+        ->assertCanNotSeeTableRecords([$fourStarsOnly, $outsideCategory]);
+});
+
+test('each course ranking links to the reviews counted under the active filters', function (string $route, string $ratingLabel, int $firstRating, int $secondRating): void {
     $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
     Livewire::withoutLazyLoading();
     $admin = User::factory()->admin()->create();
@@ -109,19 +151,19 @@ test('the low-rated course ranking links to the reviews counted under the active
     $leaderCourse = $leader['models']['Course'];
     $categoryId = $leader['models']['Category']->id;
 
-    $runnerUp['models']['Course']->forceFill(['title' => 'Khóa có một điểm thấp', 'category_id' => $categoryId])->saveOrFail();
-    $leaderCourse->forceFill(['title' => 'Khóa có hai điểm thấp'])->saveOrFail();
+    $runnerUp['models']['Course']->forceFill(['title' => 'Khóa học Git', 'category_id' => $categoryId])->saveOrFail();
+    $leaderCourse->forceFill(['title' => 'Khóa học Laravel'])->saveOrFail();
     $outsideCategory['models']['Course']->forceFill(['title' => 'Khóa ngoài danh mục'])->saveOrFail();
 
-    $runnerUp['root']->forceFill(['rating' => 1, 'created_at' => '2026-11-19 12:00:00', 'comment' => 'Ý kiến khóa khác'])->saveOrFail();
-    $leader['root']->forceFill(['rating' => 2, 'created_at' => '2026-11-20 23:59:59.999999', 'comment' => 'Ý kiến cuối ngày'])->saveOrFail();
-    $outsideCategory['root']->forceFill(['rating' => 2, 'created_at' => '2026-11-19 12:00:00'])->saveOrFail();
+    $runnerUp['root']->forceFill(['rating' => $firstRating, 'created_at' => '2026-11-19 12:00:00', 'comment' => 'Ý kiến khóa khác'])->saveOrFail();
+    $leader['root']->forceFill(['rating' => $secondRating, 'created_at' => '2026-11-20 23:59:59.999999', 'comment' => 'Ý kiến cuối ngày'])->saveOrFail();
+    $outsideCategory['root']->forceFill(['rating' => $secondRating, 'created_at' => '2026-11-19 12:00:00'])->saveOrFail();
 
     foreach ([
-        ['rating' => 1, 'created_at' => '2026-11-18 00:00:00', 'comment' => 'Ý kiến đã ẩn', 'status' => 'hidden'],
-        ['rating' => 1, 'created_at' => '2026-11-21 00:00:00', 'comment' => 'Ý kiến ngoài khoảng ngày'],
+        ['rating' => $firstRating, 'created_at' => '2026-11-18 00:00:00', 'comment' => 'Ý kiến đã ẩn', 'status' => 'hidden'],
+        ['rating' => $firstRating, 'created_at' => '2026-11-21 00:00:00', 'comment' => 'Ý kiến ngoài khoảng ngày'],
         ['rating' => 4, 'created_at' => '2026-11-19 12:00:00', 'comment' => 'Ý kiến bốn sao'],
-        ['rating' => 2, 'created_at' => '2026-11-19 12:00:00', 'comment' => 'Ý kiến đã gỡ', 'status' => 'deleted', 'deleted_at' => now()],
+        ['rating' => $secondRating, 'created_at' => '2026-11-19 12:00:00', 'comment' => 'Ý kiến đã gỡ', 'status' => 'deleted', 'deleted_at' => now()],
     ] as $attributes) {
         $enrollment = $leaderCourse->enrollments()->forceCreate([
             'user_id' => User::factory()->create(['role' => 'student'])->id,
@@ -132,26 +174,34 @@ test('the low-rated course ranking links to the reviews counted under the active
 
     $filters = ['startDate' => '2026-11-18', 'endDate' => '2026-11-20', 'categoryId' => $categoryId];
     $reportUrl = ReviewStats::getUrl(['filters' => $filters], panel: 'admin');
-    $courseReviewsUrl = ReviewResource::getUrl('course-low-ratings', [
+    $courseReviewsUrl = ReviewResource::getUrl($route, [
         'course' => $leaderCourse->id,
+        'reviewFilters' => $filters,
+    ], panel: 'admin');
+    $runnerUpUrl = ReviewResource::getUrl($route, [
+        'course' => $runnerUp['models']['Course']->id,
         'reviewFilters' => $filters,
     ], panel: 'admin');
 
     $this->actingAs($admin)
         ->get($reportUrl)
         ->assertOk()
-        ->assertSeeTextInOrder(['Khóa học có nhiều đánh giá 1–2 sao nhất', 'Khóa có hai điểm thấp', '2', 'Khóa có một điểm thấp', '1'])
+        ->assertSeeTextInOrder(["Khóa học có nhiều đánh giá {$ratingLabel} nhất", 'Khóa học Laravel', '2', 'Khóa học Git', '1'])
         ->assertDontSeeText('Khóa ngoài danh mục')
+        ->assertSee('href="'.e($runnerUpUrl).'"', false)
         ->assertSee('href="'.e($courseReviewsUrl).'"', false);
 
     $this->get($courseReviewsUrl)
         ->assertOk()
-        ->assertSeeTextInOrder(['Ý kiến cuối ngày', 'Ý kiến đã ẩn'])
+        ->assertSeeTextInOrder(["Đánh giá {$ratingLabel}", 'Khóa học Laravel', 'Ý kiến cuối ngày', 'Ý kiến đã ẩn'])
         ->assertDontSeeText(['Ý kiến ngoài khoảng ngày', 'Ý kiến bốn sao', 'Ý kiến đã gỡ', 'Ý kiến khóa khác'])
         ->assertSee('href="'.e($reportUrl).'"', false);
 
     $this->actingAs(User::factory()->create(['role' => 'student']))->get($courseReviewsUrl)->assertForbidden();
-});
+})->with([
+    'low ratings' => ['course-low-ratings', '1–2 sao', 1, 2],
+    'five stars' => ['course-five-star-reviews', '5 sao', 5, 5],
+]);
 
 test('quick review periods fill only the dates and retain the category', function (string $action, ?string $start, ?string $end): void {
     $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
@@ -198,7 +248,10 @@ test('review filters scope all metrics and count the entire last day', function 
             'categoryId' => $categoryId,
         ]], panel: 'admin'))
         ->assertSeeText('2,0 / 5 sao')
-        ->assertSeeText('100,0% tổng số đánh giá')
+        ->assertSeeTextInOrder([
+            'Đánh giá 1–2 sao', '1 lượt', '100,0% tổng số đánh giá',
+            'Đánh giá 5 sao', '0 lượt', '0,0% tổng số đánh giá',
+        ])
         ->assertSeeTextInOrder(['2 sao', '1 lượt (100,0%)'])
         ->assertSeeText('18/11/2026 – 20/11/2026')
         ->assertSeeText('18/11 có 0 lượt đánh giá. 19/11 có 0 lượt đánh giá. 20/11 có 1 lượt đánh giá');

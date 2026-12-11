@@ -3,7 +3,9 @@
 namespace App\Filament\Resources\Revenue\Pages;
 
 use App\Filament\Resources\Revenue\PayoutResource;
+use App\Filament\Resources\Revenue\Schemas\PayoutDestinationEntries;
 use App\Filament\Resources\Revenue\Schemas\PayoutItemsEntry;
+use App\Filament\Support\DownloadPayoutEvidenceAction;
 use App\Models\Payout;
 use App\Services\InstructorRevenueSummary;
 use App\Services\ManageInstructorPayouts;
@@ -18,8 +20,6 @@ use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ViewPayout extends ViewRecord
 {
@@ -33,23 +33,29 @@ class ViewPayout extends ViewRecord
                 ->icon(Heroicon::OutlinedEnvelope)
                 ->color('gray')
                 ->authorize('confirm')
-                ->visible(fn (Payout $record): bool => $record->isOpen())
+                ->visible(fn (Payout $record): bool => $record->isOpen() && $record->hasRegisteredDestination())
                 ->action(fn (Action $action, Payout $record, ManageInstructorPayouts $payouts) => $this->runPayoutAction(
                     $action,
                     fn () => $payouts->sendConfirmationCode(auth()->user(), $record),
                     'Đã gửi mã xác nhận qua email.',
                 )),
             Action::make('confirm_payout')
-                ->label('Xác nhận đã chi trả')
+                ->label(fn (Payout $record): string => $record->method === Payout::DEMO_WALLET ? 'Chuyển tiền demo' : 'Xác nhận đã chi trả')
                 ->icon(Heroicon::OutlinedCheckCircle)
                 ->color('success')
                 ->authorize('confirm')
-                ->visible(fn (Payout $record): bool => $record->isOpen())
-                ->modalDescription('Sau khi chuyển khoản thành công, nhập mã giao dịch, ảnh biên nhận và mã xác nhận đã gửi qua email.')
+                ->visible(fn (Payout $record): bool => $record->isOpen() && $record->hasRegisteredDestination())
+                ->modalDescription(fn (Payout $record): string => $record->method === Payout::DEMO_WALLET
+                    ? 'Nhập mã xác nhận để chuyển tiền mô phỏng từ ví Learnova sang ví giảng viên.'
+                    : 'Đối chiếu số tiền, ngân hàng và tài khoản trên biên nhận với lệnh này trước khi xác nhận.')
                 ->schema([
-                    TextInput::make('external_reference')->label('Mã giao dịch ngân hàng')->required()->trim()->maxLength(200),
+                    TextEntry::make('amount')->label('Số tiền trên lệnh')->state(fn (Payout $record): string => $record->amount)->money('VND'),
+                    ...PayoutDestinationEntries::make(),
+                    TextInput::make('external_reference')->label('Mã giao dịch ngân hàng')
+                        ->hidden(fn (Payout $record): bool => $record->method === Payout::DEMO_WALLET)->required()->trim()->maxLength(200),
                     FileUpload::make('evidence')
                         ->label('Ảnh biên nhận')
+                        ->hidden(fn (Payout $record): bool => $record->method === Payout::DEMO_WALLET)
                         ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                         ->maxSize(5120)
                         ->storeFiles(false)
@@ -58,7 +64,9 @@ class ViewPayout extends ViewRecord
                 ])
                 ->action(fn (Action $action, Payout $record, array $data, ManageInstructorPayouts $payouts) => $this->runPayoutAction(
                     $action,
-                    fn () => $payouts->confirm(auth()->user(), $record, $data['external_reference'], $data['evidence'], $data['code']),
+                    fn () => $record->method === Payout::DEMO_WALLET
+                        ? $payouts->confirmDemoWallet(auth()->user(), $record, $data['code'])
+                        : $payouts->confirm(auth()->user(), $record, $data['external_reference'], $data['evidence'], $data['code']),
                     'Đã xác nhận chi trả thành công.',
                 )),
             Action::make('cancel_payout')
@@ -67,25 +75,16 @@ class ViewPayout extends ViewRecord
                 ->color('danger')
                 ->authorize('cancel')
                 ->visible(fn (Payout $record): bool => $record->isOpen())
-                ->modalDescription('Chỉ hủy khi khoản chuyển chưa được thực hiện hoặc ngân hàng đã xác nhận giao dịch thất bại.')
+                ->modalDescription(fn (Payout $record): string => $record->method === Payout::DEMO_WALLET
+                    ? 'Hủy lệnh sẽ giải phóng phần doanh thu đang giữ cho lần chuyển ví này.'
+                    : 'Chỉ hủy khi khoản chuyển chưa được thực hiện hoặc ngân hàng đã xác nhận giao dịch thất bại.')
                 ->schema([Textarea::make('reason')->label('Lý do hủy')->required()->maxLength(1000)])
                 ->action(fn (Action $action, Payout $record, array $data, ManageInstructorPayouts $payouts) => $this->runPayoutAction(
                     $action,
                     fn () => $payouts->cancel(auth()->user(), $record, $data['reason']),
                     'Đã hủy lệnh và giải phóng số dư đang giữ.',
                 )),
-            Action::make('download_evidence')
-                ->label('Tải ảnh biên nhận')
-                ->icon(Heroicon::OutlinedArrowDownTray)
-                ->color('gray')
-                ->authorize('view')
-                ->visible(fn (Payout $record): bool => filled($record->evidence_key))
-                ->action(function (Payout $record): StreamedResponse {
-                    $disk = Storage::disk('local');
-                    abort_unless($record->evidence_key && $disk->exists($record->evidence_key), 404);
-
-                    return $disk->download($record->evidence_key);
-                }),
+            DownloadPayoutEvidenceAction::make(),
         ];
     }
 
@@ -105,7 +104,7 @@ class ViewPayout extends ViewRecord
                         ->formatStateUsing(fn (string $state, InstructorRevenueSummary $summary): string => $summary->formatAmount($state)),
                     TextEntry::make('environment')->label('Môi trường')->badge()
                         ->formatStateUsing(fn (string $state): string => $state === 'sandbox' ? 'Thử nghiệm' : 'Thực tế'),
-                    TextEntry::make('external_reference')->label('Mã giao dịch ngân hàng')->placeholder('—')->copyable(),
+                    TextEntry::make('external_reference')->label('Mã giao dịch')->placeholder('—')->copyable(),
                     TextEntry::make('failure_reason')->label('Lý do hủy hoặc thất bại')
                         ->visible(fn (Payout $record): bool => filled($record->failure_reason)),
                     TextEntry::make('creator.name')->label('Người tạo lệnh')->placeholder('—'),
@@ -118,14 +117,13 @@ class ViewPayout extends ViewRecord
                 ->columns(2)
                 ->schema([
                     TextEntry::make('method')->label('Phương thức')
-                        ->formatStateUsing(fn (string $state): string => $state === 'manual_bank_transfer' ? 'Chuyển khoản thủ công' : $state),
+                        ->formatStateUsing(fn (string $state): string => Payout::METHOD_LABELS[$state] ?? $state),
                     TextEntry::make('channel_account')->label('Tài khoản chuyển tiền'),
-                    TextEntry::make('destination_bank')->label('Ngân hàng nhận')
-                        ->state(fn (Payout $record): ?string => data_get($record->destination_snapshot, 'bank_name'))->placeholder('—'),
-                    TextEntry::make('destination_account')->label('Số tài khoản nhận')
-                        ->state(fn (Payout $record): ?string => data_get($record->destination_snapshot, 'account_number'))->placeholder('—')->copyable(),
-                    TextEntry::make('destination_holder')->label('Chủ tài khoản nhận')
-                        ->state(fn (Payout $record): ?string => data_get($record->destination_snapshot, 'account_holder'))->placeholder('—'),
+                    ...PayoutDestinationEntries::make(),
+                    TextEntry::make('legacy_destination_warning')->label('Cần đối soát')
+                        ->state('Tài khoản trên lệnh cũ chưa khớp với tài khoản giảng viên đã lưu. Kiểm tra giao dịch trước khi chuyển tiền hoặc hủy lệnh.')
+                        ->visible(fn (Payout $record): bool => $record->isOpen() && ! $record->hasRegisteredDestination())
+                        ->columnSpanFull(),
                 ]),
             PayoutItemsEntry::make()->columnSpanFull(),
         ]);

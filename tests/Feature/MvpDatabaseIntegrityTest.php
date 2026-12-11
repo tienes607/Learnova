@@ -22,7 +22,7 @@ function mvpSchemaFixture(): array
     $enrollment = DB::table('enrollments')->insertGetId($stamp + ['user_id' => $learner, 'course_id' => $course, 'enrolled_at' => $stamp['created_at']]);
     $orderData = $stamp + ['user_id' => $learner, 'instructor_id' => $instructor, 'course_id' => $course, 'purchased_revision_id' => $revision, 'course_title' => 'PHP', 'order_number' => 'ORDER-1', 'checkout_key' => 'checkout-1', 'list_price' => 5, 'discount_amount' => 0, 'amount' => 5, 'expires_at' => '2026-11-17 13:00:00.000000'];
     $order = DB::table('orders')->insertGetId($orderData);
-    $paymentData = $stamp + ['order_id' => $order, 'provider' => 'momo', 'environment' => 'sandbox', 'merchant_account' => 'merchant', 'request_id' => 'Request-A', 'provider_order_id' => 'Attempt-A', 'amount' => 5];
+    $paymentData = $stamp + ['order_id' => $order, 'provider' => 'vnpay', 'environment' => 'sandbox', 'merchant_account' => 'merchant', 'request_id' => 'Request-A', 'provider_order_id' => 'Attempt-A', 'amount' => 5];
     $payment = DB::table('payments')->insertGetId($paymentData);
     $policy = DB::table('revenue_policies')->insertGetId(['version' => 1, 'effective_from' => $stamp['created_at'], 'instructor_rate' => '0.700000', 'basis_rule' => 'net_paid_before_gateway_fee', 'fee_bearer' => 'platform', 'fee_rule' => 'platform_absorbs_gateway_fee', 'rounding_rule' => 'half_up_instructor_remainder_platform', 'waiting_period_days' => 7, 'eligibility_basis' => 'payment_verified_at', 'approved_by' => $admin, 'approved_at' => $stamp['created_at'], 'created_at' => $stamp['created_at']]);
 
@@ -146,7 +146,7 @@ test('review and audit retain their subjects and require valid data', function (
 
 test('webhook delivery is unique and cannot be applied without verification and a matched payment', function (): void {
     $f = mvpSchemaFixture();
-    $data = $f['stamp'] + ['provider' => 'momo', 'environment' => 'sandbox', 'merchant_account' => 'merchant', 'delivery_key' => str_repeat('a', 64), 'source' => 'ipn', 'payload' => '{}', 'payload_hash' => str_repeat('b', 64), 'received_at' => $f['stamp']['created_at']];
+    $data = $f['stamp'] + ['provider' => 'vnpay', 'environment' => 'sandbox', 'merchant_account' => 'merchant', 'delivery_key' => str_repeat('a', 64), 'source' => 'ipn', 'payload' => '{}', 'payload_hash' => str_repeat('b', 64), 'received_at' => $f['stamp']['created_at']];
     $notification = DB::table('payment_notifications')->insertGetId($data);
     expect(fn () => DB::table('payment_notifications')->insert($data))->toThrow(QueryException::class);
     expect(fn () => DB::table('payment_notifications')->where('id', $notification)->update(['processing_status' => 'applied', 'processed_at' => $f['stamp']['created_at']]))->toThrow(QueryException::class);

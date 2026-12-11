@@ -108,7 +108,7 @@ function modelFixture(string $target): array
                 'provider_order_id' => 'attempt-'.$key, 'amount' => '5.00',
             ],
             'PaymentNotification' => [
-                'provider' => 'momo', 'environment' => 'sandbox', 'merchant_account' => 'test-merchant',
+                'provider' => 'vnpay', 'environment' => 'sandbox', 'merchant_account' => 'test-merchant',
                 'delivery_key' => hash('sha256', $key), 'source' => 'ipn',
                 'payload' => ['fixture' => true], 'payload_hash' => str_repeat('c', 64), 'received_at' => $stamp,
             ],

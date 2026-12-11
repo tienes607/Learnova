@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Pages;
 
 use App\Filament\Resources\Users\UserResource;
+use App\Filament\Support\HasRecordFormActions;
 use App\Filament\Support\UserAccountActions;
 use App\Services\UserAccountGovernance;
 use Filament\Resources\Pages\EditRecord;
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class EditUser extends EditRecord
 {
+    use HasRecordFormActions;
+
     protected static string $resource = UserResource::class;
 
     protected function getHeaderActions(): array

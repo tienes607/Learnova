@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Filament\Resources\Revenue\Schemas;
+
+use App\Models\DemoWallet;
+use App\Models\Payout;
+use App\Models\User;
+use App\Services\InstructorRevenueSummary;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
+use Illuminate\Support\Str;
+
+class CreatePayoutForm
+{
+    public static function configure(Schema $schema, User $instructor, InstructorRevenueSummary $summary): Schema
+    {
+        $sourceAccounts = Payout::sourceAccountOptions($summary->environment());
+        $available = $summary->calculate($instructor)['available'];
+        $recipient = $instructor->payout_account;
+        $wallet = $summary->environment() === 'sandbox' ? $instructor->demoWallet : null;
+        if ($wallet !== null) {
+            $sourceAccounts = [DemoWallet::PLATFORM => 'Ví demo Learnova'] + ($recipient ? $sourceAccounts : []);
+        }
+        $useWallet = fn (Get $get): bool => $get('channel_account') === DemoWallet::PLATFORM;
+        $bankHint = $sourceAccounts === []
+            ? 'Chưa có tài khoản chuyển tiền. Hãy cấu hình tài khoản nguồn cho môi trường này.'
+            : 'Quản trị viên chuyển khoản tại ngân hàng từ tài khoản đã chọn.';
+
+        return $schema->columns(2)->components([
+            Hidden::make('request_key')->default(fn (): string => (string) Str::uuid())->required()->rules(['uuid']),
+            TextInput::make('amount')
+                ->label('Số tiền chi trả (VND)')
+                ->inputMode('numeric')
+                ->required()
+                ->rules(['regex:/^[1-9][0-9]{0,16}$/D'])
+                ->helperText('Khả dụng: '.$summary->formatAmount($available))
+                ->suffixAction(Action::make('use_available')
+                    ->label('Dùng toàn bộ')
+                    ->link()
+                    ->action(function (TextInput $component) use ($available): void {
+                        $component->state($available);
+                    })),
+            Select::make('channel_account')
+                ->label('Tài khoản chuyển tiền')
+                ->placeholder('Chọn tài khoản chuyển tiền')
+                ->options($sourceAccounts)
+                ->live()
+                ->default($wallet !== null ? DemoWallet::PLATFORM : null)
+                ->helperText(fn (Get $get): string => $useWallet($get) ? 'Chuyển số dư mô phỏng trong Learnova.' : $bankHint)
+                ->required(),
+            TextEntry::make('wallet_code')->label('Ví demo nhận tiền')->state($wallet?->code)->visible($useWallet),
+            Hidden::make('registration_id')->default($recipient['registration_id'] ?? null)->hidden($useWallet)->required()->rules(['uuid']),
+            TextInput::make('bank_name')->label('Ngân hàng nhận')->default($recipient['bank_name'] ?? null)->hidden($useWallet)->disabled()->columnSpanFull(),
+            TextInput::make('account_number')->label('Số tài khoản nhận')->default($recipient['account_number'] ?? null)->hidden($useWallet)->disabled(),
+            TextInput::make('account_holder')->label('Chủ tài khoản nhận')->default($recipient['account_holder'] ?? null)->hidden($useWallet)->disabled(),
+        ]);
+    }
+}

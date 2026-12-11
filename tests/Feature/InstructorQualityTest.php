@@ -1,6 +1,7 @@
 <?php
 
 use App\Filament\Pages\InstructorQuality;
+use App\Filament\Resources\Reviews\Pages\ViewReview;
 use App\Filament\Resources\Reviews\ReviewResource;
 use App\Models\Course;
 use App\Models\Review;
@@ -102,6 +103,20 @@ test('admins see the star distribution for public reviews of the selected instru
         '2 sao 1 lượt (33,3%)',
         '1 sao 0 lượt (0,0%)',
     );
+});
+
+test('removing a review recalculates the instructor rating from the remaining published reviews', function (): void {
+    $course = Course::factory()->create();
+    addInstructorQualityReview($course, 5);
+    $removed = addInstructorQualityReview($course, 1);
+    $this->actingAs(User::factory()->admin()->create());
+    $url = InstructorQuality::getUrl(panel: 'admin');
+
+    $this->get($url)->assertSeeTextInOrder([$course->instructor->name, '3,0 / 5']);
+    Livewire::test(ViewReview::class, ['record' => $removed->id])->callAction('delete_review');
+
+    $this->get($url)->assertSeeTextInOrder([$course->instructor->name, '5,0 / 5'])
+        ->assertDontSeeText('3,0 / 5');
 });
 
 test('admins can filter instructors by public reviews and recover from an empty search', function (): void {

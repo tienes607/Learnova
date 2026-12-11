@@ -21,7 +21,7 @@ function purchaseHistoryCourse(): Course
     return $course;
 }
 
-test('students see their own order snapshots newest first with links to the corresponding MoMo pages', function (): void {
+test('students see their own order snapshots newest first with links to the corresponding VNPAY pages', function (): void {
     $this->freezeSecond();
     $student = User::factory()->create();
     $course = purchaseHistoryCourse();
@@ -86,6 +86,17 @@ test('a student without purchases sees the empty history', function (): void {
 
 test('guests must sign in to view purchase history', function (): void {
     $this->get(route('orders.index'))->assertUnauthorized();
+});
+
+test('a locked learner loses the authenticated session before purchase history is returned', function (): void {
+    $student = User::factory()->locked()->create();
+    $order = Order::factory()->forCourse(purchaseHistoryCourse(), $student)->create();
+
+    $this->actingAs($student)->getJson(route('orders.index'))
+        ->assertForbidden()->assertJsonPath('message', 'Tài khoản của bạn đã bị khóa.')
+        ->assertDontSee($order->order_number);
+
+    $this->assertGuest();
 });
 
 test('other roles cannot open student purchase history', function (string $role): void {

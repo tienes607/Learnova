@@ -85,7 +85,7 @@ class Order extends Model
 
         return match (true) {
             $this->status === 'paid' => 'Thanh toán thành công.',
-            $payment?->status === 'succeeded' && $payment->reconciliation_status === 'required' => 'MoMo đã xác nhận giao dịch. Đơn hàng đang được đối soát.',
+            $payment?->status === 'succeeded' && $payment->reconciliation_status === 'required' => 'Cổng thanh toán đã xác nhận giao dịch. Đơn hàng đang được đối soát.',
             $payment?->status === 'failed' && $payment->verified_at !== null => 'Thanh toán thất bại.',
             $payment !== null => 'Đang xử lý thanh toán.',
             default => 'Chưa thanh toán.',

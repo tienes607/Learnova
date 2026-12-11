@@ -222,6 +222,9 @@ test('revenue details reject an invalid period or transaction type', function (a
     $this->actingAs(User::factory()->admin()->create())->get($url)->assertNotFound();
 })->with([
     'reversed dates' => [['from' => '2026-11-22']],
+    'missing start' => [['from' => '']],
+    'impossible calendar date' => [['from' => '2026-02-29']],
+    'missing end' => [['until' => '']],
     'unknown type' => [['type' => 'fees']],
 ]);
 

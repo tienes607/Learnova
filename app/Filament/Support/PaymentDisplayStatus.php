@@ -39,11 +39,11 @@ enum PaymentDisplayStatus: string implements HasColor, HasLabel
         };
     }
 
-    public static function verificationSourceLabel(string $source): string
+    public static function verificationSourceLabel(string $source, string $provider): string
     {
         return match ($source) {
-            'ipn' => 'MoMo IPN',
-            'query' => 'Truy vấn MoMo',
+            'ipn' => strtoupper($provider).' IPN',
+            'query' => 'Truy vấn '.strtoupper($provider),
             'reconciliation' => 'Đối soát',
             default => $source,
         };

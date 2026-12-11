@@ -25,11 +25,11 @@ class PayoutsTable
             ->columns([
                 TextColumn::make('payout_number')->label('Mã chi trả')->searchable()->sortable()->copyable(),
                 TextColumn::make('instructor.name')->label('Giảng viên')->searchable()->sortable(),
-                TextColumn::make('external_reference')->label('Mã giao dịch ngân hàng')->searchable()->copyable()->placeholder('—'),
+                TextColumn::make('external_reference')->label('Mã giao dịch')->searchable()->copyable()->placeholder('—'),
                 TextColumn::make('amount')->label('Số tiền')->sortable()
                     ->formatStateUsing(fn (string $state, InstructorRevenueSummary $summary): string => $summary->formatAmount($state)),
                 TextColumn::make('method')->label('Phương thức')
-                    ->formatStateUsing(fn (string $state): string => $state === 'manual_bank_transfer' ? 'Chuyển khoản thủ công' : $state),
+                    ->formatStateUsing(fn (string $state): string => Payout::METHOD_LABELS[$state] ?? $state),
                 TextColumn::make('status')
                     ->label('Trạng thái')
                     ->badge()

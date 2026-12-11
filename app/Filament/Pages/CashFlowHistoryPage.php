@@ -42,7 +42,8 @@ abstract class CashFlowHistoryPage extends Dashboard
     {
         $user = auth()->user();
 
-        return $user instanceof User && $user->isActive() && $user->role === static::$historyRole;
+        return $user instanceof User && $user->role === static::$historyRole
+            && $user->hasPermission(static::$historyRole === 'admin' ? 'payouts.manage' : 'payouts.view-own');
     }
 
     public function filtersForm(Schema $schema): Schema

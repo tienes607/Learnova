@@ -9,12 +9,12 @@ class CoursePolicy
 {
     public function viewAny(User $user): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('courses.manage');
     }
 
     public function view(User $user, Course $course): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('courses.manage');
     }
 
     public function create(User $user): bool
@@ -24,41 +24,36 @@ class CoursePolicy
 
     public function update(User $user, Course $course): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('courses.manage');
     }
 
     public function delete(User $user, Course $course): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('courses.manage');
     }
 
     public function deleteAny(User $user): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('courses.manage');
     }
 
     public function approve(User $user, Course $course): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('courses.manage');
     }
 
     public function reject(User $user, Course $course): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('courses.manage');
     }
 
     public function publish(User $user, Course $course): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('courses.manage');
     }
 
     public function unpublish(User $user, Course $course): bool
     {
-        return $this->isActiveAdmin($user);
-    }
-
-    protected function isActiveAdmin(User $user): bool
-    {
-        return $user->role === 'admin' && $user->status === 'active';
+        return $user->hasPermission('courses.manage');
     }
 }

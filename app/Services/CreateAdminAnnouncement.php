@@ -13,7 +13,7 @@ class CreateAdminAnnouncement
 {
     public function handle(User $actor, string $title, string $message): void
     {
-        abort_unless($actor->isActive() && $actor->role === 'admin', 403);
+        abort_unless($actor->hasPermission('announcements.create'), 403);
 
         DB::transaction(function () use ($actor, $title, $message): void {
             $notification = Notification::make()->title($title)->body($message)->toDatabase();

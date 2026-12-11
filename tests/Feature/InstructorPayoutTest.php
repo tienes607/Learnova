@@ -1,44 +1,69 @@
 <?php
 
+use App\Filament\Instructor\Pages\InstructorRevenueOverview;
 use App\Filament\Instructor\Widgets\InstructorRevenueSummaryWidget;
 use App\Filament\Resources\Revenue\InstructorBalanceResource;
+use App\Filament\Resources\Revenue\Pages\ListInstructorBalances;
 use App\Filament\Resources\Revenue\Pages\ViewInstructorBalance;
 use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Filament\Resources\Revenue\PayoutResource;
+use App\Filament\Widgets\PayoutHistoryTableWidget;
+use App\Models\DemoWallet;
+use App\Models\Payout;
 use App\Models\User;
 use App\Notifications\PayoutConfirmationCode;
+use App\Services\InstructorPayoutAccount;
 use App\Services\InstructorRevenueSummary;
 use App\Services\ManageInstructorPayouts;
+use App\Services\UserAccountGovernance;
+use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\Select;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\ParallelTesting;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 require_once __DIR__.'/../Support/ModelFixture.php';
 
 uses(DatabaseTransactions::class);
 
 beforeEach(function (): void {
+    config(['services.payouts.source_accounts.sandbox' => 'SOURCE-01']);
     $this->withoutVite();
     $this->travelTo(now()->setDate(2026, 11, 30));
     ParallelTesting::resolveTokenUsing(fn (): string => 'payout-'.getmypid());
     Storage::fake('local');
 });
 
-/** @return array{request_key: string, amount: string, channel_account: string, bank_name: string, account_number: string, account_holder: string} */
+/** @return array<string, Model> */
+function instructorPayoutFixture(): array
+{
+    $models = modelFixture('RevenueAllocation')['models'];
+    $models['Instructor']->forceFill(['payout_account' => [
+        'bank_name' => 'Ngân hàng kiểm thử',
+        'account_number' => '00123456789',
+        'account_holder' => 'Giảng viên kiểm thử',
+        'registration_id' => 'f1c39f2a-6e79-47f2-8a0d-617e895fbc69',
+    ]])->saveOrFail();
+
+    return $models;
+}
+
+/** @return array{request_key: string, amount: string, channel_account: string, registration_id: string} */
 function instructorPayoutData(string $amount = '2'): array
 {
     return [
         'request_key' => (string) Str::uuid(),
         'amount' => $amount,
         'channel_account' => 'SOURCE-01',
-        'bank_name' => 'Ngân hàng kiểm thử',
-        'account_number' => '00123456789',
-        'account_holder' => 'Giảng viên kiểm thử',
+        'registration_id' => 'f1c39f2a-6e79-47f2-8a0d-617e895fbc69',
     ];
 }
 
@@ -50,8 +75,108 @@ function instructorPayoutReceipt(): UploadedFile
     );
 }
 
-test('an admin reserves eligible VND from the instructor balance and duplicate submissions return the same payout', function (): void {
+test('admins can customize the balance table and inspect registered payout accounts', function (): void {
+    $fixture = instructorPayoutFixture();
+    $instructor = $fixture['Instructor'];
+    $unregistered = User::factory()->instructor()->create();
+
+    $page = Livewire::actingAs($fixture['Admin'])->test(ListInstructorBalances::class)
+        ->assertCanSeeTableRecords([$instructor, $unregistered])
+        ->assertSeeText('Quản lý cột')
+        ->assertSeeText('Ngân hàng kiểm thử •••• 6789')
+        ->assertDontSee('00123456789')
+        ->assertSeeText('Chưa đăng ký');
+
+    $columns = $page->get('tableColumns');
+    $index = array_search('recipient', array_column($columns, 'name'), true);
+    $columns[$index]['isToggled'] = false;
+    $page->call('applyTableColumnManager', $columns)->assertDontSeeText('Ngân hàng kiểm thử •••• 6789');
+
+    Livewire::test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->assertSeeText('00123456789')->assertSeeText('Giảng viên kiểm thử');
+});
+
+test('a confirmed demo transfer debits Learnova and credits only the instructors own wallet once', function (): void {
+    Notification::fake();
     $fixture = modelFixture('RevenueAllocation')['models'];
+    $instructor = $fixture['Instructor'];
+    $admin = $fixture['Admin'];
+    $platform = DemoWallet::findOrFail(DemoWallet::PLATFORM);
+    $openingBalance = (int) $platform->balance();
+    $accounts = app(InstructorPayoutAccount::class);
+    $other = $accounts->activateDemoWallet(User::factory()->instructor()->create());
+
+    Livewire::actingAs($instructor)->test(InstructorRevenueOverview::class)
+        ->callAction('activate_demo_wallet')->assertNotified('Đã kích hoạt ví demo.')
+        ->assertActionHidden('activate_demo_wallet');
+    $wallet = $accounts->activateDemoWallet($instructor);
+    expect($instructor->demoWallet()->count())->toBe(1);
+
+    $data = ['amount' => '3', 'channel_account' => DemoWallet::PLATFORM, 'request_key' => (string) Str::uuid()];
+    Livewire::actingAs($admin)->test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->mountAction('create_payout')->assertMountedActionModalSee($wallet->code)
+        ->assertActionDataSet(['channel_account' => DemoWallet::PLATFORM])
+        ->setActionData($data)->callMountedAction()->assertHasNoActionErrors()->assertNotified('Đã tạo lệnh chi trả.');
+    $payout = $instructor->payouts()->sole();
+    $payouts = app(ManageInstructorPayouts::class);
+    expect($payout->method)->toBe(Payout::DEMO_WALLET)
+        ->and($payouts->create($admin, $instructor, $data)->id)->toBe($payout->id)
+        ->and($payout->destination_snapshot)->toBe(['wallet_code' => $wallet->code])
+        ->and((int) $platform->balance())->toBe($openingBalance)
+        ->and((int) $wallet->balance())->toBe(0);
+
+    $page = Livewire::test(ViewPayout::class, ['record' => $payout->id])->callAction('send_confirmation_code');
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+    expect(fn () => $payouts->confirm($admin, $payout, 'BANK-01', instructorPayoutReceipt(), $code))
+        ->toThrow(DomainException::class, 'thao tác chuyển ví');
+    $page->callAction('confirm_payout', data: ['code' => $code])
+        ->assertHasNoActionErrors()->assertNotified('Đã xác nhận chi trả thành công.');
+    expect(fn () => $payouts->confirmDemoWallet($admin, $payout, $code))->toThrow(DomainException::class);
+    expect((int) $platform->balance())->toBe($openingBalance - 3)
+        ->and((int) $wallet->balance())->toBe(3)->and((int) $other->balance())->toBe(0)
+        ->and(app(InstructorRevenueSummary::class)->calculate($instructor)['available'])->toBe('1');
+    $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'succeeded', 'external_reference' => 'DEMO-'.$payout->payout_number]);
+    Livewire::actingAs($instructor)->test(InstructorRevenueOverview::class)
+        ->assertSeeText($wallet->code)->assertSeeText('Số dư mô phỏng 3 ₫')->assertDontSeeText($other->code);
+});
+
+test('demo transfers require an active sandbox recipient and enough funds in the platform wallet', function (): void {
+    Notification::fake();
+    $fixture = modelFixture('FinancialAdjustment')['models'];
+    $admin = $fixture['Admin'];
+    $instructor = $fixture['Instructor'];
+    $service = app(ManageInstructorPayouts::class);
+    $accounts = app(InstructorPayoutAccount::class);
+    $data = ['amount' => '2', 'channel_account' => DemoWallet::PLATFORM, 'request_key' => (string) Str::uuid()];
+    expect(fn () => $accounts->activateDemoWallet($admin))->toThrow(HttpException::class);
+    expect(fn () => $service->create($admin, $instructor, $data))->toThrow(DomainException::class, 'kích hoạt');
+    $wallet = $accounts->activateDemoWallet($instructor);
+    $this->app->detectEnvironment(fn (): string => 'production');
+    expect(fn () => $accounts->activateDemoWallet($instructor))->toThrow(HttpException::class);
+    expect(fn () => $service->create($admin, $instructor, $data))->toThrow(DomainException::class, 'thử nghiệm');
+    $this->app->detectEnvironment(fn (): string => 'testing');
+
+    $platform = DemoWallet::findOrFail(DemoWallet::PLATFORM);
+    $openingBalance = (int) $platform->balance();
+    $extra = $openingBalance + 1;
+    $fixture['FinancialAdjustment']->forceFill(['kind' => 'manual', 'instructor_delta' => $extra, 'basis_delta' => $extra])->save();
+    $payout = $service->create($admin, $instructor, [...$data, 'amount' => (string) $extra]);
+    $service->sendConfirmationCode($admin, $payout);
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+    $instructor->forceFill(['payouts_blocked' => true])->save();
+    expect(fn () => $service->confirmDemoWallet($admin, $payout, $code))->toThrow(DomainException::class, 'hạn chế');
+    $instructor->forceFill(['payouts_blocked' => false])->save();
+    $fixture['Payment']->forceFill(['reconciliation_status' => 'required'])->save();
+    expect(fn () => $service->confirmDemoWallet($admin, $payout, $code))->toThrow(DomainException::class, 'đủ điều kiện');
+    $fixture['Payment']->forceFill(['reconciliation_status' => 'none'])->save();
+    expect(fn () => $service->confirmDemoWallet($admin, $payout, $code))->toThrow(DomainException::class, 'không đủ số dư');
+    expect($payout->refresh()->status)->toBe('requested');
+    $service->cancel($admin, $payout, 'Hủy lệnh thử nghiệm');
+    expect((int) $platform->balance())->toBe($openingBalance)->and((int) $wallet->balance())->toBe(0);
+});
+
+test('an admin reserves eligible VND from the instructor balance and duplicate submissions return the same payout', function (): void {
+    $fixture = instructorPayoutFixture();
     $admin = $fixture['Admin'];
     $instructor = $fixture['Instructor'];
     $this->actingAs($admin);
@@ -84,7 +209,7 @@ test('an admin reserves eligible VND from the instructor balance and duplicate s
         'allocation_id' => $fixture['RevenueAllocation']->id,
         'amount' => '3.00',
     ]);
-    $this->assertDatabaseHas('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.created']);
+    $this->assertDatabaseHas('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.created', 'correlation_key' => $instructor->payout_account['registration_id']]);
 
     $service = app(ManageInstructorPayouts::class);
     expect($service->create($admin, $instructor, $data)->id)->toBe($payout->id);
@@ -95,7 +220,191 @@ test('an admin reserves eligible VND from the instructor balance and duplicate s
     expect($instructor->payouts()->count())->toBe(1);
 });
 
+test('the form shows the registered recipient and reserves the entire balance to that account', function (): void {
+    $fixture = instructorPayoutFixture();
+    $instructor = $fixture['Instructor'];
+
+    Livewire::actingAs($fixture['Admin'])->test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->mountAction('create_payout')
+        ->assertFormFieldExists('channel_account', fn (Select $field): bool => $field->getOptions()['SOURCE-01'] === 'SOURCE-01')
+        ->assertActionDataSet(['bank_name' => 'Ngân hàng kiểm thử', 'account_number' => '00123456789', 'account_holder' => 'Giảng viên kiểm thử'])
+        ->set('mountedActions.0.data.channel_account', 'SOURCE-01')
+        ->callAction(TestAction::make('use_available')->schemaComponent('amount'))
+        ->assertActionDataSet(['amount' => '4'])
+        ->callMountedAction()
+        ->assertNotified('Đã tạo lệnh chi trả.');
+
+    $payout = $instructor->payouts()->sole();
+    expect($payout->destination_snapshot)->toBe($instructor->payout_account)
+        ->and($payout->channel_account)->toBe('SOURCE-01')
+        ->and($payout->amount)->toBe('4.00');
+});
+
+test('payout creation uses the registered account even when the input contains different recipient details', function (): void {
+    $fixture = instructorPayoutFixture();
+    $instructor = $fixture['Instructor'];
+    $service = app(ManageInstructorPayouts::class);
+    $data = [...instructorPayoutData(), 'bank_name' => 'Other bank', 'account_number' => '999999', 'account_holder' => 'Other holder'];
+    $payout = $service->create($fixture['Admin'], $instructor, $data);
+    $original = $instructor->payout_account;
+    $instructor->forceFill(['payout_account' => [...$original, 'account_number' => '0066', 'registration_id' => (string) Str::uuid()]])->saveOrFail();
+
+    expect($payout->refresh()->destination_snapshot)->toBe($original)
+        ->and($service->create($fixture['Admin'], $instructor, $data)->id)->toBe($payout->id);
+    expect(fn () => $service->create($fixture['Admin'], $instructor, [...$data, 'registration_id' => $instructor->payout_account['registration_id']]))
+        ->toThrow(DomainException::class, 'Lệnh này đã được tạo');
+    expect(fn () => $service->create($fixture['Admin'], $instructor, instructorPayoutData()))
+        ->toThrow(DomainException::class, 'Tài khoản nhận đã thay đổi');
+    expect($instructor->payouts()->count())->toBe(1);
+});
+
+test('a payout requires a saved recipient even with previous payout history', function (): void {
+    $fixture = modelFixture('PayoutItem')['models'];
+    $instructor = $fixture['Instructor'];
+    $admin = $fixture['Admin'];
+    $service = app(ManageInstructorPayouts::class);
+
+    Livewire::actingAs($admin)->test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->assertSee('Chờ giảng viên lưu tài khoản nhận tiền')
+        ->assertActionHidden('create_payout');
+    expect(fn () => $service->create($admin, $instructor, instructorPayoutData()))
+        ->toThrow(DomainException::class, 'chưa lưu tài khoản');
+    expect(fn () => $service->sendConfirmationCode($admin, $fixture['Payout']))
+        ->toThrow(DomainException::class, 'Cần đối soát');
+    expect($instructor->payouts()->count())->toBe(1);
+});
+
+test('an instructor can save a payout account immediately without email and the registration is audited', function (): void {
+    Notification::fake();
+    $instructor = User::factory()->instructor()->create();
+    app(UserAccountGovernance::class)->updateProfile(User::factory()->admin()->create(), $instructor, [
+        'email' => 'updated@example.test',
+        'payout_account' => ['account_number' => '999'],
+    ]);
+    expect($instructor->refresh()->payout_account)->toBeNull();
+    $recipient = ['bank_name' => 'ACB', 'account_number' => '0009876543', 'account_holder' => 'Nguyen An'];
+
+    Livewire::actingAs($instructor)->test(InstructorRevenueOverview::class)
+        ->callAction('payout_account', data: $recipient)
+        ->assertHasNoActionErrors()
+        ->assertNotified('Đã lưu tài khoản nhận tiền.')
+        ->assertActionDoesNotExist('confirm_payout_account');
+    Notification::assertNothingSent();
+    expect($instructor->refresh()->payout_account)->toMatchArray($recipient)
+        ->and($instructor->pending_payout_account)->toBeNull();
+    $log = $instructor->performedAuditLogs()->where('action', 'payout_account.saved')->sole();
+    expect($log->after_data)->toMatchArray(['account_last_four' => '6543', 'bank_name' => 'ACB', 'registration_id' => $instructor->payout_account['registration_id']])
+        ->not->toHaveKey('account_number');
+});
+
+test('saving a new account applies it to future payouts and preserves the recipient of an open payout', function (): void {
+    $fixture = instructorPayoutFixture();
+    $instructor = $fixture['Instructor'];
+    $original = $instructor->payout_account;
+    $payouts = app(ManageInstructorPayouts::class);
+    $open = $payouts->create($fixture['Admin'], $instructor, instructorPayoutData());
+    $instructor->forceFill(['pending_payout_account' => ['recipient' => [...$original, 'account_number' => '00111']]])->saveOrFail();
+    $recipient = ['bank_name' => 'ACB', 'account_number' => '00099', 'account_holder' => 'Nguyen An'];
+    $page = Livewire::actingAs($instructor)->test(InstructorRevenueOverview::class);
+
+    $page->callAction('payout_account', data: $recipient)->assertHasNoActionErrors();
+    $saved = $instructor->refresh()->payout_account;
+    expect($saved)->toMatchArray($recipient);
+    expect($saved['registration_id'])->not->toBe($original['registration_id']);
+    expect($instructor->pending_payout_account)->toBeNull();
+    expect($open->refresh()->destination_snapshot)->toBe($original);
+
+    $page->callAction('payout_account', data: $recipient)->assertHasNoActionErrors();
+    $newPayout = $payouts->create($fixture['Admin'], $instructor, [...instructorPayoutData(), 'registration_id' => $saved['registration_id']]);
+    expect($newPayout->destination_snapshot)->toBe($saved);
+    expect($instructor->performedAuditLogs()->where('action', 'payout_account.saved')->count())->toBe(1);
+});
+
+test('bank account changes are limited to active instructors', function (string $role, string $status): void {
+    $user = User::factory()->create(['role' => $role, 'status' => $status]);
+    $accounts = app(InstructorPayoutAccount::class);
+
+    expect(fn () => $accounts->save($user, ['bank_name' => 'ACB', 'account_number' => '123', 'account_holder' => 'An']))
+        ->toThrow(HttpException::class);
+    expect($user->refresh()->payout_account)->toBeNull();
+})->with([['admin', 'active'], ['student', 'active'], ['instructor', 'locked']]);
+
+test('a legacy transfer can be settled only when its recorded recipient matches the registered account', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $admin = $fixture['Admin'];
+    $instructor = $fixture['Instructor'];
+    $service = app(ManageInstructorPayouts::class);
+    $payout = $service->create($admin, $instructor, instructorPayoutData());
+    $legacy = $payout->destination_snapshot;
+    unset($legacy['registration_id']);
+    $payout->forceFill(['destination_snapshot' => $legacy])->saveOrFail();
+
+    $service->sendConfirmationCode($admin, $payout);
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+    $registered = $instructor->payout_account;
+    $instructor->forceFill(['payout_account' => [...$registered, 'account_number' => '0099']])->saveOrFail();
+    expect(fn () => $service->confirm($admin, $payout, 'LEGACY-01', instructorPayoutReceipt(), $code))
+        ->toThrow(DomainException::class, 'Cần đối soát');
+    expect($payout->refresh()->status)->toBe('requested');
+
+    $instructor->forceFill(['payout_account' => $registered])->saveOrFail();
+    $service->confirm($admin, $payout, 'LEGACY-01', instructorPayoutReceipt(), $code);
+    expect($payout->refresh()->status)->toBe('succeeded')
+        ->and($payout->destination_snapshot)->toBe($legacy);
+});
+
+test('the source account dropdown includes accounts from successful payouts in the current environment', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $admin = $fixture['Admin'];
+    $instructor = $fixture['Instructor'];
+    $service = app(ManageInstructorPayouts::class);
+    $payout = $service->create($admin, $instructor, instructorPayoutData('1'));
+    config(['services.payouts.source_accounts.sandbox' => '']);
+    $this->actingAs($admin);
+    $openForm = fn () => Livewire::test(ViewInstructorBalance::class, ['record' => $instructor->id])->mountAction('create_payout');
+
+    $openForm()->assertMountedActionModalDontSee('SOURCE-01')
+        ->assertMountedActionModalSee('Chưa có tài khoản chuyển tiền.');
+    $service->sendConfirmationCode($admin, $payout);
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+    $service->confirm($admin, $payout, 'BANK-SOURCE', instructorPayoutReceipt(), $code);
+    $openForm()->assertMountedActionModalSee('SOURCE-01');
+
+    $payout->forceFill(['environment' => 'production'])->saveOrFail();
+    $openForm()->assertMountedActionModalDontSee('SOURCE-01');
+});
+
+test('an account configured only for production cannot reserve sandbox funds', function (): void {
+    config(['services.payouts.source_accounts.production' => 'PRODUCTION-01']);
+    $fixture = instructorPayoutFixture();
+    $instructor = $fixture['Instructor'];
+    $data = [...instructorPayoutData(), 'channel_account' => 'PRODUCTION-01'];
+
+    Livewire::actingAs($fixture['Admin'])->test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->callAction('create_payout', data: $data)
+        ->assertHasActionErrors(['channel_account']);
+
+    expect(fn () => app(ManageInstructorPayouts::class)->create($fixture['Admin'], $instructor, $data))
+        ->toThrow(DomainException::class, 'chọn tài khoản chuyển tiền trong danh sách');
+    expect($instructor->payouts()->exists())->toBeFalse();
+});
+
+test('an invalid bank account number leaves the saved recipient intact', function (): void {
+    $instructor = instructorPayoutFixture()['Instructor'];
+    $original = $instructor->payout_account;
+
+    Livewire::actingAs($instructor)->test(InstructorRevenueOverview::class)
+        ->callAction('payout_account', data: ['bank_name' => 'ACB', 'account_number' => '12x', 'account_holder' => 'An'])
+        ->assertHasActionErrors(['account_number' => 'regex']);
+
+    expect($instructor->refresh()->payout_account)->toBe($original);
+});
+
 test('payout eligibility excludes held and sandbox funds in the wrong environment and applies effective adjustments', function (): void {
+    $platform = DemoWallet::findOrFail(DemoWallet::PLATFORM);
+    $openingBalance = (int) $platform->balance();
     $fixture = modelFixture('FinancialAdjustment')['models'];
     $instructor = $fixture['Instructor'];
     $allocation = $fixture['RevenueAllocation'];
@@ -115,10 +424,13 @@ test('payout eligibility excludes held and sandbox funds in the wrong environmen
 
     $fixture['Payment']->forceFill(['reconciliation_status' => 'none', 'environment' => 'production'])->save();
     expect($summary->calculate($instructor)['available'])->toBe('0');
+    expect((int) $platform->balance())->toBe($openingBalance);
+    $fixture['Payment']->forceFill(['environment' => 'sandbox', 'provider' => 'momo'])->save();
+    expect((int) $platform->balance())->toBe($openingBalance);
 });
 
 test('the instructor dashboard hides an unreliable balance and restores it after the allocation is corrected', function (): void {
-    $fixture = modelFixture('RevenueAllocation')['models'];
+    $fixture = instructorPayoutFixture();
     $orderInstructor = $fixture['Instructor'];
     $allocationInstructor = User::factory()->instructor()->create();
     $fixture['RevenueAllocation']->forceFill(['instructor_id' => $allocationInstructor->id])->saveOrFail();
@@ -136,7 +448,7 @@ test('the instructor dashboard hides an unreliable balance and restores it after
 });
 
 test('an instructor blocked after loading the page cannot reserve a payout', function (): void {
-    $fixture = modelFixture('RevenueAllocation')['models'];
+    $fixture = instructorPayoutFixture();
     $instructor = $fixture['Instructor'];
     $service = app(ManageInstructorPayouts::class);
 
@@ -148,7 +460,7 @@ test('an instructor blocked after loading the page cannot reserve a payout', fun
 });
 
 test('a mislinked allocation hides the balance and blocks new payouts for both instructors', function (): void {
-    $fixture = modelFixture('RevenueAllocation')['models'];
+    $fixture = instructorPayoutFixture();
     $instructor = $fixture['Instructor'];
     $otherInstructor = User::factory()->instructor()->create();
     $fixture['RevenueAllocation']->forceFill(['instructor_id' => $otherInstructor->id])->save();
@@ -173,7 +485,7 @@ test('a mislinked allocation hides the balance and blocks new payouts for both i
 
 test('the creator confirms a transfer with an emailed code and receipt and the ledger records it once', function (): void {
     Notification::fake();
-    $fixture = modelFixture('RevenueAllocation')['models'];
+    $fixture = instructorPayoutFixture();
     $admin = $fixture['Admin'];
     $instructor = $fixture['Instructor'];
     $this->actingAs($admin);
@@ -209,6 +521,14 @@ test('the creator confirms a transfer with an emailed code and receipt and the l
         ->and(hash('sha256', Storage::disk('local')->get($payout->evidence_key)))->toBe($payout->evidence_hash);
 
     $page->callAction('download_evidence')->assertFileDownloaded();
+    $download = TestAction::make('download_evidence')->table($payout);
+    Livewire::actingAs($instructor)->test(PayoutHistoryTableWidget::class)->callAction($download)->assertFileDownloaded();
+    $other = User::factory()->instructor()->create();
+    expect(Gate::forUser($other)->denies('downloadEvidence', $payout))->toBeTrue();
+    Livewire::actingAs($other)->test(PayoutHistoryTableWidget::class)->mountAction($download)->assertActionNotMounted($download);
+
+    Storage::disk('local')->put($payout->evidence_key, 'different receipt');
+    Livewire::actingAs($instructor)->test(PayoutHistoryTableWidget::class)->mountAction($download)->assertStatus(409);
     $this->assertDatabaseHas('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.confirmed']);
 
     $balance = app(InstructorRevenueSummary::class)->calculate($instructor);
@@ -221,7 +541,7 @@ test('the creator confirms a transfer with an emailed code and receipt and the l
 });
 
 test('cancelling a failed bank transfer makes the reserved amount available again', function (): void {
-    $fixture = modelFixture('RevenueAllocation')['models'];
+    $fixture = instructorPayoutFixture();
     $admin = $fixture['Admin'];
     $instructor = $fixture['Instructor'];
     $this->actingAs($admin);
@@ -252,7 +572,7 @@ test('cancelling a failed bank transfer makes the reserved amount available agai
 
 test('the same bank reference cannot complete two payouts for the same source account', function (): void {
     Notification::fake();
-    $fixture = modelFixture('RevenueAllocation')['models'];
+    $fixture = instructorPayoutFixture();
     $admin = $fixture['Admin'];
     $instructor = $fixture['Instructor'];
     $service = app(ManageInstructorPayouts::class);
@@ -274,8 +594,93 @@ test('the same bank reference cannot complete two payouts for the same source ac
     $this->assertDatabaseMissing('audit_logs', ['payout_id' => $second->id, 'action' => 'payout.confirmed']);
 });
 
+test('a payout rejects invalid VND amounts without reserving any balance', function (string $amount): void {
+    $fixture = instructorPayoutFixture();
+    $instructor = $fixture['Instructor'];
+
+    expect(fn () => app(ManageInstructorPayouts::class)->create($fixture['Admin'], $instructor, instructorPayoutData($amount)))
+        ->toThrow(DomainException::class, 'Nhập số tiền chi trả hợp lệ theo VND nguyên.');
+
+    $this->assertDatabaseMissing('payouts', ['instructor_id' => $instructor->id]);
+    $this->assertDatabaseMissing('payout_items', ['allocation_id' => $fixture['RevenueAllocation']->id]);
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor)['available'])->toBe('4');
+})->with(['zero' => '0', 'negative' => '-1', 'fractional dong' => '1.5', 'too many digits' => '100000000000000000']);
+
+test('a confirmation code expires after ten minutes and a newly issued code can settle the reservation', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $admin = $fixture['Admin'];
+    $service = app(ManageInstructorPayouts::class);
+    $payout = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $service->sendConfirmationCode($admin, $payout);
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+
+    $this->travel(10)->minutes();
+    expect(fn () => $service->confirm($admin, $payout, 'BANK-001', instructorPayoutReceipt(), $code))
+        ->toThrow(DomainException::class, 'Mã xác nhận sai hoặc đã hết hạn.');
+
+    $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'requested', 'evidence_key' => null, 'paid_at' => null]);
+    $this->assertDatabaseMissing('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.confirmed']);
+    expect(Storage::disk('local')->allFiles('payout-evidence/'.$payout->id))->toBe([]);
+
+    $service->sendConfirmationCode($admin, $payout);
+    $newCode = Notification::sent($admin, PayoutConfirmationCode::class)->last()->code;
+    $service->confirm($admin, $payout, 'BANK-001', instructorPayoutReceipt(), $newCode);
+    $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'succeeded', 'external_reference' => 'BANK-001']);
+});
+
+test('requests for payout codes are limited per admin and resume after one minute', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $admin = $fixture['Admin'];
+    $service = app(ManageInstructorPayouts::class);
+    $first = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $second = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    for ($attempt = 0; $attempt < 3; $attempt++) {
+        $service->sendConfirmationCode($admin, $first);
+    }
+
+    expect(fn () => $service->sendConfirmationCode($admin, $second))
+        ->toThrow(DomainException::class, 'Đã gửi quá nhiều mã.');
+    Notification::assertSentToTimes($admin, PayoutConfirmationCode::class, 3);
+
+    $this->travel(60)->seconds();
+    $service->sendConfirmationCode($admin, $second);
+    Notification::assertSentToTimes($admin, PayoutConfirmationCode::class, 4);
+});
+
+test('a code issued for one payout cannot confirm another reservation by the same admin', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $admin = $fixture['Admin'];
+    $service = app(ManageInstructorPayouts::class);
+    $first = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $second = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $service->sendConfirmationCode($admin, $first);
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+
+    expect(fn () => $service->confirm($admin, $second, 'BANK-002', instructorPayoutReceipt(), $code))
+        ->toThrow(DomainException::class, 'Mã xác nhận sai hoặc đã hết hạn.');
+
+    $this->assertDatabaseHas('payouts', ['id' => $second->id, 'status' => 'requested', 'external_reference' => null]);
+    $this->assertDatabaseMissing('audit_logs', ['payout_id' => $second->id, 'action' => 'payout.confirmed']);
+    expect(Storage::disk('local')->allFiles('payout-evidence/'.$second->id))->toBe([]);
+});
+
+test('held revenue first becomes available at the eligibility timestamp', function (): void {
+    $fixture = instructorPayoutFixture();
+    $eligibleAt = $fixture['RevenueAllocation']->eligible_at;
+    $summary = app(InstructorRevenueSummary::class);
+
+    $this->travelTo($eligibleAt->copy()->subSecond());
+    expect($summary->calculate($fixture['Instructor'])['available'])->toBe('0');
+
+    $this->travelTo($eligibleAt);
+    expect($summary->calculate($fixture['Instructor'])['available'])->toBe('4');
+});
+
 test('only an active admin can manage payouts and only the creator can request a confirmation code', function (): void {
-    $fixture = modelFixture('RevenueAllocation')['models'];
+    $fixture = instructorPayoutFixture();
     $service = app(ManageInstructorPayouts::class);
     $instructor = $fixture['Instructor'];
     $admin = $fixture['Admin'];

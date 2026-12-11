@@ -2,7 +2,8 @@
 
 namespace App\Filament\Resources\Reviews\Tables;
 
-use App\Filament\Resources\Reviews\Pages\ListCourseLowRatedReviews;
+use App\Filament\Resources\Reviews\Pages\ListCourseFiveStarReviews;
+use App\Filament\Resources\Reviews\Pages\ListCourseRatedReviews;
 use App\Models\Review;
 use App\Models\User;
 use Filament\Actions\Action;
@@ -15,6 +16,7 @@ use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
 
 class ReviewsTable
 {
@@ -92,7 +94,7 @@ class ReviewsTable
                             ->withTrashed()
                             ->where('instructor_id', $instructorId)),
                     ))
-                    ->hiddenOn(ListCourseLowRatedReviews::class),
+                    ->hiddenOn(ListCourseRatedReviews::class),
 
                 SelectFilter::make('course')
                     ->label('Khóa học')
@@ -100,7 +102,7 @@ class ReviewsTable
                     ->relationship('enrollment.course', 'title', fn (Builder $query): Builder => $query->withTrashed())
                     ->searchable()
                     ->preload()
-                    ->hiddenOn(ListCourseLowRatedReviews::class),
+                    ->hiddenOn(ListCourseRatedReviews::class),
 
                 SelectFilter::make('rating')
                     ->label('Số sao')
@@ -111,7 +113,8 @@ class ReviewsTable
                         3 => '3 sao',
                         4 => '4 sao',
                         5 => '5 sao',
-                    ]),
+                    ])
+                    ->hiddenOn(ListCourseFiveStarReviews::class),
 
                 SelectFilter::make('status')
                     ->label('Trạng thái')
@@ -138,6 +141,7 @@ class ReviewsTable
                         ->modalSubmitActionLabel('Xóa')
                         ->visible(fn (Review $record): bool => $record->deleted_at === null)
                         ->action(function (Review $record): void {
+                            Gate::authorize('delete', $record);
                             $record->removeForViolation();
                             Notification::make()
                                 ->title('Đã xóa review vi phạm thành công.')

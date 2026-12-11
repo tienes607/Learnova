@@ -9,9 +9,11 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 
 class User extends Authenticatable implements FilamentUser
 {
@@ -34,6 +36,9 @@ class User extends Authenticatable implements FilamentUser
     protected $hidden = [
         'password',
         'remember_token',
+        'payout_contact_email',
+        'payout_account',
+        'pending_payout_account',
     ];
 
     protected $dateFormat = 'Y-m-d H:i:s.u';
@@ -42,6 +47,8 @@ class User extends Authenticatable implements FilamentUser
     {
         return [
             'payouts_blocked' => 'boolean',
+            'payout_account' => 'encrypted:array',
+            'pending_payout_account' => 'encrypted:array',
             'email_verified_at' => 'immutable_datetime',
             'deleted_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
@@ -59,11 +66,19 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->status === 'active' && match ($panel->getId()) {
-            'admin' => $this->role === 'admin',
-            'instructor' => $this->role === 'instructor',
+        return match ($panel->getId()) {
+            'admin' => $this->hasPermission('panel.admin'),
+            'instructor' => $this->hasPermission('panel.instructor'),
             default => false,
         };
+    }
+
+    public function hasPermission(string $permission): bool
+    {
+        return $this->isActive() && DB::table('role_permissions')
+            ->where('role', $this->role)
+            ->where('permission', $permission)
+            ->exists();
     }
 
     public function isActive(): bool
@@ -78,12 +93,12 @@ class User extends Authenticatable implements FilamentUser
 
     public function canEditCourses(): bool
     {
-        return $this->role === 'instructor' && $this->isActive();
+        return $this->hasPermission('courses.teach');
     }
 
     public function canReceivePayouts(): bool
     {
-        return $this->role === 'instructor' && $this->isActive() && ! $this->payouts_blocked;
+        return $this->hasPermission('payouts.receive') && ! $this->payouts_blocked;
     }
 
     public function taughtCourses(): HasMany
@@ -165,6 +180,16 @@ class User extends Authenticatable implements FilamentUser
     public function approvedAdjustments(): HasMany
     {
         return $this->hasMany(FinancialAdjustment::class, 'approved_by', 'id');
+    }
+
+    public function demoWallet(): HasOne
+    {
+        return $this->hasOne(DemoWallet::class, 'instructor_id');
+    }
+
+    public function hasPayoutDestination(): bool
+    {
+        return $this->payout_account !== null || (! app()->isProduction() && $this->demoWallet !== null);
     }
 
     public function payouts(): HasMany

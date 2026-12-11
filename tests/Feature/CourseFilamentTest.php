@@ -424,6 +424,44 @@ test('approve and reject fail cleanly when course or pending submission no longe
         ->toThrow(InvalidArgumentException::class, 'Khóa học không còn tồn tại hoặc đã thay đổi.');
 });
 
+test('a stale approval cannot publish a rejected submission or approve the replacement submission', function (): void {
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create(['status' => 'draft']);
+    $revision = CourseRevision::factory()->for($course)->create();
+    $attributes = ['submitted_by' => $course->instructor_id, 'status' => 'pending', 'submitted_at' => now()];
+    $original = $course->submissions()->forceCreate([...$attributes, 'revision_id' => $revision->id]);
+    $service = app(CourseGovernance::class);
+    $service->reject($admin, $course, 'Cần cập nhật bài học.', $original);
+    $replacement = $course->submissions()->forceCreate([
+        ...$attributes, 'revision_id' => CourseRevision::factory()->for($course)->create()->id,
+    ]);
+    Notification::fake();
+
+    expect(fn () => $service->approve($admin, $course, $original))
+        ->toThrow(InvalidArgumentException::class, 'Khóa học không còn tồn tại hoặc đã thay đổi.');
+
+    $this->assertDatabaseHas('course_submissions', ['id' => $original->id, 'status' => 'rejected']);
+    $this->assertDatabaseHas('course_submissions', ['id' => $replacement->id, 'status' => 'pending', 'reviewed_by' => null]);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'draft', 'published_revision_id' => null]);
+    $this->assertDatabaseMissing('audit_logs', ['course_id' => $course->id, 'action' => 'course.approved']);
+    Notification::assertNothingSent();
+});
+
+test('invalid course prices leave both the previous price and audit trail intact', function (string $field, string $value, string $rule): void {
+    $course = Course::factory()->create(['price' => 1000, 'sale_price' => null]);
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(EditCourse::class, ['record' => $course->id])
+        ->fillForm([$field => $value])->call('save')->assertHasFormErrors([$field => $rule]);
+
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'price' => 1000, 'sale_price' => null]);
+    $this->assertDatabaseMissing('audit_logs', ['course_id' => $course->id, 'action' => 'course.updated']);
+})->with([
+    'fractional list price' => ['price', '999.5', 'integer'],
+    'fractional sale price' => ['sale_price', '499.5', 'integer'],
+    'zero sale price' => ['sale_price', '0', 'min'],
+    'sale at list price' => ['sale_price', '1000', 'lt'],
+]);
+
 test('publish validates curriculum content and creates revision snapshot when ready', function () {
     $admin = User::factory()->admin()->create();
     $course = Course::factory()->create(['status' => 'draft', 'price' => 200000]);

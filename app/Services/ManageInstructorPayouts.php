@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AuditLog;
+use App\Models\DemoWallet;
 use App\Models\Payout;
 use App\Models\RevenueAllocation;
 use App\Models\User;
@@ -28,7 +29,7 @@ class ManageInstructorPayouts
     public function __construct(private readonly InstructorRevenueSummary $summary) {}
 
     /**
-     * @param  array{request_key: string, amount: int|string, channel_account: string, bank_name: string, account_number: string, account_holder: string}  $data
+     * @param  array{request_key: string, amount: int|string, channel_account: string, registration_id?: ?string}  $data
      */
     public function create(User $actor, User $instructor, array $data): Payout
     {
@@ -41,25 +42,29 @@ class ManageInstructorPayouts
         $amount = BigInteger::of($data['amount']);
         $environment = $this->summary->environment();
         $key = 'manual-'.$environment.'-'.hash('sha256', $instructor->id.':'.$actor->id.':'.$data['request_key']);
-        $destination = [
-            'bank_name' => $data['bank_name'],
-            'account_number' => $data['account_number'],
-            'account_holder' => $data['account_holder'],
-        ];
 
-        return DB::transaction(function () use ($actor, $instructor, $data, $amount, $key, $environment, $destination): Payout {
+        return DB::transaction(function () use ($actor, $instructor, $data, $amount, $key, $environment): Payout {
             // Serialize reservations for this instructor before reading the ledger.
             $instructor = User::query()->lockForUpdate()->findOrFail($instructor->getKey());
             $existing = $instructor->payouts()->where('idempotency_key', $key)->first();
+            $useWallet = $data['channel_account'] === DemoWallet::PLATFORM;
 
             if ($existing !== null) {
                 if (! $amount->isEqualTo($existing->amount)
                     || $data['channel_account'] !== $existing->channel_account
-                    || $destination !== $existing->destination_snapshot) {
+                    || (! $useWallet && ($data['registration_id'] ?? null) !== ($existing->destination_snapshot['registration_id'] ?? null))) {
                     throw new DomainException('Lệnh này đã được tạo. Mở biểu mẫu mới để lập lệnh khác.');
                 }
 
                 return $existing;
+            }
+
+            if ($useWallet && ($environment !== 'sandbox' || $instructor->demoWallet === null)) {
+                throw new DomainException('Ví demo chỉ dùng trong môi trường thử nghiệm sau khi giảng viên kích hoạt.');
+            }
+
+            if (! $useWallet && ! in_array($data['channel_account'], Payout::sourceAccountOptions($environment), true)) {
+                throw new DomainException('Vui lòng chọn tài khoản chuyển tiền trong danh sách.');
             }
 
             if (! $instructor->canReceivePayouts()) {
@@ -76,6 +81,15 @@ class ManageInstructorPayouts
                 throw new DomainException('Số tiền chi trả vượt số dư khả dụng.');
             }
 
+            $destination = $useWallet ? ['wallet_code' => $instructor->demoWallet->code] : $instructor->payout_account;
+            if ($destination === null) {
+                throw new DomainException('Giảng viên chưa lưu tài khoản nhận tiền.');
+            }
+
+            if (! $useWallet && ($data['registration_id'] ?? null) !== $destination['registration_id']) {
+                throw new DomainException('Tài khoản nhận đã thay đổi. Mở lại biểu mẫu để kiểm tra trước khi tạo lệnh.');
+            }
+
             $payout = new Payout;
             $payout->forceFill([
                 'instructor_id' => $instructor->getKey(),
@@ -84,7 +98,7 @@ class ManageInstructorPayouts
                 'payout_number' => 'PAYOUT-'.Str::ulid(),
                 'idempotency_key' => $key,
                 'amount' => (string) $amount,
-                'method' => 'manual_bank_transfer',
+                'method' => $useWallet ? Payout::DEMO_WALLET : 'manual_bank_transfer',
                 'channel_account' => $data['channel_account'],
                 'destination_snapshot' => $destination,
                 'status' => 'requested',
@@ -103,6 +117,7 @@ class ManageInstructorPayouts
         $payout = Payout::query()->findOrFail($payout->getKey());
         Gate::forUser($actor)->authorize('confirm', $payout);
         $this->ensureOpen($payout);
+        $this->ensureRegisteredDestination($payout);
 
         if (app()->isProduction() && in_array(config('mail.default'), ['log', 'array'], true)) {
             throw new DomainException('Chưa cấu hình gửi email xác nhận chi trả.');
@@ -157,21 +172,15 @@ class ManageInstructorPayouts
             DB::transaction(function () use ($actor, $payout, $reference, $hash, $key): void {
                 $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
                 $this->ensureOpen($payout);
-                $fromStatus = $payout->status;
-                $now = now();
-
+                if ($payout->method !== 'manual_bank_transfer') {
+                    throw new DomainException('Lệnh ví demo cần được xác nhận bằng thao tác chuyển ví.');
+                }
+                $this->ensureRegisteredDestination($payout);
                 $payout->forceFill([
-                    'status' => 'succeeded',
-                    'approved_at' => $payout->approved_at ?? $now,
-                    'confirmed_by' => $actor->getKey(),
-                    'confirmed_at' => $now,
-                    'paid_at' => $now,
-                    'external_reference' => $reference,
                     'evidence_key' => $key,
                     'evidence_hash' => $hash,
-                ])->save();
-
-                $this->record($actor, $payout, 'payout.confirmed', $fromStatus);
+                ]);
+                $this->complete($actor, $payout, $reference);
             });
 
             $confirmed = true;
@@ -188,6 +197,54 @@ class ManageInstructorPayouts
         }
 
         Cache::forget($this->codeKey($actor, $payout));
+    }
+
+    public function confirmDemoWallet(User $actor, Payout $payout, #[SensitiveParameter] string $code): void
+    {
+        Gate::forUser($actor)->authorize('confirm', $payout);
+        $this->verifyConfirmationCode($actor, $payout, $code);
+
+        DB::transaction(function () use ($actor, $payout): void {
+            // Lock the common source before reading its balance so different instructors cannot spend it concurrently.
+            $source = DemoWallet::query()->lockForUpdate()->findOrFail(DemoWallet::PLATFORM);
+            $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
+            $this->ensureOpen($payout);
+            if ($payout->method !== Payout::DEMO_WALLET || $payout->environment !== 'sandbox' || app()->isProduction()) {
+                throw new DomainException('Lệnh này không dùng ví demo.');
+            }
+
+            $instructor = $payout->instructor()->lockForUpdate()->firstOrFail();
+            if ($instructor->trashed() || ! $instructor->canReceivePayouts()) {
+                throw new DomainException('Giảng viên đang bị hạn chế chi trả.');
+            }
+
+            $payout->setRelation('instructor', $instructor);
+            $this->ensureRegisteredDestination($payout);
+            $this->ensureReservationIsPayable($payout);
+            if (BigInteger::of($payout->amount)->isGreaterThan($source->balance())) {
+                throw new DomainException('Ví demo Learnova không đủ số dư để chuyển.');
+            }
+
+            $this->complete($actor, $payout, 'DEMO-'.$payout->payout_number);
+        }, attempts: 3);
+
+        Cache::forget($this->codeKey($actor, $payout));
+    }
+
+    private function complete(User $actor, Payout $payout, string $reference): void
+    {
+        $fromStatus = $payout->status;
+        $now = now();
+        $payout->forceFill([
+            'status' => 'succeeded',
+            'approved_at' => $payout->approved_at ?? $now,
+            'confirmed_by' => $actor->getKey(),
+            'confirmed_at' => $now,
+            'paid_at' => $now,
+            'external_reference' => $reference,
+        ])->save();
+
+        $this->record($actor, $payout, 'payout.confirmed', $fromStatus);
     }
 
     public function cancel(User $actor, Payout $payout, string $reason): void
@@ -209,9 +266,9 @@ class ManageInstructorPayouts
         });
     }
 
-    private function reserveAllocations(Payout $payout, BigInteger $amount): void
+    private function allocationsWithReservations(Payout $payout): Builder
     {
-        $allocations = $this->summary->eligibleAllocations()
+        return $this->summary->eligibleAllocations()
             ->where('instructor_id', $payout->instructor_id)
             ->withSum(['adjustments as effective_delta' => fn (Builder $query): Builder => $query->where('effective_at', '<=', now())], 'instructor_delta')
             ->withSum(['payoutItems as reserved_amount' => fn (Builder $query): Builder => $query
@@ -219,14 +276,36 @@ class ManageInstructorPayouts
                     ->where('environment', $payout->environment)
                     ->whereIn('status', [...Payout::OPEN_STATUSES, 'succeeded']))], 'amount')
             ->orderBy('eligible_at')
-            ->orderBy('id')
-            ->cursor();
+            ->orderBy('id');
+    }
 
-        /** @var RevenueAllocation $allocation */
-        foreach ($allocations as $allocation) {
-            $remaining = BigInteger::of($allocation->instructor_amount)
-                ->plus($allocation->effective_delta ?? 0)
-                ->minus($allocation->reserved_amount ?? 0);
+    private function unreservedAmount(RevenueAllocation $allocation): BigInteger
+    {
+        return BigInteger::of($allocation->instructor_amount)
+            ->plus($allocation->effective_delta ?? 0)
+            ->minus($allocation->reserved_amount ?? 0);
+    }
+
+    private function ensureReservationIsPayable(Payout $payout): void
+    {
+        $items = $payout->items()->pluck('amount', 'allocation_id');
+        $covered = BigInteger::zero();
+
+        foreach ($this->allocationsWithReservations($payout)->whereKey($items->keys())->cursor() as $allocation) {
+            if (! $this->unreservedAmount($allocation)->isNegative()) {
+                $covered = $covered->plus($items[$allocation->id]);
+            }
+        }
+
+        if (! $covered->isEqualTo($payout->amount)) {
+            throw new DomainException('Khoản doanh thu đang giữ không còn đủ điều kiện chi trả.');
+        }
+    }
+
+    private function reserveAllocations(Payout $payout, BigInteger $amount): void
+    {
+        foreach ($this->allocationsWithReservations($payout)->cursor() as $allocation) {
+            $remaining = $this->unreservedAmount($allocation);
 
             if ($remaining->isPositive()) {
                 $reserved = BigInteger::min($remaining, $amount);
@@ -270,6 +349,13 @@ class ManageInstructorPayouts
         }
     }
 
+    private function ensureRegisteredDestination(Payout $payout): void
+    {
+        if (! $payout->hasRegisteredDestination()) {
+            throw new DomainException('Tài khoản trên lệnh cũ chưa khớp với tài khoản giảng viên đã lưu. Cần đối soát trước khi chi trả.');
+        }
+    }
+
     private function record(User $actor, Payout $payout, string $action, ?string $fromStatus = null): void
     {
         $log = new AuditLog;
@@ -282,6 +368,7 @@ class ManageInstructorPayouts
             'to_status' => $payout->status,
             'reason' => $payout->failure_reason,
             'idempotency_key' => $action.'-'.$payout->getKey(),
+            'correlation_key' => $payout->destination_snapshot['registration_id'] ?? $payout->destination_snapshot['wallet_code'] ?? null,
             'occurred_at' => now(),
         ])->save();
     }

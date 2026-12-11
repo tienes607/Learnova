@@ -13,6 +13,10 @@
 }
 
 @layer components {
+    .fi-modal > .fi-modal-window-ctn {
+        @apply grid-rows-[1fr_auto_1fr];
+    }
+
     .admin-alerts-modal {
         &.fi-modal-has-sticky-header > .fi-modal-window-ctn > .fi-modal-window > .fi-modal-content {
             @apply p-0;

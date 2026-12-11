@@ -1,6 +1,6 @@
 <?php
 
-use App\Filament\Pages\MomoPayments;
+use App\Filament\Pages\VnpayPayments;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Support\PaymentDisplayStatus;
@@ -138,39 +138,40 @@ test('order details show the purchase price and identifiable payment attempts wi
         ->assertDontSee('Tên khóa học hiện tại')
         ->assertSee(Number::currency(379000, in: 'VND'))
         ->assertDontSee(Number::currency(599000, in: 'VND'))
-        ->assertSeeInOrder(['ATTEMPT-UNVERIFIED', 'Đang xử lý', 'ATTEMPT-VERIFIED', 'TRANSACTION-VERIFIED', 'Thất bại', 'MoMo IPN']);
+        ->assertSeeInOrder(['ATTEMPT-UNVERIFIED', 'Đang xử lý', 'ATTEMPT-VERIFIED', 'TRANSACTION-VERIFIED', 'Thất bại', 'VNPAY IPN']);
 });
 
-test('admin can search saved MoMo payments by transaction code and follow the order link', function () {
+test('admin can search saved VNPAY payments by transaction code and follow the order link', function () {
     $admin = User::factory()->admin()->create();
-    $course = publishedCourseForOrder('Tra cứu giao dịch MoMo');
+    $course = publishedCourseForOrder('Tra cứu giao dịch VNPAY');
     $order = Order::factory()->forCourse($course, User::factory()->create())->create();
     $payment = Payment::factory()->forOrder($order)->failed()->create([
-        'provider_transaction_id' => 'MOMO-SEARCH-TRANSACTION',
+        'provider_transaction_id' => 'VNPAY-SEARCH-TRANSACTION',
         'verification_source' => 'ipn',
         'verified_at' => now(),
     ]);
     $otherPayment = Payment::factory()->forOrder($order)->create();
 
     $this->actingAs($admin)
-        ->get(MomoPayments::getUrl(panel: 'admin'))
+        ->get(VnpayPayments::getUrl(panel: 'admin'))
         ->assertOk()
-        ->assertSee('Thanh toán MoMo')
-        ->assertSeeHtml('<div class="fi-ta-cell-label">Mã giao dịch MoMo</div>')
+        ->assertSee('Thanh toán VNPAY')
+        ->assertSeeText('Ví demo Learnova · Số dư mô phỏng')
+        ->assertSeeHtml('<div class="fi-ta-cell-label">Mã giao dịch VNPAY</div>')
         ->assertSee($order->order_number)
-        ->assertSee('MOMO-SEARCH-TRANSACTION')
+        ->assertSee('VNPAY-SEARCH-TRANSACTION')
         ->assertSee(OrderResource::getUrl('view', ['record' => $order], panel: 'admin'), escape: false);
 
     Livewire::actingAs($admin)
-        ->test(MomoPayments::class)
-        ->searchTable('MOMO-SEARCH-TRANSACTION')
+        ->test(VnpayPayments::class)
+        ->searchTable('VNPAY-SEARCH-TRANSACTION')
         ->assertCanSeeTableRecords([$payment])
         ->assertCanNotSeeTableRecords([$otherPayment]);
 });
 
-test('admins can see reconciliation statuses and filter MoMo payments that need reconciliation', function (): void {
+test('admins can see reconciliation statuses and filter VNPAY payments that need reconciliation', function (): void {
     $admin = User::factory()->admin()->create();
-    $course = publishedCourseForOrder('Đối soát giao dịch MoMo');
+    $course = publishedCourseForOrder('Đối soát giao dịch VNPAY');
     $order = Order::factory()->forCourse($course, User::factory()->create())->create();
     $payments = Payment::factory()->forOrder($order);
     $required = $payments->create(['reconciliation_status' => 'required']);
@@ -180,11 +181,11 @@ test('admins can see reconciliation statuses and filter MoMo payments that need 
         'reconciled_by' => $admin->id,
         'reconciled_at' => now(),
         'reconciliation_outcome' => 'no_change',
-        'reconciliation_reference' => 'MOMO-RECONCILED',
+        'reconciliation_reference' => 'VNPAY-RECONCILED',
     ]);
 
     Livewire::actingAs($admin)
-        ->test(MomoPayments::class)
+        ->test(VnpayPayments::class)
         ->assertCanSeeTableRecords([$required, $none, $resolved])
         ->assertTableColumnFormattedStateSet('reconciliation_status', 'Cần đối soát', $required)
         ->assertTableColumnFormattedStateSet('reconciliation_status', 'Không yêu cầu', $none->refresh())
@@ -229,23 +230,23 @@ test('admin sees a load error when the order query fails and can load orders on 
         ->assertDontSee('Không thể tải danh sách đơn hàng.');
 });
 
-test('order and MoMo pages require an active admin', function (string $role, string $status) {
+test('order and VNPAY pages require an active admin', function (string $role, string $status) {
     $user = User::factory()->create(['role' => $role, 'status' => $status]);
     $this->actingAs($user);
 
     $this->get('/admin/orders')->assertForbidden();
     $this->get('/admin/orders/999999999')->assertForbidden();
-    $this->get('/admin/sales/momo-payments')->assertForbidden();
+    $this->get('/admin/sales/vnpay-payments')->assertForbidden();
 })->with([
     'student' => ['student', 'active'],
     'instructor' => ['instructor', 'active'],
     'locked admin' => ['admin', 'locked'],
 ]);
 
-test('guests must sign in to see the order and MoMo pages', function () {
+test('guests must sign in to see the order and VNPAY pages', function () {
     $this->get('/admin/orders')->assertRedirect('/admin/login');
     $this->get('/admin/orders/999999999')->assertRedirect('/admin/login');
-    $this->get('/admin/sales/momo-payments')->assertRedirect('/admin/login');
+    $this->get('/admin/sales/vnpay-payments')->assertRedirect('/admin/login');
 });
 
 test('orders are read only for an admin in Filament', function () {

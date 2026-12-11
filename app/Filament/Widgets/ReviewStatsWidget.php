@@ -16,7 +16,7 @@ class ReviewStatsWidget extends StatsOverviewWidget
 {
     use InteractsWithPageFilters;
 
-    protected int|array|null $columns = ['md' => 3];
+    protected int|array|null $columns = ['@sm' => 2, '@3xl' => 4];
 
     protected static ?int $sort = 6;
 
@@ -45,17 +45,26 @@ class ReviewStatsWidget extends StatsOverviewWidget
         $report = $this->getReport();
         $totalReviews = number_format($report['total_reviews'], 0, ',', '.');
         $averageRating = number_format($report['average_rating'], 1, ',', '.');
-        $lowRatings = $report['rating_counts'][1] + $report['rating_counts'][2];
-        $lowRatingsShare = $report['total_reviews'] > 0 ? $lowRatings / $report['total_reviews'] * 100 : 0;
         $unitClasses = 'whitespace-nowrap text-sm font-medium text-gray-500 dark:text-gray-400';
 
-        return [
+        $stats = [
             Stat::make('Tổng số đánh giá', new HtmlString("{$totalReviews} <span class=\"{$unitClasses}\">lượt</span>")),
             Stat::make('Điểm đánh giá trung bình', new HtmlString("{$averageRating} <span class=\"{$unitClasses}\">/ 5 sao</span>"))
                 ->icon(Heroicon::OutlinedStar),
-            Stat::make('Đánh giá 1–2 sao', new HtmlString(number_format($lowRatings, 0, ',', '.')." <span class=\"{$unitClasses}\">lượt</span>"))
-                ->description($report['total_reviews'] > 0 ? number_format($lowRatingsShare, 1, ',', '.').'% tổng số đánh giá' : null),
         ];
+
+        foreach ([
+            'Đánh giá 1–2 sao' => $report['rating_counts'][1] + $report['rating_counts'][2],
+            'Đánh giá 5 sao' => $report['rating_counts'][5],
+        ] as $label => $count) {
+            $description = $report['total_reviews'] > 0
+                ? number_format($count / $report['total_reviews'] * 100, 1, ',', '.').'% tổng số đánh giá'
+                : null;
+            $stats[] = Stat::make($label, new HtmlString(number_format($count, 0, ',', '.')." <span class=\"{$unitClasses}\">lượt</span>"))
+                ->description($description);
+        }
+
+        return $stats;
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Support\CourseManagementActions;
+use App\Filament\Support\HasRecordFormActions;
 use App\Models\User;
 use App\Services\CourseGovernance;
 use Filament\Actions\ViewAction;
@@ -14,6 +15,8 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 
 class EditCourse extends EditRecord
 {
+    use HasRecordFormActions;
+
     protected static string $resource = CourseResource::class;
 
     /** @var array<string, mixed> */

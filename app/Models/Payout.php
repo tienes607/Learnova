@@ -8,6 +8,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Payout extends Model
 {
+    public const DEMO_WALLET = 'demo_wallet';
+
+    public const METHOD_LABELS = [
+        'manual_bank_transfer' => 'Chuyển khoản thủ công',
+        self::DEMO_WALLET => 'Chuyển ví demo Learnova',
+    ];
+
     public const OPEN_STATUSES = ['requested', 'processing', 'unknown'];
 
     public const STATUS_LABELS = [
@@ -67,9 +74,46 @@ class Payout extends Model
         return $this->hasMany(AuditLog::class, 'payout_id', 'id');
     }
 
+    /** @return array<int|string, string> */
+    public static function sourceAccountOptions(string $environment): array
+    {
+        $configured = explode(',', (string) config("services.payouts.source_accounts.{$environment}"));
+        $previouslyUsed = static::query()
+            ->where('environment', $environment)
+            ->where('method', 'manual_bank_transfer')
+            ->where('status', 'succeeded')
+            ->distinct()->orderBy('channel_account')->pluck('channel_account');
+
+        return collect($configured)
+            ->map(fn (string $account): string => trim($account))
+            ->concat($previouslyUsed)
+            ->filter(fn (string $account): bool => $account !== '' && mb_strlen($account) <= 100)
+            ->mapWithKeys(fn (string $account): array => [$account => $account])
+            ->all();
+    }
+
     public function isOpen(): bool
     {
         return in_array($this->status, self::OPEN_STATUSES, true);
+    }
+
+    public function hasRegisteredDestination(): bool
+    {
+        $snapshot = $this->destination_snapshot;
+        if ($this->method === self::DEMO_WALLET) {
+            return isset($snapshot['wallet_code']) && $snapshot['wallet_code'] === $this->instructor?->demoWallet?->code;
+        }
+
+        if (isset($snapshot['registration_id'])) {
+            return true;
+        }
+
+        $registered = $this->instructor?->payout_account;
+
+        return $registered !== null
+            && ($snapshot['bank_name'] ?? null) === $registered['bank_name']
+            && ($snapshot['account_number'] ?? null) === $registered['account_number']
+            && ($snapshot['account_holder'] ?? null) === $registered['account_holder'];
     }
 
     public function statusColor(): string

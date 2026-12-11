@@ -117,12 +117,16 @@ class ViewOrder extends ViewRecord
                         ->placeholder('Chưa có giao dịch thanh toán.')
                         ->columns(3)
                         ->schema([
+                            TextEntry::make('provider')
+                                ->label('Cổng thanh toán')
+                                ->formatStateUsing(fn (string $state): string => strtoupper($state)),
+
                             TextEntry::make('provider_order_id')
-                                ->label('Mã đơn phía MoMo')
+                                ->label('Mã đơn phía cổng thanh toán')
                                 ->copyable(),
 
                             TextEntry::make('provider_transaction_id')
-                                ->label('Mã giao dịch MoMo')
+                                ->label('Mã giao dịch của cổng')
                                 ->copyable()
                                 ->placeholder('Chưa có mã'),
 
@@ -140,7 +144,7 @@ class ViewOrder extends ViewRecord
 
                             TextEntry::make('verification_source')
                                 ->label('Nguồn xác minh')
-                                ->formatStateUsing(fn (string $state): string => PaymentDisplayStatus::verificationSourceLabel($state))
+                                ->formatStateUsing(fn (string $state, Payment $record): string => PaymentDisplayStatus::verificationSourceLabel($state, $record->provider))
                                 ->placeholder('Chưa xác minh'),
 
                             TextEntry::make('reconciliation_status')

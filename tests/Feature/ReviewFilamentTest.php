@@ -12,6 +12,7 @@ use App\Models\Enrollment;
 use App\Models\Review;
 use App\Models\ReviewReport;
 use App\Models\User;
+use App\Services\ResolveReviewReport;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -118,6 +119,26 @@ test('dismissing a report on its details page records the decision and keeps the
         ->and($report->resolution)->toBe('Bỏ qua báo cáo.')
         ->and($report->review->status)->toBe('published');
 });
+
+test('a stale moderation decision cannot replace the first decision or change review visibility', function (bool $removed): void {
+    $report = modelFixture('ReviewReport')['root'];
+    $stale = $report->fresh();
+    $firstAdmin = User::factory()->admin()->create();
+    $secondAdmin = User::factory()->admin()->create();
+    $moderation = app(ResolveReviewReport::class);
+    $this->freezeSecond();
+    $decisionTime = now();
+    expect($moderation->handle($report, $firstAdmin, 'Kết luận ban đầu', $removed))->toBeTrue();
+
+    $this->travel(1)->minute();
+    expect($moderation->handle($stale, $secondAdmin, 'Kết luận đến sau', ! $removed))->toBeFalse();
+
+    $this->assertDatabaseHas('review_reports', [
+        'id' => $report->id, 'status' => $removed ? 'resolved' : 'dismissed',
+        'resolved_by' => $firstAdmin->id, 'resolution' => 'Kết luận ban đầu', 'resolved_at' => $decisionTime,
+    ]);
+    expect($report->fresh()->review->trashed())->toBe($removed);
+})->with(['removal first' => true, 'dismissal first' => false]);
 
 test('alerts widget and review filament pages resolve enrollment learner relationship', function () {
     $admin = User::factory()->admin()->create();

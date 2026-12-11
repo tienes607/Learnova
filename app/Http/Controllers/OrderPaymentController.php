@@ -2,16 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\ReceiveMomoNotificationRequest;
+use App\Http\Requests\ReceiveVnpayNotificationRequest;
 use App\Models\Order;
-use App\Services\ApplyMomoNotification;
-use App\Services\MomoCheckout;
+use App\Services\ApplyVnpayNotification;
+use App\Services\VnpayCheckout;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class OrderPaymentController extends Controller
 {
-    public function show(Order $order, MomoCheckout $checkout): Response
+    public function show(Order $order, VnpayCheckout $checkout): Response
     {
         $order->expireIfDue(now());
 
@@ -22,22 +24,20 @@ class OrderPaymentController extends Controller
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
     }
 
-    public function store(Order $order, MomoCheckout $checkout): RedirectResponse
+    public function store(Request $request, Order $order, VnpayCheckout $checkout): RedirectResponse
     {
-        $payUrl = $checkout->start($order);
+        $payUrl = $checkout->start($order, $request->ip());
 
         if ($payUrl === null) {
             return to_route('orders.payment.show', ['order' => $order->order_number])
-                ->withErrors(['payment' => 'Chưa thể mở trang MoMo. Vui lòng kiểm tra trạng thái đơn hàng.']);
+                ->withErrors(['payment' => 'Chưa thể mở trang VNPAY. Vui lòng kiểm tra trạng thái đơn hàng.']);
         }
 
         return redirect()->away($payUrl, 303, ['Cache-Control' => 'private, no-store']);
     }
 
-    public function receiveNotification(ReceiveMomoNotificationRequest $request, ApplyMomoNotification $notification): Response
+    public function receiveNotification(ReceiveVnpayNotificationRequest $request, ApplyVnpayNotification $notification): JsonResponse
     {
-        abort_unless($notification->handle($request->validated(), $request->getContent()), 400);
-
-        return response()->noContent();
+        return $notification->handle($request->validated('fields'), (string) $request->server('QUERY_STRING'))->response();
     }
 }

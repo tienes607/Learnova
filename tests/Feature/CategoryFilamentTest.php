@@ -5,6 +5,7 @@ use App\Filament\Resources\Categories\Pages\EditCategory;
 use App\Filament\Resources\Categories\Pages\ListCategories;
 use App\Models\Category;
 use App\Models\Course;
+use App\Models\CourseRevision;
 use App\Models\User;
 use App\Services\ManageCategories;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -220,6 +221,34 @@ test('a historical course prevents deleting a category and detaching its childre
     Livewire::actingAs(User::factory()->admin()->create())->test(EditCategory::class, ['record' => $category->id])
         ->callAction('delete')->assertNotified();
     expect($category->fresh())->not->toBeNull()->and($child->fresh()->parent_id)->toBe($category->id);
+});
+
+test('a revision keeps its historical category after the course has been reclassified', function (): void {
+    $historical = Category::factory()->create();
+    $child = Category::factory()->for($historical, 'parent')->create();
+    $course = Course::factory()->for($historical)->create();
+    $revision = CourseRevision::factory()->for($course)->create();
+    $course->category()->associate(Category::factory()->create())->saveOrFail();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(EditCategory::class, ['record' => $historical->id])
+        ->callAction('delete')->assertNotified();
+
+    $this->assertModelExists($historical);
+    $this->assertDatabaseHas('categories', ['id' => $child->id, 'parent_id' => $historical->id]);
+    $this->assertDatabaseHas('course_revisions', ['id' => $revision->id, 'category_id' => $historical->id]);
+});
+
+test('a parent deleted after opening the category editor cannot leave a partial rename or orphan a branch', function (): void {
+    $parent = Category::factory()->create();
+    $category = Category::factory()->for($parent, 'parent')->create();
+    $unavailable = Category::factory()->create();
+    $unavailable->delete();
+
+    expect(fn () => app(ManageCategories::class)->save($category, [
+        'name' => 'Tên mới', 'slug' => $category->slug, 'parent_id' => $unavailable->id,
+    ]))->toThrow(fn (ValidationException $error) => expect($error->errors())->toHaveKey('parent_id'));
+
+    $this->assertDatabaseHas('categories', ['id' => $category->id, 'name' => $category->name, 'parent_id' => $parent->id]);
 });
 
 test('admin can delete an empty category with no courses or children', function (): void {

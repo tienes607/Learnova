@@ -44,7 +44,7 @@ class UserStats extends Dashboard
 
     public static function canAccess(): bool
     {
-        return auth()->check() && auth()->user()->role === 'admin';
+        return auth()->user()?->hasPermission('reports.view') ?? false;
     }
 
     public function filtersForm(Schema $schema): Schema

@@ -10,57 +10,53 @@ use App\Models\PaymentNotification;
 use App\Models\RevenueAllocation;
 use App\Models\RevenuePolicy;
 use App\Models\User;
-use Brick\Math\BigDecimal;
-use Brick\Math\RoundingMode;
+use App\VnpayAcknowledgement;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
-class ApplyMomoNotification
+class ApplyVnpayNotification
 {
-    public function __construct(private MomoGateway $gateway) {}
+    public function __construct(private VnpayGateway $gateway) {}
 
-    /** @param array<string, int|string> $fields */
-    public function handle(array $fields, string $rawPayload): bool
+    /** @param array<string, string> $fields */
+    public function handle(array $fields, string $rawQuery): VnpayAcknowledgement
     {
-        abort_unless($this->gateway->hasCredentials(), 503);
+        if (! $this->gateway->hasCredentials()) {
+            return VnpayAcknowledgement::InvalidRequest;
+        }
 
         ksort($fields, SORT_STRING);
-
         $account = [
-            'provider' => 'momo',
-            'environment' => MomoGateway::ENVIRONMENT,
+            'provider' => 'vnpay',
+            'environment' => VnpayGateway::ENVIRONMENT,
             'merchant_account' => $this->gateway->merchantAccount(),
         ];
 
         $notification = PaymentNotification::unguarded(fn (): PaymentNotification => PaymentNotification::query()->firstOrCreate([
             ...$account,
-            'delivery_key' => hash('sha256', json_encode(array_map(strval(...), $fields), JSON_THROW_ON_ERROR)),
+            'delivery_key' => hash('sha256', json_encode($fields, JSON_THROW_ON_ERROR)),
         ], [
             'source' => 'ipn',
-            'payload' => json_decode($rawPayload, true, flags: JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING),
-            'payload_hash' => hash('sha256', $rawPayload),
+            'payload' => $fields,
+            'payload_hash' => hash('sha256', $rawQuery),
             'received_at' => now(),
         ]));
 
-        return DB::transaction(function () use ($notification, $account, $fields): bool {
+        return DB::transaction(function () use ($notification, $account, $fields): VnpayAcknowledgement {
             $notification = PaymentNotification::query()->lockForUpdate()->findOrFail($notification->getKey());
 
-            if ($notification->processing_status !== 'pending') {
-                return $notification->processing_status === 'applied';
+            if ($notification->processing_status === 'applied') {
+                return VnpayAcknowledgement::AlreadyConfirmed;
             }
 
-            if ($fields['partnerCode'] !== $account['merchant_account'] || ! $this->gateway->verifyNotification($fields)) {
-                return $this->reject($notification, 'Invalid MoMo partner code or signature.', 'invalid');
+            if ($fields['vnp_TmnCode'] !== $account['merchant_account'] || ! $this->gateway->verifyNotification($fields)) {
+                return $this->reject($notification, VnpayAcknowledgement::InvalidSignature, 'Invalid terminal code or signature.');
             }
 
-            $payment = Payment::query()->where($account)
-                ->where('provider_order_id', $fields['orderId'])
-                ->where('request_id', $fields['requestId'])
-                ->first();
-
+            $payment = Payment::query()->where($account)->where('provider_order_id', $fields['vnp_TxnRef'])->first();
             if ($payment === null) {
-                return $this->reject($notification, 'MoMo order or request did not match a payment.');
+                return $this->reject($notification, VnpayAcknowledgement::OrderNotFound, 'Unknown transaction reference.');
             }
 
             $order = $payment->order()->firstOrFail();
@@ -69,64 +65,64 @@ class ApplyMomoNotification
             $payment = Payment::query()->lockForUpdate()->findOrFail($payment->getKey());
             $notification->payment_id = $payment->getKey();
 
-            if ($payment->amount !== $order->amount || $payment->amount !== $fields['amount'].'.00'
-                || $payment->currency !== $order->currency) {
-                return $this->reject($notification, 'MoMo amount did not match the payment and order.');
+            if ($payment->amount !== $order->amount || str_replace('.', '', $payment->amount) !== $fields['vnp_Amount']
+                || $payment->currency !== $order->currency || ($fields['vnp_CurrCode'] ?? 'VND') !== $payment->currency) {
+                return $this->reject($notification, VnpayAcknowledgement::InvalidAmount, 'Amount or currency mismatch.');
             }
 
-            $resultCode = (int) $fields['resultCode'];
-            $transactionId = (string) (int) $fields['transId'];
+            $code = $fields['vnp_ResponseCode'];
+            $status = match ($fields['vnp_TransactionStatus']) {
+                '00' => $code === '00' ? 'succeeded' : 'unknown',
+                '02' => $code === '00' ? 'unknown' : 'failed',
+                '01' => 'processing',
+                default => 'unknown',
+            };
+            $transactionId = ltrim($fields['vnp_TransactionNo'], '0');
 
-            if ($resultCode === 0 && ($transactionId === '0'
+            if ($status === 'succeeded' && ($transactionId === ''
                 || ($payment->provider_transaction_id !== null && $payment->provider_transaction_id !== $transactionId)
                 || Payment::query()->where($account)->where('provider_transaction_id', $transactionId)
                     ->whereKeyNot($payment->getKey())->lockForUpdate()->first(['id']) !== null)) {
-                return $this->reject($notification, 'MoMo transaction ID was missing or belonged to a different transaction.');
+                return $this->reject($notification, VnpayAcknowledgement::InvalidRequest, 'Missing or conflicting transaction number.');
             }
 
-            $this->applyResult($order, $payment, $resultCode, $transactionId, $notification->received_at);
+            $alreadyConfirmed = $payment->status === 'succeeded'
+                || ($payment->status === 'failed' && $payment->verified_at !== null && $status !== 'succeeded');
+            if (! $alreadyConfirmed) {
+                $this->applyResult($order, $payment, $status, $code, $transactionId, $notification->received_at);
+            }
 
             $notification->forceFill([
                 'verification_status' => 'valid',
                 'processing_status' => 'applied',
+                'error_reason' => null,
                 'processed_at' => now(),
             ])->save();
 
-            return true;
+            return $alreadyConfirmed ? VnpayAcknowledgement::AlreadyConfirmed : VnpayAcknowledgement::Confirmed;
         }, attempts: 3);
     }
 
-    private function reject(PaymentNotification $notification, string $reason, string $verification = 'valid'): bool
+    private function reject(PaymentNotification $notification, VnpayAcknowledgement $code, string $reason): VnpayAcknowledgement
     {
         $notification->forceFill([
-            'verification_status' => $verification,
+            'verification_status' => $code === VnpayAcknowledgement::InvalidSignature ? 'invalid' : 'valid',
             'processing_status' => 'rejected',
             'error_reason' => $reason,
             'processed_at' => now(),
         ])->save();
 
-        return false;
+        return $code;
     }
 
-    private function applyResult(Order $order, Payment $payment, int $resultCode, string $transactionId, CarbonInterface $receivedAt): void
+    private function applyResult(Order $order, Payment $payment, string $status, string $resultCode, string $transactionId, CarbonInterface $receivedAt): void
     {
-        if ($payment->status === 'succeeded'
-            || ($payment->status === 'failed' && $payment->verified_at !== null && $resultCode !== 0)) {
-            return;
-        }
-
         $verifiedAt = now();
         $order->expireIfDue($receivedAt);
-        $status = match ($resultCode) {
-            0 => 'succeeded',
-            1000, 7000, 7002, 9000 => 'processing',
-            1001, 1002, 1003, 1004, 1005, 1006, 1007, 1017, 1026, 4001, 4002, 4100 => 'failed',
-            default => 'unknown',
-        };
 
         $payment->forceFill([
             'status' => $status,
-            'result_code' => (string) $resultCode,
+            'result_code' => $resultCode,
             'verified_at' => $verifiedAt,
             'verification_source' => 'ipn',
         ]);
@@ -202,19 +198,13 @@ class ApplyMomoNotification
             return;
         }
 
-        $basis = BigDecimal::of($payment->amount);
-        $share = $basis->multipliedBy($policy->instructor_rate);
-        $instructorAmount = $share->toScale(0, RoundingMode::HALF_UP);
-
         (new RevenueAllocation)->forceFill([
             'payment_id' => $payment->getKey(),
             'instructor_id' => $order->instructor_id,
             'policy_id' => $policy->getKey(),
-            'basis_amount' => (string) $basis,
+            'basis_amount' => $payment->amount,
             'instructor_rate' => $policy->instructor_rate,
-            'instructor_amount' => (string) $instructorAmount,
-            'platform_amount' => (string) $basis->minus($instructorAmount),
-            'rounding_delta' => (string) $instructorAmount->minus($share)->toScale(6),
+            ...RevenueSplit::calculate($payment->amount, $policy->instructor_rate),
             'currency' => $payment->currency,
             'recognized_at' => $verifiedAt,
             'eligible_at' => $verifiedAt->toImmutable()->addDays($policy->waiting_period_days),

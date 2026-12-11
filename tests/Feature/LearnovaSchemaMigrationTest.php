@@ -6,6 +6,9 @@ use Illuminate\Support\Facades\Schema;
 test('the documented application tables and foreign keys are created', function (): void {
     $tables = [
         'users',
+        'roles',
+        'permissions',
+        'role_permissions',
         'password_reset_tokens',
         'sessions',
         'categories',
@@ -27,6 +30,7 @@ test('the documented application tables and foreign keys are created', function 
         'revenue_allocations',
         'financial_adjustments',
         'payouts',
+        'demo_wallets',
         'payout_items',
         'audit_logs',
         'cache',
@@ -45,8 +49,8 @@ test('the documented application tables and foreign keys are created', function 
     $publishedRevisionForeignKey = collect(Schema::getForeignKeys('courses'))
         ->first(fn (array $foreignKey): bool => $foreignKey['columns'] === ['id', 'published_revision_id']);
 
-    expect($foreignKeys)->toHaveCount(72)
-        ->and($columnCount)->toBe(337)
+    expect($foreignKeys)->toHaveCount(76)
+        ->and($columnCount)->toBe(346)
         ->and(Schema::hasColumns('courses', ['published_revision_id', 'content_version']))->toBeTrue()
         ->and($publishedRevisionForeignKey)->not->toBeNull()
         ->and($publishedRevisionForeignKey['foreign_table'])->toBe('course_revisions')

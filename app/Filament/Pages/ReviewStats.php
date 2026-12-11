@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Resources\Reviews\ReviewResource;
+use App\Filament\Widgets\FiveStarCoursesWidget;
 use App\Filament\Widgets\LowRatedCoursesWidget;
 use App\Filament\Widgets\ReviewStatsWidget;
 use App\Filament\Widgets\ReviewTrendChartWidget;
@@ -47,7 +48,7 @@ class ReviewStats extends Dashboard
 
     public static function canAccess(): bool
     {
-        return auth()->check() && auth()->user()->role === 'admin';
+        return auth()->user()?->hasPermission('reports.view') ?? false;
     }
 
     public function filtersForm(Schema $schema): Schema
@@ -153,7 +154,12 @@ class ReviewStats extends Dashboard
      */
     public function getWidgets(): array
     {
-        return [ReviewStatsWidget::class, ReviewTrendChartWidget::class, LowRatedCoursesWidget::class];
+        return [
+            ReviewStatsWidget::class,
+            ReviewTrendChartWidget::class,
+            FiveStarCoursesWidget::class,
+            LowRatedCoursesWidget::class,
+        ];
     }
 
     public function getColumns(): int|array

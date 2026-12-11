@@ -8,36 +8,36 @@ class UserPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('users.manage');
     }
 
     public function view(User $user, User $model): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('users.manage');
     }
 
     public function create(User $user): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('users.manage');
     }
 
     public function update(User $user, User $model): bool
     {
-        return $this->isActiveAdmin($user);
+        return $user->hasPermission('users.manage');
+    }
+
+    public function changeRole(User $user, User $model): bool
+    {
+        return $this->update($user, $model) && $user->hasPermission('users.change-role');
     }
 
     public function delete(User $user, User $model): bool
     {
-        return $this->isActiveAdmin($user) && $user->id !== $model->id;
+        return $user->hasPermission('users.manage') && $user->id !== $model->id;
     }
 
     public function deleteAny(User $user): bool
     {
-        return $this->isActiveAdmin($user);
-    }
-
-    protected function isActiveAdmin(User $user): bool
-    {
-        return $user->role === 'admin' && $user->status === 'active';
+        return $user->hasPermission('users.manage');
     }
 }

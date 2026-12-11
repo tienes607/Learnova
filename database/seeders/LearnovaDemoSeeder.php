@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -60,7 +61,7 @@ class LearnovaDemoSeeder extends Seeder
         try {
             DB::transaction(function (): void {
                 if (AuditLog::where('idempotency_key', self::MARKER)->exists()) {
-                    $this->command?->info('Learnova demo v2 already exists; no records changed.');
+                    $this->seedMissingPayoutAccounts();
 
                     return;
                 }
@@ -152,6 +153,7 @@ class LearnovaDemoSeeder extends Seeder
                 }
 
                 $this->seedYearlyActivity($policy, $instructors);
+                $this->seedMissingPayoutAccounts();
                 $this->record(AuditLog::class, ['actor_id' => $this->admin->id, 'subject_user_id' => $this->admin->id, 'action' => 'demo.seeded', 'idempotency_key' => self::MARKER, 'occurred_at' => $this->now]);
             });
         } catch (Throwable $exception) {
@@ -159,6 +161,27 @@ class LearnovaDemoSeeder extends Seeder
                 Storage::disk('local')->delete($key);
             }
             throw $exception;
+        }
+    }
+
+    private function seedMissingPayoutAccounts(): void
+    {
+        $emails = ['minh@learnova.test', 'linh@learnova.test'];
+        foreach (range(1, 5) as $number) {
+            $emails[] = "mentor{$number}@learnova.test";
+        }
+
+        $instructors = User::query()->where('role', 'instructor')
+            ->whereIn('email', $emails)->whereNull('payout_account')->lockForUpdate()->get();
+
+        foreach ($instructors as $instructor) {
+            $instructor->payout_account = [
+                'bank_name' => 'Ngân hàng minh họa',
+                'account_number' => sprintf('0000%08d', $instructor->id),
+                'account_holder' => $instructor->name,
+                'registration_id' => (string) Str::uuid(),
+            ];
+            $instructor->saveOrFail();
         }
     }
 
@@ -586,7 +609,7 @@ class LearnovaDemoSeeder extends Seeder
         }
         if ($scenario === 'failed') {
             $payment->status = 'failed';
-            $payment->result_code = '1006';
+            $payment->result_code = '24';
             $payment->saveOrFail();
         } elseif ($scenario === 'late') {
             $eventTime = $order->expires_at->addMinutes(15);
@@ -605,9 +628,9 @@ class LearnovaDemoSeeder extends Seeder
 
     private function notification(Payment $payment, CarbonImmutable $time, bool $applied): void
     {
-        $payload = ['demo' => true, 'request_id' => $payment->request_id, 'amount' => $payment->amount];
+        $payload = ['demo' => true, 'vnp_TxnRef' => $payment->provider_order_id, 'vnp_Amount' => (int) $payment->amount * 100];
         $bytes = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        $this->record(PaymentNotification::class, ['payment_id' => $payment->id, 'provider' => 'momo', 'environment' => 'sandbox', 'merchant_account' => 'learnova-demo', 'delivery_key' => hash('sha256', 'demo-'.$payment->id), 'source' => 'ipn', 'payload' => $payload, 'payload_hash' => hash('sha256', $bytes), 'verification_status' => 'valid', 'processing_status' => $applied ? 'applied' : 'pending', 'received_at' => $time, 'processed_at' => $applied ? $time : null, 'created_at' => $time]);
+        $this->record(PaymentNotification::class, ['payment_id' => $payment->id, 'provider' => $payment->provider, 'environment' => $payment->environment, 'merchant_account' => $payment->merchant_account, 'delivery_key' => hash('sha256', 'demo-'.$payment->id), 'source' => 'ipn', 'payload' => $payload, 'payload_hash' => hash('sha256', $bytes), 'verification_status' => 'valid', 'processing_status' => $applied ? 'applied' : 'pending', 'received_at' => $time, 'processed_at' => $applied ? $time : null, 'created_at' => $time]);
     }
 
     private function payout(RevenueAllocation $allocation, int $sequence): void

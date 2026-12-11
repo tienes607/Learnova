@@ -1,10 +1,10 @@
 <?php
 
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 
-uses(LazilyRefreshDatabase::class);
+uses(DatabaseTransactions::class);
 
 test('categories enforce unique slugs and reject their own parent', function (): void {
     $now = now();

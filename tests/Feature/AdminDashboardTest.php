@@ -492,6 +492,32 @@ test('dashboard report rejects invalid filters', function () {
         ->assertJsonValidationErrors(['endDate', 'orderStatus', 'categoryId']);
 });
 
+test('dashboard export validates calendar dates for both report formats', function (string $format, string $field, string $date): void {
+    $this->travelTo('2028-03-01 12:00:00');
+
+    $this->actingAs(User::factory()->admin()->create())
+        ->getJson(route('filament.admin.dashboard.report', ['format' => $format, $field => $date]))
+        ->assertUnprocessable()->assertJsonValidationErrors([$field]);
+})->with(['print', 'xlsx'])->with([
+    'invalid leap day' => ['startDate', '2027-02-29'],
+    'future end' => ['endDate', '2028-03-02'],
+]);
+
+test('an invalid announcement sends no notifications and creates no audit entry', function (array $data, array $errors): void {
+    $admin = User::factory()->admin()->create();
+    $student = User::factory()->create();
+
+    Livewire::actingAs($admin)->test(AdminDashboard::class)
+        ->callAction('createAnnouncement', data: $data)->assertHasFormErrors($errors);
+
+    $this->assertDatabaseMissing('notifications', ['notifiable_type' => $student->getMorphClass(), 'notifiable_id' => $student->id]);
+    $this->assertDatabaseMissing('audit_logs', ['actor_id' => $admin->id, 'action' => 'admin.announcement']);
+})->with([
+    'missing content' => [[], ['title' => 'required', 'message' => 'required']],
+    'title too long' => [['title' => str_repeat('T', 151), 'message' => 'Thông báo'], ['title' => 'max']],
+    'message too long' => [['title' => 'Thông báo', 'message' => str_repeat('a', 501)], ['message' => 'max']],
+]);
+
 test('kpi overview respects page filters for date range, order status, and category', function () {
     $admin = User::factory()->create(['role' => 'admin']);
     $student = User::factory()->create(['role' => 'student']);
@@ -597,7 +623,7 @@ test('kpi overview respects page filters for date range, order status, and categ
         'order_id' => $webOrderId,
         'amount' => 300000,
         'status' => 'succeeded',
-        'provider_transaction_id' => 'MOMO-TX-WEB-'.uniqid(),
+        'provider_transaction_id' => 'VNPAY-TX-WEB-'.uniqid(),
         'verification_source' => 'ipn',
         'verified_at' => $webAt,
         'succeeded_at' => $webAt,
@@ -607,7 +633,7 @@ test('kpi overview respects page filters for date range, order status, and categ
         'order_id' => $designOrderId,
         'amount' => 500000,
         'status' => 'succeeded',
-        'provider_transaction_id' => 'MOMO-TX-DESIGN-'.uniqid(),
+        'provider_transaction_id' => 'VNPAY-TX-DESIGN-'.uniqid(),
         'verification_source' => 'ipn',
         'verified_at' => $designAt,
         'succeeded_at' => $designAt,

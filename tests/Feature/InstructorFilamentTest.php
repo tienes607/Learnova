@@ -121,6 +121,18 @@ test('admin cannot create an instructor with duplicate email or missing required
         ]);
 });
 
+test('an instructor profile link stops resolving when the account becomes a student', function (): void {
+    $instructor = User::factory()->instructor()->create();
+    $this->actingAs(User::factory()->admin()->create());
+    $instructorUrl = route('filament.admin.resources.instructors.view', $instructor);
+    $this->get($instructorUrl)->assertSeeText($instructor->email);
+
+    $instructor->forceFill(['role' => 'student'])->saveOrFail();
+
+    $this->get($instructorUrl)->assertRedirectToRoute('filament.admin.resources.instructors.index');
+    $this->get(route('filament.admin.resources.students.view', $instructor))->assertSeeText($instructor->email);
+});
+
 test('admin can view instructor details', function () {
     $admin = User::factory()->admin()->create();
     $instructor = User::factory()->instructor()->create([

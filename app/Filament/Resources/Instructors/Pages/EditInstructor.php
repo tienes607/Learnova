@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Instructors\Pages;
 
 use App\Filament\Resources\Instructors\InstructorResource;
+use App\Filament\Support\HasRecordFormActions;
 use App\Filament\Support\UserAccountActions;
 use App\Services\UserAccountGovernance;
 use Filament\Actions\ViewAction;
@@ -11,6 +12,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class EditInstructor extends EditRecord
 {
+    use HasRecordFormActions;
+
     protected static string $resource = InstructorResource::class;
 
     protected function getHeaderActions(): array

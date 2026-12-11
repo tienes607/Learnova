@@ -10,6 +10,10 @@ use Illuminate\Support\Arr;
 
 class ReviewStatsMetrics
 {
+    public const FIVE_STAR_RATINGS = [5];
+
+    public const LOW_RATINGS = [1, 2];
+
     /**
      * @return array{total_reviews: int, average_rating: float}
      */
@@ -91,25 +95,47 @@ class ReviewStatsMetrics
     /**
      * @return Builder<Course>
      */
+    public function fiveStarCourses(?Carbon $start = null, ?Carbon $end = null, int|string|null $categoryId = null): Builder
+    {
+        $reviews = $this->reviewsWithRatings(Review::query(), self::FIVE_STAR_RATINGS, $start, $end, $categoryId);
+
+        return $this->coursesWithReviewCounts($reviews, 'five_star_count');
+    }
+
+    /**
+     * @return Builder<Course>
+     */
     public function lowRatedCourses(?Carbon $start = null, ?Carbon $end = null, int|string|null $categoryId = null): Builder
     {
-        $counts = $this->lowRatings($this->filteredReviews($start, $end, $categoryId))
+        $reviews = $this->reviewsWithRatings(Review::query(), self::LOW_RATINGS, $start, $end, $categoryId);
+
+        return $this->coursesWithReviewCounts($reviews, 'low_rating_count');
+    }
+
+    /**
+     * @param  Builder<Review>  $reviews
+     * @return Builder<Course>
+     */
+    private function coursesWithReviewCounts(Builder $reviews, string $countAlias): Builder
+    {
+        $counts = $reviews
             ->join('enrollments', 'enrollments.id', '=', 'reviews.enrollment_id')
-            ->selectRaw('enrollments.course_id, COUNT(*) as low_rating_count')
+            ->selectRaw('enrollments.course_id, COUNT(*) as review_count')
             ->groupBy('enrollments.course_id');
 
         return Course::withTrashed()
             ->joinSub($counts, 'rating_counts', 'rating_counts.course_id', '=', 'courses.id')
-            ->select('courses.*', 'rating_counts.low_rating_count');
+            ->select('courses.*', "rating_counts.review_count as {$countAlias}");
     }
 
     /**
      * @param  Builder<Review>  $query
+     * @param  list<int>  $ratings
      * @return Builder<Review>
      */
-    public function lowRatingsForCourse(Builder $query, int|string $courseId, ?Carbon $start, ?Carbon $end, int|string|null $categoryId): Builder
+    public function reviewsForCourse(Builder $query, int|string $courseId, array $ratings, ?Carbon $start, ?Carbon $end, int|string|null $categoryId): Builder
     {
-        return $this->lowRatings($this->applyFilters($query, $start, $end, $categoryId))
+        return $this->reviewsWithRatings($query, $ratings, $start, $end, $categoryId)
             ->whereHas('enrollment', fn (Builder $enrollment): Builder => $enrollment->where('course_id', $courseId));
     }
 
@@ -123,11 +149,14 @@ class ReviewStatsMetrics
 
     /**
      * @param  Builder<Review>  $query
+     * @param  list<int>  $ratings
      * @return Builder<Review>
      */
-    private function lowRatings(Builder $query): Builder
+    private function reviewsWithRatings(Builder $query, array $ratings, ?Carbon $start, ?Carbon $end, int|string|null $categoryId): Builder
     {
-        return $query->withoutTrashed()->whereBetween('reviews.rating', [1, 2]);
+        return $this->applyFilters($query, $start, $end, $categoryId)
+            ->withoutTrashed()
+            ->whereIn('reviews.rating', $ratings);
     }
 
     /**

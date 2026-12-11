@@ -20,7 +20,7 @@ class CourseGovernance
 {
     public function approve(User $actor, Course $course, ?CourseSubmission $submission = null): CourseSubmission
     {
-        $this->assertActiveAdmin($actor);
+        $this->authorizeCourseManagement($actor);
 
         $approvedSubmission = DB::transaction(function () use ($actor, $course, $submission): CourseSubmission {
             $freshCourse = Course::query()
@@ -116,7 +116,7 @@ class CourseGovernance
 
     public function reject(User $actor, Course $course, string $reason, ?CourseSubmission $submission = null): CourseSubmission
     {
-        $this->assertActiveAdmin($actor);
+        $this->authorizeCourseManagement($actor);
 
         $cleanReason = trim($reason);
 
@@ -189,7 +189,7 @@ class CourseGovernance
 
     public function publish(User $actor, Course $course): Course
     {
-        $this->assertActiveAdmin($actor);
+        $this->authorizeCourseManagement($actor);
 
         return DB::transaction(function () use ($actor, $course): Course {
             $freshCourse = Course::query()
@@ -237,7 +237,7 @@ class CourseGovernance
 
     public function unpublish(User $actor, Course $course, ?string $reason = null): Course
     {
-        $this->assertActiveAdmin($actor);
+        $this->authorizeCourseManagement($actor);
 
         $cleanReason = filled($reason) ? trim($reason) : null;
 
@@ -282,7 +282,7 @@ class CourseGovernance
 
     public function softDelete(User $actor, Course $course): void
     {
-        $this->assertActiveAdmin($actor);
+        $this->authorizeCourseManagement($actor);
 
         DB::transaction(function () use ($actor, $course): void {
             $freshCourse = Course::query()
@@ -319,7 +319,7 @@ class CourseGovernance
      */
     public function recordMetadataUpdate(User $actor, Course $course, array $beforeData, array $afterData): void
     {
-        $this->assertActiveAdmin($actor);
+        $this->authorizeCourseManagement($actor);
 
         if ($beforeData === $afterData) {
             return;
@@ -334,9 +334,9 @@ class CourseGovernance
         );
     }
 
-    protected function assertActiveAdmin(User $actor): void
+    protected function authorizeCourseManagement(User $actor): void
     {
-        if ($actor->role !== 'admin' || $actor->status !== 'active') {
+        if (! $actor->hasPermission('courses.manage')) {
             throw new InvalidArgumentException('Chỉ quản trị viên đang hoạt động mới được phép thực thi.');
         }
     }

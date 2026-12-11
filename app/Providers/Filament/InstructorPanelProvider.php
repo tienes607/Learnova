@@ -29,6 +29,7 @@ class InstructorPanelProvider extends PanelProvider
             ->id('instructor')
             ->path('instructor')
             ->spa(hasPrefetching: true)
+            ->unsavedChangesAlerts()
             ->brandName('Learnova')
             ->login(Login::class)
             ->colors([

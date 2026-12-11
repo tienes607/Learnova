@@ -9,7 +9,7 @@ class RevenuePolicyPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->role === 'admin' && $user->status === 'active';
+        return $user->hasPermission('revenue-policies.manage');
     }
 
     public function view(User $user, RevenuePolicy $policy): bool

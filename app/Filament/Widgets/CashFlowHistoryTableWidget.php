@@ -26,7 +26,11 @@ abstract class CashFlowHistoryTableWidget extends TableWidget
     {
         $user = auth()->user();
 
-        return $user instanceof User && $user->isActive() && in_array($user->role, ['admin', 'instructor'], true);
+        return $user instanceof User && match ($user->role) {
+            'admin' => $user->hasPermission('payouts.manage'),
+            'instructor' => $user->hasPermission('payouts.view-own'),
+            default => false,
+        };
     }
 
     public function mount(): void

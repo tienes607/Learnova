@@ -13,6 +13,26 @@ use InvalidArgumentException;
 class UserAccountGovernance
 {
     /** @param array<string, mixed> $data */
+    public function createAccount(User $actor, array $data, string $defaultRole): User
+    {
+        Gate::forUser($actor)->authorize('create', User::class);
+
+        return DB::transaction(function () use ($actor, $data, $defaultRole): User {
+            $user = new User(Arr::except($data, ['role', 'status']));
+            $role = $data['role'] ?? $defaultRole;
+
+            if ($role !== 'student') {
+                Gate::forUser($actor)->authorize('changeRole', $user);
+            }
+
+            $user->forceFill(['role' => $role, 'status' => $data['status'] ?? 'active'])->saveOrFail();
+            $this->recordAuditLog($actor, $user, 'user.role_assigned', afterData: ['role' => $role]);
+
+            return $user;
+        });
+    }
+
+    /** @param array<string, mixed> $data */
     public function updateProfile(User $actor, User $target, array $data): User
     {
         return DB::transaction(function () use ($actor, $target, $data): User {
@@ -38,6 +58,8 @@ class UserAccountGovernance
 
     public function lock(User $actor, User $target, ?string $reason = null): void
     {
+        Gate::forUser($actor)->authorize('update', $target);
+
         $cleanReason = filled($reason) ? trim($reason) : null;
 
         DB::transaction(function () use ($actor, $target, $cleanReason): void {
@@ -65,6 +87,8 @@ class UserAccountGovernance
 
     public function unlock(User $actor, User $target): void
     {
+        Gate::forUser($actor)->authorize('update', $target);
+
         DB::transaction(function () use ($actor, $target): void {
             $fromStatus = $target->status;
 
@@ -84,6 +108,8 @@ class UserAccountGovernance
 
     public function changeRole(User $actor, User $target, string $newRole): void
     {
+        Gate::forUser($actor)->authorize('changeRole', $target);
+
         if ($actor->id === $target->id) {
             throw new InvalidArgumentException('Admin không thể tự thay đổi vai trò của chính mình.');
         }
@@ -92,12 +118,12 @@ class UserAccountGovernance
             throw new InvalidArgumentException('Vai trò không hợp lệ.');
         }
 
-        if ($target->role === $newRole) {
-            throw new InvalidArgumentException('Vai trò mới phải khác vai trò hiện tại.');
-        }
-
         DB::transaction(function () use ($actor, $target, $newRole): void {
+            $target = User::query()->lockForUpdate()->findOrFail($target->getKey());
             $oldRole = $target->role;
+            if ($oldRole === $newRole) {
+                throw new InvalidArgumentException('Vai trò mới phải khác vai trò hiện tại.');
+            }
 
             $target->forceFill([
                 'role' => $newRole,

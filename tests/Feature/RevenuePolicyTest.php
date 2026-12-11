@@ -175,8 +175,32 @@ test('invalid revenue policy terms are rejected by the form', function (string $
     'fraction smaller than database precision' => ['instructor_share_pct', '70.12345', 'regex'],
     'share above 100 percent' => ['instructor_share_pct', 101, 'max'],
     'negative waiting period' => ['waiting_period_days', -1, 'min'],
+    'fractional waiting period' => ['waiting_period_days', '2.5', 'integer'],
+    'waiting period beyond storage limit' => ['waiting_period_days', '4294967296', 'max'],
+    'end before start' => ['effective_to', '2050-03-02 09:00', 'after'],
     'end equal to start' => ['effective_to', '2050-03-03 09:00', 'after'],
 ]);
+
+test('a fixed revenue policy can be followed immediately by a policy at the opposite share limit', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+    $form = [
+        'instructor_share_pct' => 0, 'waiting_period_days' => 0,
+        'effective_from' => '2050-03-03 09:00', 'effective_to' => '2050-03-04 09:00',
+    ];
+    Livewire::test(CreateRevenuePolicy::class)->fillForm($form)->call('create')->assertHasNoFormErrors();
+    $previous = RevenuePolicy::query()->latest('version')->firstOrFail();
+
+    Livewire::test(CreateRevenuePolicy::class)
+        ->fillForm([...$form, 'instructor_share_pct' => 100, 'effective_from' => $form['effective_to'], 'effective_to' => null])
+        ->call('create')->assertHasNoFormErrors();
+
+    $this->assertDatabaseHas('revenue_policies', [
+        'id' => $previous->id, 'instructor_rate' => '0.000000', 'effective_to' => '2050-03-04 02:00:00',
+    ]);
+    $this->assertDatabaseHas('revenue_policies', [
+        'version' => $previous->version + 1, 'instructor_rate' => '1.000000', 'effective_from' => '2050-03-04 02:00:00',
+    ]);
+});
 
 test('a student cannot open or invoke the revenue policy form', function (): void {
     $this->actingAs(User::factory()->create())

@@ -44,8 +44,8 @@ test('admins see all allocations, adjustments and payouts with their transaction
     $this->actingAs($first['Admin'])
         ->get(route('filament.admin.pages.finance.cash-flow'))
         ->assertOk()
-        ->assertSee('MOMO-FIRST')
-        ->assertSee('MOMO-SECOND')
+        ->assertSee('VNPAY-FIRST')
+        ->assertSee('VNPAY-SECOND')
         ->assertSee('Giảng viên đã xóa SECOND')
         ->assertSee('Tên lúc mua SECOND')
         ->assertSee('Căn cứ tính')
@@ -72,9 +72,9 @@ test('admins see all allocations, adjustments and payouts with their transaction
         ->assertOk()
         ->assertSeeText('Giảng viên đã xóa SECOND')
         ->assertSeeText('Tên lúc mua SECOND')
-        ->assertSeeText('MOMO-SECOND')
+        ->assertSeeText('VNPAY-SECOND')
         ->assertSeeText($second['Order']->order_number)
-        ->assertDontSeeText('MOMO-FIRST');
+        ->assertDontSeeText('VNPAY-FIRST');
 
     Livewire::test(ListPayouts::class)
         ->searchTable('Giảng viên đã xóa SECOND')
@@ -124,20 +124,23 @@ test('allocation history separates partial paid and pending amounts and releases
         ->assertCanSeeTableRecords([$paid])
         ->assertCanNotSeeTableRecords([$pending])
         ->removeTableFilters()
-        ->assertCanSeeTableRecords([$paid, $pending]);
+        ->assertCanSeeTableRecords([$paid, $pending])
+        ->mountAction(TestAction::make('viewItems')->table($pending))
+        ->assertMountedActionModalSee('Ngân hàng từ chối');
 });
 
 test('instructors can only see their own cash flow and cannot open another payout', function (): void {
     $own = cashFlowHistoryFixture('OWN');
     $other = cashFlowHistoryFixture('OTHER');
+    $own['Payout']->forceFill(['destination_snapshot' => ['bank_name' => 'ACB', 'account_number' => '0001200', 'account_holder' => 'Nguyen An']])->saveOrFail();
     $this->actingAs($own['Instructor']);
 
     $this->get(route('filament.instructor.pages.instructor-cash-flow-history'))
         ->assertOk()
-        ->assertSee('MOMO-OWN')
+        ->assertSee('VNPAY-OWN')
         ->assertSee('Điều chỉnh OWN')
         ->assertSee('PAY-OWN')
-        ->assertDontSee('MOMO-OTHER')
+        ->assertDontSee('VNPAY-OTHER')
         ->assertDontSee('Điều chỉnh OTHER')
         ->assertDontSee('PAY-OTHER');
 
@@ -146,6 +149,11 @@ test('instructors can only see their own cash flow and cannot open another payou
     Livewire::test(PayoutHistoryTableWidget::class)
         ->mountAction($action)
         ->assertActionNotMounted($action);
+
+    Livewire::test(PayoutHistoryTableWidget::class)
+        ->mountAction(TestAction::make('viewItems')->table($own['Payout']))
+        ->assertMountedActionModalSee('0001200')
+        ->assertMountedActionModalSee('Nguyen An');
 });
 
 test('the date filter includes both ends of a Vietnam calendar day', function (): void {
@@ -161,12 +169,12 @@ test('the date filter includes both ends of a Vietnam calendar day', function ()
             'filters' => ['startDate' => $selectedDate, 'endDate' => $selectedDate],
         ]))
         ->assertOk()
-        ->assertSee('MOMO-START')
-        ->assertSee('MOMO-END')
+        ->assertSee('VNPAY-START')
+        ->assertSee('VNPAY-END')
         ->assertSee('Điều chỉnh START')
         ->assertSee('Điều chỉnh END')
-        ->assertDontSee('MOMO-BEFORE')
-        ->assertDontSee('MOMO-AFTER')
+        ->assertDontSee('VNPAY-BEFORE')
+        ->assertDontSee('VNPAY-AFTER')
         ->assertDontSee('Điều chỉnh BEFORE')
         ->assertDontSee('Điều chỉnh AFTER');
 
@@ -185,6 +193,19 @@ test('the date filter includes both ends of a Vietnam calendar day', function ()
         ->assertCanNotSeeTableRecords([$before['Payout'], $end['Payout']]);
 });
 
+test('an adjustment effective after the sale appears on its own accounting day', function (): void {
+    $fixture = cashFlowHistoryFixture('DEFERRED', '2026-11-25 12:00:00');
+    $fixture['RevenueAllocation']->adjustments()->sole()
+        ->forceFill(['effective_at' => '2026-11-25 17:00:00'])->saveOrFail();
+
+    $this->actingAs($fixture['Instructor'])->get(route('filament.instructor.pages.instructor-cash-flow-history', [
+        'filters' => ['startDate' => '2026-11-26', 'endDate' => '2026-11-26'],
+    ]))
+        ->assertSeeText('Điều chỉnh DEFERRED')
+        ->assertSeeText('Chưa có khoản doanh thu được chia.')
+        ->assertSeeText('Chưa có lệnh chi trả.');
+});
+
 test('the course filter preserves a payout total and shows the matching items and subtotal', function (): void {
     $selected = cashFlowHistoryFixture('SELECTED');
     $other = cashFlowHistoryFixture('UNSELECTED', instructor: $selected['Instructor']);
@@ -197,10 +218,10 @@ test('the course filter preserves a payout total and shows the matching items an
 
     $this->get(route('filament.instructor.pages.instructor-cash-flow-history', ['filters' => $filters]))
         ->assertOk()
-        ->assertSee('MOMO-SELECTED')
+        ->assertSee('VNPAY-SELECTED')
         ->assertSee('Điều chỉnh SELECTED')
         ->assertSee('PAY-SELECTED')
-        ->assertDontSee('MOMO-UNSELECTED')
+        ->assertDontSee('VNPAY-UNSELECTED')
         ->assertDontSee('Điều chỉnh UNSELECTED')
         ->assertDontSee('PAY-UNSELECTED');
 
@@ -217,8 +238,8 @@ test('the course filter preserves a payout total and shows the matching items an
         ->assertTableColumnStateSet('amount', '3.00', $payout)
         ->assertTableColumnStateSet('course_amount', '2.00', $payout)
         ->mountAction($action)
-        ->assertMountedActionModalSee(['Tên lúc mua SELECTED', 'MOMO-SELECTED'])
-        ->assertMountedActionModalDontSee(['Tên lúc mua UNSELECTED', 'MOMO-UNSELECTED']);
+        ->assertMountedActionModalSee(['Tên lúc mua SELECTED', 'VNPAY-SELECTED'])
+        ->assertMountedActionModalDontSee(['Tên lúc mua UNSELECTED', 'VNPAY-UNSELECTED']);
 });
 
 test('an unmatched course shows empty states on all history tables', function (): void {
@@ -274,7 +295,7 @@ function cashFlowHistoryFixture(string $reference, string $date = '2026-11-25 01
     }
 
     $models['Order']->forceFill(['course_title' => 'Tên lúc mua '.$reference])->saveOrFail();
-    $models['Payment']->forceFill(['provider_transaction_id' => 'MOMO-'.$reference])->saveOrFail();
+    $models['Payment']->forceFill(['provider_transaction_id' => 'VNPAY-'.$reference])->saveOrFail();
     $models['RevenueAllocation']->forceFill(['recognized_at' => $date, 'eligible_at' => '2026-11-26 02:00:00'])->saveOrFail();
     $models['Payout']->forceFill(['payout_number' => 'PAY-'.$reference, 'created_at' => $date])->saveOrFail();
 

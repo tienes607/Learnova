@@ -18,7 +18,7 @@ class LowRatedCoursesWidget extends TableWidget
 
     protected int|string|array $columnSpan = 'full';
 
-    protected static ?int $sort = 8;
+    protected static ?int $sort = 9;
 
     public function updatedPageFilters(): void
     {

@@ -52,7 +52,7 @@ class EnrollmentManagement extends Dashboard
 
     public static function canAccess(): bool
     {
-        return auth()->check() && auth()->user()->role === 'admin';
+        return auth()->user()?->hasPermission('panel.admin') ?? false;
     }
 
     public function filtersForm(Schema $schema): Schema

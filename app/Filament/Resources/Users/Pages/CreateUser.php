@@ -3,12 +3,17 @@
 namespace App\Filament\Resources\Users\Pages;
 
 use App\Filament\Resources\Users\UserResource;
+use App\Filament\Support\HasRecordFormActions;
+use App\Filament\Support\RemembersNewFormData;
 use App\Models\User;
+use App\Services\UserAccountGovernance;
 use Filament\Resources\Pages\CreateRecord;
-use Illuminate\Support\Arr;
 
 class CreateUser extends CreateRecord
 {
+    use HasRecordFormActions;
+    use RemembersNewFormData;
+
     protected static string $resource = UserResource::class;
 
     protected function getRedirectUrl(): string
@@ -26,12 +31,6 @@ class CreateUser extends CreateRecord
      */
     protected function handleRecordCreation(array $data): User
     {
-        $user = new User(Arr::except($data, ['role', 'status']));
-        $user->forceFill([
-            'role' => $data['role'] ?? 'student',
-            'status' => $data['status'] ?? 'active',
-        ])->saveOrFail();
-
-        return $user;
+        return app(UserAccountGovernance::class)->createAccount(auth()->user(), $data, 'student');
     }
 }

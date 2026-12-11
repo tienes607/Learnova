@@ -12,6 +12,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
 class InstructorBalanceResource extends Resource
@@ -31,6 +32,16 @@ class InstructorBalanceResource extends Resource
     protected static ?string $modelLabel = 'Số dư Giảng viên';
 
     protected static ?string $pluralModelLabel = 'Số dư Giảng viên';
+
+    public static function canViewAny(): bool
+    {
+        return auth()->user()?->hasPermission('payouts.manage') ?? false;
+    }
+
+    public static function canView(Model $record): bool
+    {
+        return $record instanceof User && $record->role === 'instructor' && static::canViewAny();
+    }
 
     public static function getEloquentQuery(): Builder
     {

@@ -7,7 +7,7 @@
 </head>
 <body>
     <main>
-        <h1>Thanh toán MoMo</h1>
+        <h1>Thanh toán đơn hàng</h1>
         <p>{{ $order->course_title }}</p>
         <dl>
             <dt>Mã đơn hàng</dt>
@@ -25,9 +25,9 @@
         @enderror
 
         @if ($canPay)
-            <form method="post" action="{{ route('orders.payment.momo', ['order' => $order->order_number]) }}">
+            <form method="post" action="{{ route('orders.payment.vnpay', ['order' => $order->order_number]) }}">
                 @csrf
-                <button type="submit">Thanh toán bằng MoMo</button>
+                <button type="submit">Thanh toán bằng VNPAY</button>
             </form>
         @endif
 

@@ -36,6 +36,14 @@ test('demo seeding creates coherent catalog snapshots and private documents with
     $this->seed(DatabaseSeeder::class);
 
     expect(User::where('email', 'like', '%@learnova.test')->count())->toBeGreaterThan(200);
+    $instructors = User::where('role', 'instructor')->get();
+    expect($instructors)->toHaveCount(7);
+    foreach ($instructors as $instructor) {
+        expect($instructor->payout_account)->toMatchArray(['account_holder' => $instructor->name, 'bank_name' => 'Ngân hàng minh họa'])
+            ->and($instructor->payout_account['registration_id'])->toBeUuid()
+            ->and($instructor->payout_account['account_number'])->toMatch('/^\d+$/');
+    }
+    expect($instructors->pluck('payout_account.account_number')->unique())->toHaveCount(7);
     expect(Course::count())->toBeGreaterThan(20);
     expect(Course::where('status', 'published')->count())->toBeGreaterThan(20);
     expect(Section::count())->toBeGreaterThan(40);
@@ -65,9 +73,18 @@ test('demo seeding creates coherent catalog snapshots and private documents with
             }
         }
     }
+    $missing = $instructors->first();
+    $missing->forceFill(['payout_account' => null])->saveOrFail();
+    $registered = $instructors->last();
+    $savedAccount = [...$registered->payout_account, 'bank_name' => 'Ngân hàng đã đăng ký'];
+    $registered->forceFill(['payout_account' => $savedAccount])->saveOrFail();
+    $outsideDemo = User::factory()->instructor()->create();
     $counts = [User::count(), AuditLog::count(), CourseRevision::count(), Order::count()];
     $this->seed(DatabaseSeeder::class);
     expect([User::count(), AuditLog::count(), CourseRevision::count(), Order::count()])->toBe($counts);
+    expect($missing->refresh()->payout_account['account_holder'])->toBe($missing->name);
+    expect($registered->refresh()->payout_account)->toBe($savedAccount);
+    expect($outsideDemo->refresh()->payout_account)->toBeNull();
     expect(Hash::check('LearnovaDemo!2026', User::where('email', 'admin@learnova.test')->firstOrFail()->password))->toBeTrue();
 });
 

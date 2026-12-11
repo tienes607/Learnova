@@ -94,6 +94,25 @@ test('enrollment report counts each enrollment once inside the selected dates', 
     expect($stats[3]->getValue())->toBe('0,5');
 });
 
+test('a leap day with two course signups by one learner counts both enrollments and one learner', function (): void {
+    $learner = User::factory()->create();
+    $category = Category::factory()->create();
+    foreach (['2040-02-28 23:59:59', '2040-02-29 00:00:00', '2040-02-29 23:59:59', '2040-03-01 00:00:00'] as $timestamp) {
+        $course = Course::factory()->for($category)->create();
+        $course->enrollments()->forceCreate(['user_id' => $learner->id, 'enrolled_at' => $timestamp]);
+    }
+
+    Livewire::actingAs(User::factory()->admin()->create())->withoutLazyLoading()
+        ->test(EnrollmentStatsOverview::class, ['pageFilters' => [
+            'startDate' => '2040-02-29', 'endDate' => '2040-02-29', 'categoryId' => $category->id,
+        ]])
+        ->assertSeeTextInOrder([
+            'Tổng số lượt ghi danh', '2', 'Tăng 100% so với kỳ trước',
+            'Học viên tham gia', '1', 'Không đổi so với kỳ trước',
+            'Khóa học có ghi danh', '2', 'Trung bình mỗi ngày', '2,0',
+        ]);
+});
+
 test('enrollment report compares totals with the immediately preceding period', function (): void {
     $currentEnrollment = modelFixture('Enrollment')['root'];
     $previousEnrollmentOne = modelFixture('Enrollment')['root'];

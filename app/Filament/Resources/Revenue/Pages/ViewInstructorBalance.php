@@ -4,14 +4,13 @@ namespace App\Filament\Resources\Revenue\Pages;
 
 use App\Filament\Resources\Revenue\InstructorBalanceResource;
 use App\Filament\Resources\Revenue\PayoutResource;
+use App\Filament\Resources\Revenue\Schemas\CreatePayoutForm;
 use App\Models\Payout;
 use App\Models\User;
 use App\Services\InstructorRevenueSummary;
 use App\Services\ManageInstructorPayouts;
 use DomainException;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
@@ -19,7 +18,6 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 
 class ViewInstructorBalance extends ViewRecord
 {
@@ -36,7 +34,7 @@ class ViewInstructorBalance extends ViewRecord
                 ->icon(Heroicon::OutlinedBanknotes)
                 ->authorize(fn (): bool => Gate::allows('create', Payout::class))
                 ->visible(function (InstructorRevenueSummary $summary) use ($instructor): bool {
-                    if (! $instructor->canReceivePayouts()) {
+                    if (! $instructor->canReceivePayouts() || ! $instructor->hasPayoutDestination()) {
                         return false;
                     }
 
@@ -44,23 +42,9 @@ class ViewInstructorBalance extends ViewRecord
 
                     return $available !== null && $available !== '0';
                 })
-                ->schema(function (InstructorRevenueSummary $summary) use ($instructor): array {
-                    $available = $summary->calculate($instructor)['available'];
-
-                    return [
-                        Hidden::make('request_key')->default(fn (): string => (string) Str::uuid())->required()->rules(['uuid']),
-                        TextInput::make('amount')
-                            ->label('Số tiền chi trả (VND)')
-                            ->inputMode('numeric')
-                            ->required()
-                            ->rules(['regex:/^[1-9][0-9]{0,16}$/D'])
-                            ->hint('Khả dụng: '.$summary->formatAmount($available)),
-                        TextInput::make('channel_account')->label('Tài khoản chuyển tiền')->required()->trim()->maxLength(100),
-                        TextInput::make('bank_name')->label('Ngân hàng nhận')->required()->trim()->maxLength(100),
-                        TextInput::make('account_number')->label('Số tài khoản nhận')->required()->trim()->maxLength(100),
-                        TextInput::make('account_holder')->label('Chủ tài khoản nhận')->required()->trim()->maxLength(100),
-                    ];
-                })
+                ->modalSubmitActionLabel('Tạo lệnh chi trả')
+                ->modalCancelActionLabel('Hủy')
+                ->schema(fn (Schema $schema, InstructorRevenueSummary $summary): Schema => CreatePayoutForm::configure($schema, $instructor, $summary))
                 ->action(function (Action $action, array $data, ManageInstructorPayouts $payouts) use ($instructor): void {
                     try {
                         $payout = $payouts->create(auth()->user(), $instructor, $data);
@@ -85,6 +69,7 @@ class ViewInstructorBalance extends ViewRecord
             $balance['requires_review'] => 'Cần kiểm tra dữ liệu số dư',
             ! $instructor->canReceivePayouts() => 'Đang hạn chế chi trả',
             $balance['available'] === '0' => 'Đang chờ số dư khả dụng',
+            ! $instructor->hasPayoutDestination() => 'Chờ giảng viên lưu tài khoản nhận tiền',
             default => 'Có thể chi trả',
         };
 
@@ -104,6 +89,19 @@ class ViewInstructorBalance extends ViewRecord
                             'Đang chờ số dư khả dụng' => 'gray',
                             default => 'warning',
                         }),
+                ]),
+            Section::make('Tài khoản nhận tiền')
+                ->columns(3)
+                ->schema([
+                    TextEntry::make('demo_wallet')->label('Ví demo Learnova')
+                        ->visible($summary->environment() === 'sandbox')
+                        ->state(fn (): ?string => $instructor->demoWallet?->code)->placeholder('Chưa kích hoạt'),
+                    TextEntry::make('bank_name')->label('Ngân hàng nhận')
+                        ->state($instructor->payout_account['bank_name'] ?? null)->placeholder('Chưa đăng ký'),
+                    TextEntry::make('account_number')->label('Số tài khoản nhận')
+                        ->state($instructor->payout_account['account_number'] ?? null)->placeholder('—')->copyable(),
+                    TextEntry::make('account_holder')->label('Chủ tài khoản nhận')
+                        ->state($instructor->payout_account['account_holder'] ?? null)->placeholder('—'),
                 ]),
             Section::make($summary->environment() === 'sandbox' ? 'Số dư thử nghiệm' : 'Số dư')
                 ->columns(4)

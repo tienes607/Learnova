@@ -12,7 +12,7 @@ class PayoutPolicy
 
     public function viewAny(User $user): bool
     {
-        return $user->role === 'admin' && $user->isActive();
+        return $user->hasPermission('payouts.manage');
     }
 
     public function view(User $user, Payout $payout): bool
@@ -23,6 +23,11 @@ class PayoutPolicy
     public function create(User $user): bool
     {
         return $this->viewAny($user);
+    }
+
+    public function downloadEvidence(User $user, Payout $payout): bool
+    {
+        return $this->view($user, $payout) || ($user->hasPermission('payouts.view-own') && $user->id === $payout->instructor_id);
     }
 
     public function confirm(User $user, Payout $payout): bool

@@ -109,6 +109,31 @@ test('admin can create a student from filament create page', function () {
         ->and($student->status)->toBe('active');
 });
 
+test('a profile update rolls back a name change and lock when the requested role is invalid', function (): void {
+    $admin = User::factory()->admin()->create();
+    $student = User::factory()->create(['remember_token' => 'existing-session-token']);
+
+    expect(fn () => app(UserAccountGovernance::class)->updateProfile($admin, $student, [
+        'name' => 'Updated profile', 'status' => 'locked', 'role' => 'unknown',
+    ]))->toThrow(InvalidArgumentException::class, 'Vai trò không hợp lệ.');
+
+    $this->assertDatabaseHas('users', [
+        'id' => $student->id, 'name' => $student->name, 'status' => 'active',
+        'role' => 'student', 'remember_token' => $student->remember_token,
+    ]);
+    $this->assertDatabaseMissing('audit_logs', ['subject_user_id' => $student->id, 'action' => 'user.locked']);
+});
+
+test('editing a student profile with an empty password preserves the existing login', function (): void {
+    $student = User::factory()->create();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(EditUser::class, ['record' => $student->id])
+        ->fillForm(['name' => 'Tên mới', 'password' => ''])
+        ->call('save')->assertHasNoFormErrors();
+
+    $this->assertDatabaseHas('users', ['id' => $student->id, 'name' => 'Tên mới', 'password' => $student->password]);
+});
+
 test('admin can view student details with enrollment history', function () {
     $admin = User::factory()->admin()->create();
     $student = User::factory()->create([

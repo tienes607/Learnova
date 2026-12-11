@@ -64,7 +64,7 @@ class SystemAuditLog extends Page implements HasTable
     {
         $user = auth()->user();
 
-        return $user instanceof User && $user->isActive() && $user->role === 'admin';
+        return $user instanceof User && $user->hasPermission('reports.view');
     }
 
     public function content(Schema $schema): Schema

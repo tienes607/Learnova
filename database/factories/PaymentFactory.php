@@ -17,9 +17,9 @@ class PaymentFactory extends Factory
     {
         return [
             'order_id' => fn () => throw new \LogicException('Use Payment::factory()->forOrder($order).'),
-            'provider' => 'momo', 'environment' => 'sandbox', 'merchant_account' => 'learnova-demo',
+            'provider' => 'vnpay', 'environment' => 'sandbox', 'merchant_account' => 'LNDEMO01',
             'request_id' => (string) Str::uuid(),
-            'provider_order_id' => 'DEMO-'.Str::uuid(),
+            'provider_order_id' => (string) Str::ulid(),
             'status' => 'pending',
         ];
     }
@@ -31,6 +31,6 @@ class PaymentFactory extends Factory
 
     public function failed(): static
     {
-        return $this->state(fn (): array => ['status' => 'failed', 'result_code' => '1006']);
+        return $this->state(fn (): array => ['status' => 'failed', 'result_code' => '24']);
     }
 }

@@ -4,7 +4,9 @@ namespace App\Filament\Pages;
 
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\PaymentDisplayStatus;
+use App\Models\DemoWallet;
 use App\Models\Payment;
+use App\Services\InstructorRevenueSummary;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
@@ -17,17 +19,17 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
-class MomoPayments extends Page implements HasTable
+class VnpayPayments extends Page implements HasTable
 {
     use InteractsWithTable;
 
-    protected string $view = 'filament.pages.momo-payments';
+    protected string $view = 'filament.pages.vnpay-payments';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCreditCard;
 
-    protected static ?string $slug = 'sales/momo-payments';
+    protected static ?string $slug = 'sales/vnpay-payments';
 
-    protected static ?string $title = 'Thanh toán MoMo';
+    protected static ?string $title = 'Thanh toán VNPAY';
 
     protected Width|string|null $maxContentWidth = Width::Full;
 
@@ -40,23 +42,34 @@ class MomoPayments extends Page implements HasTable
         return OrderResource::canViewAny();
     }
 
+    public function getSubheading(): ?string
+    {
+        if (app()->isProduction()) {
+            return null;
+        }
+
+        $wallet = DemoWallet::query()->findOrFail(DemoWallet::PLATFORM);
+
+        return 'Ví demo Learnova · Số dư mô phỏng '.app(InstructorRevenueSummary::class)->formatAmount($wallet->balance());
+    }
+
     public function table(Table $table): Table
     {
         return $table
             ->stackedOnMobile()
             ->extraAttributes(['class' => 'responsive-record-table'])
-            ->query(Payment::query()->where('provider', 'momo'))
+            ->query(Payment::query()->where('provider', 'vnpay'))
             ->columns([
                 TextColumn::make('order.order_number')
                     ->label('Mã đơn hàng')
                     ->searchable(),
 
                 TextColumn::make('provider_order_id')
-                    ->label('Mã đơn phía MoMo')
+                    ->label('Mã đơn phía VNPAY')
                     ->searchable(),
 
                 TextColumn::make('provider_transaction_id')
-                    ->label('Mã giao dịch MoMo')
+                    ->label('Mã giao dịch VNPAY')
                     ->searchable()
                     ->copyable()
                     ->placeholder('Chưa có mã'),
@@ -83,7 +96,7 @@ class MomoPayments extends Page implements HasTable
 
                 TextColumn::make('verification_source')
                     ->label('Nguồn xác minh')
-                    ->formatStateUsing(fn (string $state): string => PaymentDisplayStatus::verificationSourceLabel($state))
+                    ->formatStateUsing(fn (string $state, Payment $record): string => PaymentDisplayStatus::verificationSourceLabel($state, $record->provider))
                     ->placeholder('Chưa xác minh'),
 
                 TextColumn::make('created_at')
@@ -97,7 +110,7 @@ class MomoPayments extends Page implements HasTable
                     ->query(fn (Builder $query): Builder => $query->where('reconciliation_status', 'required')),
             ])
             ->defaultSort('created_at', 'desc')
-            ->emptyStateHeading('Chưa có giao dịch MoMo.')
+            ->emptyStateHeading('Chưa có giao dịch VNPAY.')
             ->recordUrl(fn (Payment $record): string => OrderResource::getUrl('view', ['record' => $record->order_id]));
     }
 }
