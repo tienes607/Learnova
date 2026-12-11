@@ -64,6 +64,15 @@ class CourseController extends Controller
         return $this->form($course);
     }
 
+    public function curriculum(Course $course): View
+    {
+        Gate::authorize('update', $course);
+
+        return view('instructor.courses.curriculum', [
+            'course' => $course,
+        ]);
+    }
+
     public function update(SaveCourseDraftRequest $request, Course $course): RedirectResponse
     {
         $saved = $this->service->save(

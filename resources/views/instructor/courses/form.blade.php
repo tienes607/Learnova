@@ -9,11 +9,7 @@
 @endsection
 
 @section('content')
-    <ol aria-label="Các bước xây dựng khóa học" class="mb-6 grid max-w-4xl gap-3 text-center text-sm font-semibold sm:grid-cols-3">
-        <li aria-current="step" class="rounded-xl bg-brand px-4 py-4 text-white">1. Thông tin khóa học</li>
-        <li aria-disabled="true" title="Chưa khả dụng" class="rounded-xl border border-line bg-surface px-4 py-4 text-muted">2. Nội dung &amp; bài học</li>
-        <li aria-disabled="true" title="Chưa khả dụng" class="rounded-xl border border-line bg-surface px-4 py-4 text-muted">3. Kiểm tra &amp; xuất bản</li>
-    </ol>
+    <x-course.editor-tabs :course="$course" active="info" />
 
     @if (session('status'))
         <p role="status" class="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-800">{{ session('status') }}</p>
