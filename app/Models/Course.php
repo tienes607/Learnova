@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Course extends Model
@@ -51,6 +52,23 @@ class Course extends Model
         );
     }
 
+    public static function formatVnd(?string $amount): string
+    {
+        if ($amount === null) {
+            return '';
+        }
+
+        $integerPart = explode('.', trim($amount))[0];
+
+        if ($integerPart === '' || $integerPart === '0') {
+            return 'Miễn phí';
+        }
+
+        $formatted = (string) preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $integerPart);
+
+        return $formatted.' ₫';
+    }
+
     public function instructor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'instructor_id', 'id');
@@ -89,6 +107,11 @@ class Course extends Model
     public function submissions(): HasMany
     {
         return $this->hasMany(CourseSubmission::class, 'course_id', 'id');
+    }
+
+    public function latestSubmission(): HasOne
+    {
+        return $this->hasOne(CourseSubmission::class, 'course_id', 'id')->latestOfMany('id');
     }
 
     public function orders(): HasMany

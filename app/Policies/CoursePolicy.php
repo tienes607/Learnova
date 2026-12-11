@@ -8,16 +8,19 @@ use Illuminate\Auth\Access\Response;
 
 class CoursePolicy
 {
-    public function create(User $user): bool
+    public function viewAny(User $user): bool
     {
-        return $user->role === 'instructor'
-            && $user->status === 'active'
-            && ! $user->trashed();
+        return $this->isActiveInstructor($user);
     }
 
-    public function update(User $user, Course $course): Response
+    public function create(User $user): bool
     {
-        if (! $this->create($user)) {
+        return $this->isActiveInstructor($user);
+    }
+
+    public function viewThumbnail(User $user, Course $course): Response
+    {
+        if (! $this->isActiveInstructor($user)) {
             return Response::deny('Tài khoản không có quyền quản lý khóa học.');
         }
 
@@ -25,13 +28,37 @@ class CoursePolicy
             return Response::denyAsNotFound();
         }
 
+        return Response::allow();
+    }
+
+    public function update(User $user, Course $course): Response
+    {
+        if (! $this->isActiveInstructor($user)) {
+            return Response::deny('Tài khoản không có quyền quản lý khóa học.');
+        }
+
+        if ((string) $course->instructor_id !== (string) $user->id || $course->trashed()) {
+            return Response::denyAsNotFound();
+        }
+
+        $hasRevisions = array_key_exists('revisions_count', $course->getAttributes())
+            ? (int) $course->getAttribute('revisions_count') > 0
+            : $course->revisions()->exists();
+
         if ($course->status !== 'draft'
             || $course->blocked_at !== null
             || $course->published_revision_id !== null
-            || $course->revisions()->exists()) {
+            || $hasRevisions) {
             return Response::deny('Khóa học nằm ngoài phạm vi sửa của Course Basic hiện tại.');
         }
 
         return Response::allow();
+    }
+
+    private function isActiveInstructor(User $user): bool
+    {
+        return $user->role === 'instructor'
+            && $user->status === 'active'
+            && ! $user->trashed();
     }
 }

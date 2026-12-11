@@ -14,19 +14,13 @@ beforeEach(function (): void {
 test('active instructor can open every unimplemented sidebar section and sees an empty placeholder', function (string $routeName, string $heading): void {
     $instructor = User::factory()->instructor()->create();
 
-    $response = $this->actingAs($instructor)
+    $this->actingAs($instructor)
         ->get(route($routeName))
         ->assertOk()
         ->assertSee($heading)
         ->assertSee('Chưa có nội dung');
-
-    if ($routeName === 'instructor.courses.index') {
-        $response->assertSee(route('instructor.courses.create'))
-            ->assertSee('Tạo khóa học mới');
-    }
 })->with([
     'dashboard' => ['instructor.dashboard', 'Tổng quan'],
-    'courses index' => ['instructor.courses.index', 'Khóa học của tôi'],
     'students' => ['instructor.students.index', 'Học viên'],
     'reviews' => ['instructor.reviews.index', 'Đánh giá'],
     'revenue' => ['instructor.revenue.index', 'Báo cáo doanh thu'],

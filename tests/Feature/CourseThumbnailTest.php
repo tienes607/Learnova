@@ -3,7 +3,6 @@
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Course;
-use App\Models\CourseRevision;
 use App\Models\User;
 use App\Services\CourseBasicService;
 use App\Services\CourseThumbnailStorage;
@@ -183,12 +182,19 @@ test('unauthorized or out-of-scope thumbnail requests never touch thumbnail stor
         'thumbnail' => 'course-thumbnails/1/'.str_repeat('c', 40).'.png',
     ]);
     $otherInstructor = User::factory()->instructor()->create();
+    $lockedInstructor = User::factory()->instructor()->locked()->create();
+    $student = User::factory()->create();
 
     $this->get(route('instructor.courses.thumbnail', $course))->assertUnauthorized();
+    $this->actingAs($student)->get(route('instructor.courses.thumbnail', $course))->assertForbidden();
+    $this->actingAs($lockedInstructor)->get(route('instructor.courses.thumbnail', $course))->assertForbidden();
     $this->actingAs($otherInstructor)->get(route('instructor.courses.thumbnail', $course))->assertNotFound();
 
-    CourseRevision::factory()->for($course)->create();
-    $this->actingAs($course->instructor)->get(route('instructor.courses.thumbnail', $course))->assertForbidden();
+    $deletedCourse = Course::factory()->for($course->instructor, 'instructor')->create([
+        'thumbnail' => 'course-thumbnails/1/'.str_repeat('d', 40).'.png',
+    ]);
+    $deletedCourse->delete();
+    $this->actingAs($course->instructor)->get(route('instructor.courses.thumbnail', $deletedCourse))->assertNotFound();
 
     $withoutThumbnail = Course::factory()->for($course->instructor, 'instructor')->create(['thumbnail' => null]);
     $this->actingAs($course->instructor)->get(route('instructor.courses.thumbnail', $withoutThumbnail))->assertNotFound();

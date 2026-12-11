@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Instructor;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ListInstructorCoursesRequest;
 use App\Http\Requests\SaveCourseDraftRequest;
 use App\Models\Category;
 use App\Models\Course;
 use App\Services\CourseBasicService;
 use App\Services\CourseThumbnailStorage;
+use App\Services\InstructorCourseListService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
@@ -18,7 +20,23 @@ class CourseController extends Controller
     public function __construct(
         private CourseBasicService $service,
         private CourseThumbnailStorage $thumbnails,
+        private InstructorCourseListService $listService,
     ) {}
+
+    public function index(ListInstructorCoursesRequest $request): View
+    {
+        Gate::authorize('viewAny', Course::class);
+
+        $filters = $request->filters();
+        $instructor = $request->user('web');
+
+        return view('instructor.courses.index', [
+            'courses' => $this->listService->paginate($instructor, $filters),
+            'summary' => $this->listService->summary($instructor),
+            'categories' => Category::query()->orderBy('name')->orderBy('id')->get(['id', 'name']),
+            'filters' => $filters,
+        ]);
+    }
 
     public function create(): View
     {
@@ -61,7 +79,7 @@ class CourseController extends Controller
 
     public function thumbnail(Course $course): StreamedResponse
     {
-        Gate::authorize('update', $course);
+        Gate::authorize('viewThumbnail', $course);
         abort_unless(is_string($course->thumbnail), 404);
 
         return $this->thumbnails->stream($course->thumbnail);

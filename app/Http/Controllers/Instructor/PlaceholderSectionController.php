@@ -15,14 +15,6 @@ class PlaceholderSectionController extends Controller
             'activeNav' => 'dashboard',
             'description' => 'Phần tổng quan giảng dạy hiện chưa có nội dung.',
         ],
-        'courses' => [
-            'title' => 'Khóa học của tôi',
-            'heading' => 'Khóa học của tôi',
-            'activeNav' => 'courses',
-            'description' => 'Danh sách khóa học hiện chưa có nội dung. Bạn có thể tạo bản nháp khóa học mới ngay bây giờ.',
-            'actionLabel' => 'Tạo khóa học mới',
-            'actionRoute' => 'instructor.courses.create',
-        ],
         'students' => [
             'title' => 'Học viên',
             'heading' => 'Học viên',

@@ -24,10 +24,7 @@ Route::prefix('instructor')->name('instructor.')
         Route::get('dashboard', PlaceholderSectionController::class)
             ->defaults('section', 'dashboard')
             ->name('dashboard');
-        Route::get('courses', PlaceholderSectionController::class)
-            ->defaults('section', 'courses')
-            ->name('courses.index');
-        Route::resource('courses', CourseController::class)->only(['create', 'store', 'edit', 'update']);
+        Route::resource('courses', CourseController::class)->only(['index', 'create', 'store', 'edit', 'update']);
         Route::get('courses/{course}/thumbnail', [CourseController::class, 'thumbnail'])
             ->name('courses.thumbnail');
         Route::get('students', PlaceholderSectionController::class)
