@@ -3,14 +3,16 @@
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\Instructor\CourseController;
 use App\Http\Controllers\Instructor\PlaceholderSectionController;
+use App\Http\Controllers\Student\CatalogController;
 use App\Http\Middleware\EnsureCourseInstructor;
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\HtmlString;
 
-Route::get('/', function () {
-    return view('welcome');
-})->name('home');
+Route::get('/', [CatalogController::class, 'home'])->name('home');
+Route::get('/courses', [CatalogController::class, 'index'])->name('catalog.index');
+Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumbnail'])->name('catalog.courses.thumbnail');
+Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->name('catalog.courses.show');
 
 Route::middleware('guest:web')->group(function (): void {
     Route::get('login', [SessionController::class, 'create'])->name('login');
