@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Database\Factories\CategoryFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Category extends Model
 {
+    /** @use HasFactory<CategoryFactory> */
     use HasFactory;
 
     protected $fillable = [
@@ -17,6 +19,8 @@ class Category extends Model
         'slug',
         'description',
     ];
+
+    protected $dateFormat = 'Y-m-d H:i:s.u';
 
     protected function casts(): array
     {
@@ -40,7 +44,7 @@ class Category extends Model
      */
     public function parent(): BelongsTo
     {
-        return $this->belongsTo(Category::class, 'parent_id');
+        return $this->belongsTo(Category::class, 'parent_id', 'id');
     }
 
     /**
@@ -48,7 +52,7 @@ class Category extends Model
      */
     public function children(): HasMany
     {
-        return $this->hasMany(Category::class, 'parent_id');
+        return $this->hasMany(Category::class, 'parent_id', 'id');
     }
 
     /**
@@ -56,7 +60,7 @@ class Category extends Model
      */
     public function courses(): HasMany
     {
-        return $this->hasMany(Course::class, 'category_id');
+        return $this->hasMany(Course::class, 'category_id', 'id');
     }
 
     /**
@@ -64,7 +68,7 @@ class Category extends Model
      */
     public function revisions(): HasMany
     {
-        return $this->hasMany(CourseRevision::class, 'category_id');
+        return $this->hasMany(CourseRevision::class, 'category_id', 'id');
     }
 
     /**
@@ -72,6 +76,6 @@ class Category extends Model
      */
     public function auditLogs(): HasMany
     {
-        return $this->hasMany(AuditLog::class, 'category_id');
+        return $this->hasMany(AuditLog::class, 'category_id', 'id');
     }
 }

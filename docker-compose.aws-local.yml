@@ -1,0 +1,4 @@
+services:
+  app:
+    env_file:
+      - ${LEARNOVA_AWS_ENV_FILE:?Set LEARNOVA_AWS_ENV_FILE first}

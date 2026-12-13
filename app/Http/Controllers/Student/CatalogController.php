@@ -1,0 +1,86 @@
+<?php
+
+namespace App\Http\Controllers\Student;
+
+use App\Http\Controllers\Controller;
+use App\Models\Course;
+use App\Services\CourseThumbnailStorage;
+use App\Services\PublicCatalogService;
+use App\Services\PublicCourseDetailService;
+use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
+use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class CatalogController extends Controller
+{
+    public function __construct(
+        private PublicCatalogService $catalogService,
+        private PublicCourseDetailService $courseDetailService,
+        private CourseThumbnailStorage $thumbnails,
+    ) {}
+
+    public function home(Request $request): View
+    {
+        $pillCategories = new Collection;
+        $selectedCategoryId = null;
+        $featuredCourses = new Collection;
+        $totalPublicCourses = 0;
+
+        try {
+            $categories = $this->catalogService->catalogCategories();
+            $rootCategories = $categories->whereNull('parent_id')->values();
+            $pillCategories = $rootCategories->isNotEmpty() ? $rootCategories->take(6) : $categories->take(6);
+
+            $rawCategoryId = $request->query('category');
+            if (is_numeric($rawCategoryId) && $categories->contains('id', (int) $rawCategoryId)) {
+                $selectedCategoryId = (int) $rawCategoryId;
+            }
+
+            $featuredCourses = $this->catalogService->featuredCourses($selectedCategoryId, 4);
+            $totalPublicCourses = $this->catalogService->countPublicCourses();
+        } catch (QueryException|InvalidArgumentException) {
+            // Gracefully render public landing shell when database is unavailable.
+        }
+
+        return view('student.home', [
+            'pillCategories' => $pillCategories,
+            'selectedCategoryId' => $selectedCategoryId,
+            'featuredCourses' => $featuredCourses,
+            'totalPublicCourses' => $totalPublicCourses,
+        ]);
+    }
+
+    public function index(): View
+    {
+        return view('student.catalog.index');
+    }
+
+    public function show(Course $course, Request $request): View
+    {
+        $detail = $this->courseDetailService->buildPublicDetail($course, $request->user('web'));
+
+        return view('student.courses.show', [
+            'detail' => $detail,
+        ]);
+    }
+
+    public function thumbnail(Course $course): StreamedResponse
+    {
+        abort_if(
+            $course->trashed()
+            || $course->status !== 'published'
+            || $course->published_revision_id === null
+            || $course->blocked_at !== null,
+            404
+        );
+
+        $revision = $course->publishedRevision;
+        $path = $revision?->thumbnail;
+        abort_unless(is_string($path) && CourseThumbnailStorage::isManagedPath($path), 404);
+
+        return $this->thumbnails->stream($path);
+    }
+}
