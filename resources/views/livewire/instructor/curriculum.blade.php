@@ -70,13 +70,13 @@
     @enderror
 
     {{-- Banner trạng thái / hướng dẫn sắp xếp --}}
-    @if ($statusMessage)
+    @if ($statusMessage || session('status'))
         <div role="status" class="alert mb-6 rounded-[10px] border-0 bg-success-bg px-4 py-3.5 text-xs leading-5 font-medium text-success shadow-none">
-            <span>{{ $statusMessage }}</span>
+            <span>{{ $statusMessage ?? session('status') }}</span>
         </div>
     @else
         <div class="mb-6 rounded-[10px] bg-tint px-4 py-3.5 text-xs leading-5 text-brand">
-            Kéo thả chương để sắp xếp. Có thể dùng nút ↑ ↓ thay thế bằng bàn phím. Sau khi đổi vị trí, nhấn <strong>Lưu thứ tự</strong> để xác nhận.
+            Kéo thả chương hoặc dùng nút ↑ ↓ để sắp xếp chương và bài học trong cùng chương. Sau khi đổi vị trí, nhấn <strong>Lưu thứ tự</strong> để xác nhận.
         </div>
     @endif
 
@@ -195,16 +195,18 @@
                         </div>
                     </div>
 
-                    {{-- Danh sách bài học trong chương (chế độ đọc, chỉnh sửa ở Task 1.6) --}}
+                    {{-- Danh sách bài học trong chương --}}
                     @if ($section->lessons->isNotEmpty())
                         <ul class="mt-4 divide-y divide-line border-t border-line">
                             @foreach ($section->lessons as $lesson)
                                 @php
+                                    $isFirstLesson = $loop->first;
+                                    $isLastLesson = $loop->last;
                                     $metaParts = [
                                         $lesson->media_type === 'video' ? 'Video' : 'Bài viết',
                                     ];
                                     if (($lesson->active_documents_count ?? 0) > 0) {
-                                        $metaParts[] = 'Tài liệu đính kèm';
+                                        $metaParts[] = 'PDF đính kèm';
                                     }
                                     if ($lesson->duration > 0) {
                                         $metaParts[] = $lesson->duration.' phút';
@@ -247,24 +249,36 @@
                                     </div>
 
                                     <div class="flex items-center gap-2.5">
-                                        <button
-                                            type="button"
-                                            disabled
-                                            aria-disabled="true"
-                                            title="Sắp xếp bài học sẽ được mở ở Task 1.6"
-                                            class="btn min-h-[44px] min-w-[68px] cursor-not-allowed rounded-lg border-0 bg-canvas px-3 text-[13px] font-medium text-muted shadow-none"
-                                        >
-                                            ↑ ↓
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled
-                                            aria-disabled="true"
-                                            title="Chỉnh sửa bài học sẽ được mở ở Task 1.6"
-                                            class="btn min-h-[44px] min-w-[104px] cursor-not-allowed rounded-lg border-0 bg-canvas px-4 text-[13px] font-medium text-muted shadow-none"
+                                        <div class="inline-flex items-center overflow-hidden rounded-lg border border-line bg-surface">
+                                            <button
+                                                type="button"
+                                                wire:click="moveLesson({{ $section->id }}, {{ $lesson->id }}, 'up')"
+                                                @disabled($isFirstLesson)
+                                                aria-label="Di chuyển bài học {{ $lesson->title }} lên"
+                                                title="Di chuyển bài học lên"
+                                                class="inline-flex min-h-[44px] min-w-[36px] items-center justify-center px-2 text-sm font-semibold text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand disabled:cursor-not-allowed disabled:text-muted/40"
+                                            >
+                                                ↑
+                                            </button>
+                                            <span class="h-6 w-px bg-line" aria-hidden="true"></span>
+                                            <button
+                                                type="button"
+                                                wire:click="moveLesson({{ $section->id }}, {{ $lesson->id }}, 'down')"
+                                                @disabled($isLastLesson)
+                                                aria-label="Di chuyển bài học {{ $lesson->title }} xuống"
+                                                title="Di chuyển bài học xuống"
+                                                class="inline-flex min-h-[44px] min-w-[36px] items-center justify-center px-2 text-sm font-semibold text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand disabled:cursor-not-allowed disabled:text-muted/40"
+                                            >
+                                                ↓
+                                            </button>
+                                        </div>
+
+                                        <a
+                                            href="{{ route('instructor.courses.lessons.edit', [$course, $lesson]) }}"
+                                            class="btn min-h-[46px] min-w-[104px] rounded-lg border border-line bg-surface px-4 text-[13px] leading-[22px] font-semibold text-ink shadow-none transition-colors hover:border-line hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                                         >
                                             Chỉnh sửa
-                                        </button>
+                                        </a>
                                     </div>
                                 </li>
                             @endforeach
@@ -275,17 +289,14 @@
                         </p>
                     @endif
 
-                    {{-- Nút + Thêm bài học (dành cho Task 1.6) --}}
+                    {{-- Nút + Thêm bài học --}}
                     <div class="mt-4">
-                        <button
-                            type="button"
-                            disabled
-                            aria-disabled="true"
-                            title="Thêm và quản lý bài học sẽ được mở ở Task 1.6"
-                            class="btn min-h-[46px] min-w-[190px] cursor-not-allowed rounded-lg border border-line bg-canvas px-5 text-[13px] font-medium text-muted shadow-none"
+                        <a
+                            href="{{ route('instructor.courses.lessons.create', [$course, $section]) }}"
+                            class="btn min-h-[46px] min-w-[190px] rounded-lg border border-line bg-surface px-5 text-[13px] leading-[22px] font-semibold text-ink shadow-none transition-colors hover:border-line hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         >
                             + Thêm bài học
-                        </button>
+                        </a>
                     </div>
                 </section>
             @endforeach

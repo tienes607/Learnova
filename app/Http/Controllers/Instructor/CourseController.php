@@ -7,9 +7,13 @@ use App\Http\Requests\ListInstructorCoursesRequest;
 use App\Http\Requests\SaveCourseDraftRequest;
 use App\Models\Category;
 use App\Models\Course;
+use App\Models\Lesson;
+use App\Models\LessonAsset;
+use App\Models\Section;
 use App\Services\CourseBasicService;
 use App\Services\CourseThumbnailStorage;
 use App\Services\InstructorCourseListService;
+use App\Services\LessonAssetStorage;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
@@ -21,6 +25,7 @@ class CourseController extends Controller
         private CourseBasicService $service,
         private CourseThumbnailStorage $thumbnails,
         private InstructorCourseListService $listService,
+        private LessonAssetStorage $lessonAssets,
     ) {}
 
     public function index(ListInstructorCoursesRequest $request): View
@@ -71,6 +76,69 @@ class CourseController extends Controller
         return view('instructor.courses.curriculum', [
             'course' => $course,
         ]);
+    }
+
+    public function createLesson(Course $course, Section $section): View
+    {
+        Gate::authorize('update', $course);
+        abort_if((int) $section->course_id !== (int) $course->id || $section->archived_at !== null, 404);
+
+        return view('instructor.courses.lesson-form', [
+            'course' => $course,
+            'section' => $section,
+            'lesson' => null,
+        ]);
+    }
+
+    public function editLesson(Course $course, Lesson $lesson): View
+    {
+        Gate::authorize('update', $course);
+        abort_if((int) $lesson->course_id !== (int) $course->id || $lesson->archived_at !== null, 404);
+
+        $section = $lesson->section()->whereNull('archived_at')->first();
+        abort_if($section === null, 404);
+
+        return view('instructor.courses.lesson-form', [
+            'course' => $course,
+            'section' => $section,
+            'lesson' => $lesson,
+        ]);
+    }
+
+    public function previewLesson(Course $course, Lesson $lesson): View
+    {
+        Gate::authorize('update', $course);
+        abort_if((int) $lesson->course_id !== (int) $course->id || $lesson->archived_at !== null, 404);
+
+        $lesson->load([
+            'section:id,title',
+            'assets' => function ($query): void {
+                $query->whereNull('archived_at')
+                    ->orderByDesc('order_index')
+                    ->orderByDesc('id');
+            },
+        ]);
+
+        return view('instructor.courses.lesson-preview', [
+            'course' => $course,
+            'lesson' => $lesson,
+            'videoAsset' => $lesson->assets->firstWhere('kind', 'video'),
+            'documentAsset' => $lesson->assets->firstWhere('kind', 'document'),
+        ]);
+    }
+
+    public function lessonAsset(Course $course, Lesson $lesson, LessonAsset $asset): StreamedResponse
+    {
+        Gate::authorize('update', $course);
+        abort_if(
+            (int) $lesson->course_id !== (int) $course->id
+            || $lesson->archived_at !== null
+            || (int) $asset->lesson_id !== (int) $lesson->id
+            || $asset->archived_at !== null,
+            404
+        );
+
+        return $this->lessonAssets->stream($asset);
     }
 
     public function update(SaveCourseDraftRequest $request, Course $course): RedirectResponse

@@ -3,8 +3,10 @@
 namespace App\Livewire\Instructor;
 
 use App\Models\Course;
+use App\Models\Lesson;
 use App\Models\Section;
 use App\Models\User;
+use App\Services\CourseLessonService;
 use App\Services\CourseSectionService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -22,6 +24,12 @@ class Curriculum extends Component
 
     /** @var list<int> */
     public array $sectionOrder = [];
+
+    /** @var array<int, list<int>> */
+    public array $lessonOrders = [];
+
+    /** @var list<int> */
+    public array $dirtyLessonSectionIds = [];
 
     public bool $orderDirty = false;
 
@@ -112,6 +120,7 @@ class Curriculum extends Component
             if ($this->editingSectionId === null) {
                 $created = $service->create($actor, $course, $validated['sectionTitle'], $this->contentVersion);
                 $this->sectionOrder[] = (int) $created->id;
+                $this->lessonOrders[(int) $created->id] = [];
                 $this->statusMessage = 'Đã thêm chương mới vào khóa học.';
             } else {
                 $service->rename($actor, $course, $this->editingSectionId, $validated['sectionTitle'], $this->contentVersion);
@@ -182,6 +191,11 @@ class Curriculum extends Component
                 $this->sectionOrder,
                 fn (int $id): bool => $id !== $archivedId,
             ));
+            unset($this->lessonOrders[$archivedId]);
+            $this->dirtyLessonSectionIds = array_values(array_filter(
+                $this->dirtyLessonSectionIds,
+                fn (int $id): bool => $id !== $archivedId,
+            ));
 
             $course->refresh();
             $this->contentVersion = (int) $course->content_version;
@@ -228,6 +242,37 @@ class Curriculum extends Component
         $this->conflictMessage = null;
     }
 
+    public function moveLesson(int $sectionId, int $lessonId, string $direction): void
+    {
+        $this->authorizeInstructorCourse();
+
+        if (! in_array($direction, ['up', 'down'], true) || ! isset($this->lessonOrders[$sectionId])) {
+            return;
+        }
+
+        $order = $this->lessonOrders[$sectionId];
+        $index = array_search($lessonId, $order, true);
+        if ($index === false) {
+            return;
+        }
+
+        $targetIndex = $direction === 'up' ? $index - 1 : $index + 1;
+        if (! isset($order[$targetIndex])) {
+            return;
+        }
+
+        [$order[$index], $order[$targetIndex]] = [$order[$targetIndex], $order[$index]];
+        $this->lessonOrders[$sectionId] = $order;
+
+        if (! in_array($sectionId, $this->dirtyLessonSectionIds, true)) {
+            $this->dirtyLessonSectionIds[] = $sectionId;
+        }
+
+        $this->orderDirty = true;
+        $this->statusMessage = null;
+        $this->conflictMessage = null;
+    }
+
     /**
      * @param  array<int, int|string>  $orderedIds
      */
@@ -253,16 +298,33 @@ class Curriculum extends Component
         }
     }
 
-    public function saveOrder(CourseSectionService $service): void
+    public function saveOrder(CourseSectionService $sectionService, CourseLessonService $lessonService): void
     {
         [$actor, $course] = $this->authorizeInstructorCourse();
 
         try {
-            $service->reorder($actor, $course, $this->sectionOrder, $this->contentVersion);
-
+            $sectionService->reorder($actor, $course, $this->sectionOrder, $this->contentVersion);
             $course->refresh();
             $this->contentVersion = (int) $course->content_version;
+
+            foreach ($this->dirtyLessonSectionIds as $sectionId) {
+                if (! isset($this->lessonOrders[$sectionId])) {
+                    continue;
+                }
+
+                $lessonService->reorderInSection(
+                    $actor,
+                    $course,
+                    $sectionId,
+                    $this->lessonOrders[$sectionId],
+                    $this->contentVersion,
+                );
+                $course->refresh();
+                $this->contentVersion = (int) $course->content_version;
+            }
+
             $this->syncOrderFromDatabase($course);
+            $this->dirtyLessonSectionIds = [];
             $this->orderDirty = false;
             $this->conflictMessage = null;
             $this->statusMessage = 'Thứ tự mới đã được lưu. Bài học và tài liệu đính kèm được giữ nguyên.';
@@ -308,12 +370,32 @@ class Curriculum extends Component
             $ordered->push($remainingSection);
         }
 
+        foreach ($ordered as $section) {
+            $desiredLessonOrder = $this->lessonOrders[(int) $section->id] ?? null;
+            if ($desiredLessonOrder === null) {
+                continue;
+            }
+
+            $lessonsById = $section->lessons->keyBy('id');
+            $orderedLessons = new Collection;
+            foreach ($desiredLessonOrder as $lessonId) {
+                if ($lessonsById->has($lessonId)) {
+                    $orderedLessons->push($lessonsById->get($lessonId));
+                    $lessonsById->forget($lessonId);
+                }
+            }
+            foreach ($lessonsById as $remainingLesson) {
+                $orderedLessons->push($remainingLesson);
+            }
+            $section->setRelation('lessons', $orderedLessons);
+        }
+
         return $ordered;
     }
 
     private function syncOrderFromDatabase(Course $course): void
     {
-        $this->sectionOrder = Section::query()
+        $sectionIds = Section::query()
             ->where('course_id', $course->id)
             ->whereNull('archived_at')
             ->orderBy('order_index')
@@ -322,6 +404,26 @@ class Curriculum extends Component
             ->map(fn ($id): int => (int) $id)
             ->values()
             ->all();
+
+        $this->sectionOrder = $sectionIds;
+
+        $lessons = Lesson::query()
+            ->where('course_id', $course->id)
+            ->whereIn('section_id', $sectionIds)
+            ->whereNull('archived_at')
+            ->orderBy('order_index')
+            ->orderBy('id')
+            ->get(['id', 'section_id']);
+
+        $grouped = [];
+        foreach ($sectionIds as $sectionId) {
+            $grouped[$sectionId] = [];
+        }
+        foreach ($lessons as $lesson) {
+            $grouped[(int) $lesson->section_id][] = (int) $lesson->id;
+        }
+
+        $this->lessonOrders = $grouped;
     }
 
     /**

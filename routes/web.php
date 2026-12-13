@@ -27,6 +27,14 @@ Route::prefix('instructor')->name('instructor.')
         Route::resource('courses', CourseController::class)->only(['index', 'create', 'store', 'edit', 'update']);
         Route::get('courses/{course}/curriculum', [CourseController::class, 'curriculum'])
             ->name('courses.curriculum');
+        Route::get('courses/{course}/sections/{section}/lessons/create', [CourseController::class, 'createLesson'])
+            ->name('courses.lessons.create');
+        Route::get('courses/{course}/lessons/{lesson}/edit', [CourseController::class, 'editLesson'])
+            ->name('courses.lessons.edit');
+        Route::get('courses/{course}/lessons/{lesson}/preview', [CourseController::class, 'previewLesson'])
+            ->name('courses.lessons.preview');
+        Route::get('courses/{course}/lessons/{lesson}/assets/{asset}', [CourseController::class, 'lessonAsset'])
+            ->name('courses.lessons.assets.show');
         Route::get('courses/{course}/thumbnail', [CourseController::class, 'thumbnail'])
             ->name('courses.thumbnail');
         Route::get('students', PlaceholderSectionController::class)

@@ -150,7 +150,7 @@ test('archiving a section preserves database history and archives only active ch
     Livewire::actingAs($course->instructor)
         ->test(Curriculum::class, ['course' => $course])
         ->assertSee('Bài học đang hoạt động')
-        ->assertSee('Tài liệu đính kèm')
+        ->assertSee('PDF đính kèm')
         ->call('openArchiveModal', $section->id)
         ->assertSet('showArchiveModal', true)
         ->assertSet('archivingLessonCount', 1)
