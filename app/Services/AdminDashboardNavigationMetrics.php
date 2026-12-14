@@ -73,7 +73,7 @@ class AdminDashboardNavigationMetrics
         $payouts = $this->withReadState($userId, 'payout')
             ->join('users', 'users.id', '=', 'payouts.instructor_id')
             ->select('payouts.id', 'payouts.created_at as occurred_at', 'payouts.id as record_id',
-                'payout_number as subject', 'users.name as detail', 'payouts.amount');
+                'payout_number as subject', 'users.name as detail', 'payouts.amount', 'payouts.status');
 
         $groups = [];
 
@@ -124,7 +124,7 @@ class AdminDashboardNavigationMetrics
                 ->whereNull('courses.deleted_at')
                 ->where('course_submissions.status', 'pending'),
             'report' => ReviewReport::query()->where('review_reports.status', 'pending'),
-            'payout' => Payout::query()->whereIn('payouts.status', ['requested', 'unknown']),
+            'payout' => Payout::query()->awaitingAdminAction(),
             default => abort(404),
         };
     }

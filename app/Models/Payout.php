@@ -2,18 +2,21 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Payout extends Model
 {
+    public const MANUAL_BANK_TRANSFER = 'manual_bank_transfer';
+
     public const DEMO_WALLET = 'demo_wallet';
 
     public const VNPAY_SANDBOX = 'vnpay_sandbox';
 
     public const METHOD_LABELS = [
-        'manual_bank_transfer' => 'Chuyển khoản thủ công',
+        self::MANUAL_BANK_TRANSFER => 'Chuyển khoản thủ công',
         self::DEMO_WALLET => 'Chuyển ví demo Learnova',
         self::VNPAY_SANDBOX => 'Thẻ thử nghiệm VNPAY',
     ];
@@ -84,7 +87,7 @@ class Payout extends Model
         $configured = explode(',', (string) config("services.payouts.source_accounts.{$environment}"));
         $previouslyUsed = static::query()
             ->where('environment', $environment)
-            ->where('method', 'manual_bank_transfer')
+            ->where('method', self::MANUAL_BANK_TRANSFER)
             ->where('status', 'succeeded')
             ->distinct()->orderBy('channel_account')->pluck('channel_account');
 
@@ -94,6 +97,16 @@ class Payout extends Model
             ->filter(fn (string $account): bool => $account !== '' && mb_strlen($account) <= 100)
             ->mapWithKeys(fn (string $account): array => [$account => $account])
             ->all();
+    }
+
+    /** @param Builder<Payout> $query */
+    public function scopeAwaitingAdminAction(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $open): Builder => $open
+            ->whereIn('payouts.status', ['requested', 'unknown'])
+            ->orWhere(fn (Builder $bank): Builder => $bank
+                ->where('payouts.status', 'processing')
+                ->where('payouts.method', self::MANUAL_BANK_TRANSFER)));
     }
 
     public function isOpen(): bool
@@ -108,8 +121,39 @@ class Payout extends Model
 
     public function canCancel(): bool
     {
-        return $this->isOpen() && ($this->method !== self::VNPAY_SANDBOX || $this->approved_at === null
+        return $this->paysDemoWallet() && $this->isOpen() && ($this->method !== self::VNPAY_SANDBOX || $this->approved_at === null
             || ($this->external_reference === null && $this->approved_at->addHour()->isPast()));
+    }
+
+    public function canStartBankTransfer(): bool
+    {
+        return $this->method === self::MANUAL_BANK_TRANSFER && $this->status === 'requested'
+            && $this->approved_at === null && ! $this->hasTransferRecord();
+    }
+
+    public function canRequestBankReconciliation(): bool
+    {
+        return $this->method === self::MANUAL_BANK_TRANSFER && in_array($this->status, ['requested', 'processing'], true);
+    }
+
+    public function canConfirmWithCode(): bool
+    {
+        return match ($this->method) {
+            self::MANUAL_BANK_TRANSFER => in_array($this->status, ['processing', 'unknown'], true),
+            self::DEMO_WALLET => $this->isOpen(),
+            default => false,
+        };
+    }
+
+    public function canReportUnpaid(): bool
+    {
+        return $this->method === self::MANUAL_BANK_TRANSFER && $this->status === 'unknown' && ! $this->hasTransferRecord();
+    }
+
+    private function hasTransferRecord(): bool
+    {
+        return $this->external_reference !== null || $this->evidence_key !== null || $this->evidence_hash !== null
+            || $this->confirmed_at !== null || $this->paid_at !== null;
     }
 
     public function hasRegisteredDestination(): bool
