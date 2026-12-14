@@ -73,6 +73,7 @@ class VnpayPayments extends Page implements HasTable
             ->query(Payment::query()->where('provider', 'vnpay')->with('order')->withExists([
                 'allocation',
                 'grant',
+                'verifiedQueryNotifications',
                 'order as has_course_grant' => fn (Builder $order): Builder => $order->whereExists(Enrollment::query()
                     ->whereColumn('enrollments.user_id', 'orders.user_id')
                     ->whereColumn('enrollments.course_id', 'orders.course_id')
@@ -179,7 +180,7 @@ class VnpayPayments extends Page implements HasTable
                     ->label('Phân bổ doanh thu')
                     ->authorize(Gate::allows('create', RevenuePolicy::class))
                     ->visible(fn (Payment $record): bool => $record->environment === Payment::revenueEnvironment()
-                        && $record->status === 'succeeded' && $record->verification_source === 'ipn'
+                        && $record->status === 'succeeded' && $record->hasVerifiedGatewayResult()
                         && $record->reconciliation_status === 'required' && $record->order->settled_payment_id === $record->id && ! $record->allocation_exists)
                     ->requiresConfirmation()
                     ->modalDescription('Áp dụng chính sách tại thời điểm VNPAY ghi nhận thanh toán và hoàn tất đối soát giao dịch này.')

@@ -44,21 +44,30 @@ class Payment extends Model
             ->orWhere('reconciliation_outcome', '!=', self::EXTERNAL_REFUND))
             ->where(fn (Builder $query): Builder => $query->where('status', '!=', 'failed')
                 ->orWhereNull('verified_at')
-                ->orWhereNull('verification_source')
-                ->orWhere('verification_source', '!=', 'ipn')
+                ->orWhereNot(fn (Builder $query): Builder => $query->whereNotNull('verification_source')->withGatewayEvidence())
                 ->orWhere('reconciliation_status', 'required'));
     }
 
-    public function hasVerifiedIpn(): bool
+    public function scopeWithGatewayEvidence(Builder $query): Builder
     {
-        return $this->verification_source === 'ipn' && $this->verified_at !== null;
+        return $query->where(fn (Builder $query): Builder => $query->where('verification_source', 'ipn')
+            ->orWhere(fn (Builder $query): Builder => $query->where('verification_source', 'query')->has('verifiedQueryNotifications')));
+    }
+
+    public function hasVerifiedGatewayResult(): bool
+    {
+        return $this->verified_at !== null && match ($this->verification_source) {
+            'ipn' => true,
+            'query' => $this->verified_query_notifications_exists ?? $this->verifiedQueryNotifications()->exists(),
+            default => false,
+        };
     }
 
     public function requiresLateReconciliation(Order $order): bool
     {
         return $order->id === $this->order_id && $order->status === 'expired' && $order->settled_payment_id === null
             && $this->provider === 'vnpay' && $this->environment === self::revenueEnvironment()
-            && $this->status === 'succeeded' && $this->hasVerifiedIpn()
+            && $this->status === 'succeeded' && $this->hasVerifiedGatewayResult()
             && $this->reconciliation_status === 'required'
             && $this->amount === $order->amount && $this->currency === $order->currency;
     }
@@ -84,7 +93,7 @@ class Payment extends Model
         return $query->where('payments.provider', 'vnpay')
             ->where('payments.environment', self::revenueEnvironment())
             ->where('payments.status', 'succeeded')
-            ->where('payments.verification_source', 'ipn')
+            ->withGatewayEvidence()
             ->whereNotNull('payments.verified_at')
             ->where('payments.reconciliation_status', 'resolved')
             ->where('payments.reconciliation_outcome', self::EXTERNAL_REFUND);
@@ -108,6 +117,11 @@ class Payment extends Model
     public function notifications(): HasMany
     {
         return $this->hasMany(PaymentNotification::class, 'payment_id', 'id');
+    }
+
+    public function verifiedQueryNotifications(): HasMany
+    {
+        return $this->notifications()->where('source', 'query')->where('verification_status', 'valid')->where('processing_status', 'applied');
     }
 
     public function grant(): HasOne

@@ -18,8 +18,8 @@ class SettlePurchase
 {
     public function __construct(private readonly AllocatePaymentRevenue $revenue) {}
 
-    /** The verified IPN transaction holds the buyer, order and payment locks. */
-    public function fromIpn(Order $order, Payment $payment, CarbonInterface $verifiedAt): void
+    /** The caller holds the buyer, order and payment locks. */
+    public function fromVerifiedPayment(Order $order, Payment $payment, CarbonInterface $verifiedAt): void
     {
         if ($order->status !== 'pending' || ! $this->grantPurchase($order, $payment, $verifiedAt)) {
             $payment->forceFill(['reconciliation_status' => 'required'])->save();
@@ -63,9 +63,9 @@ class SettlePurchase
                 throw new DomainException('Giao dịch không đủ điều kiện đối soát đơn hết hạn.');
             }
 
-            $paidAt = $this->revenue->verifiedIpnDate($payment);
+            $paidAt = $this->revenue->verifiedPaymentDate($payment);
             if ($payment->provider_paid_at !== null && ! $payment->provider_paid_at->equalTo($paidAt)) {
-                throw new DomainException('Thời điểm thanh toán không khớp với IPN VNPAY.');
+                throw new DomainException('Thời điểm thanh toán không khớp với kết quả xác minh từ VNPAY.');
             }
 
             if ($refundReference !== null) {

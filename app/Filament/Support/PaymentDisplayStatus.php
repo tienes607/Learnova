@@ -15,7 +15,7 @@ enum PaymentDisplayStatus: string implements HasColor, HasLabel
 
     public static function forPayment(Payment $payment, ?int $settledPaymentId = null): self
     {
-        if (! $payment->hasVerifiedIpn()) {
+        if (! $payment->hasVerifiedGatewayResult()) {
             return self::Processing;
         }
 

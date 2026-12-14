@@ -7,6 +7,9 @@ use App\Models\Payment;
 use App\Models\Payout;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class VnpayGateway
 {
@@ -17,6 +20,14 @@ class VnpayGateway
     private const PAYMENT_URL = 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html';
 
     private const PREVIOUS_PAYMENT_URL = 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html';
+
+    private const QUERY_URL = 'https://sandbox.vnpayment.vn/merchant_webapi/api/transaction';
+
+    private const QUERY_RESPONSE_FIELDS = [
+        'vnp_ResponseId', 'vnp_Command', 'vnp_ResponseCode', 'vnp_Message', 'vnp_TmnCode',
+        'vnp_TxnRef', 'vnp_Amount', 'vnp_BankCode', 'vnp_PayDate', 'vnp_TransactionNo',
+        'vnp_TransactionType', 'vnp_TransactionStatus', 'vnp_OrderInfo', 'vnp_PromotionCode', 'vnp_PromotionAmount',
+    ];
 
     public function merchantAccount(): string
     {
@@ -88,6 +99,64 @@ class VnpayGateway
         unset($fields['vnp_SecureHash'], $fields['vnp_SecureHashType']);
 
         return hash_equals($this->signature($this->canonicalQuery($fields)), strtolower($signature));
+    }
+
+    /** @return array<string, string>|null */
+    public function queryPayment(Payment $payment): ?array
+    {
+        if (! $this->isHostedPaymentUrl($payment->pay_url ?? '')) {
+            return null;
+        }
+
+        parse_str((string) parse_url($payment->pay_url, PHP_URL_QUERY), $checkout);
+        $transactionDate = $checkout['vnp_CreateDate'] ?? null;
+        if (! is_string($transactionDate) || $this->paymentDate($transactionDate) === null) {
+            return null;
+        }
+
+        $fields = [
+            'vnp_RequestId' => (string) Str::ulid(),
+            'vnp_Version' => '2.1.0',
+            'vnp_Command' => 'querydr',
+            'vnp_TmnCode' => $payment->merchant_account,
+            'vnp_TxnRef' => $payment->provider_order_id,
+            'vnp_TransactionDate' => $transactionDate,
+            'vnp_CreateDate' => now(self::TIMEZONE)->format('YmdHis'),
+            'vnp_IpAddr' => (string) config('services.vnpay.query_ip_address'),
+            'vnp_OrderInfo' => 'Tra cuu giao dich '.$payment->provider_order_id,
+        ];
+        $fields['vnp_SecureHash'] = $this->signature(implode('|', $fields));
+
+        try {
+            $response = Http::acceptJson()->withoutRedirecting()->connectTimeout(2)->timeout(4)->post(self::QUERY_URL, $fields);
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        $payload = $response->successful() ? $response->json() : null;
+        if (! is_array($payload)) {
+            return null;
+        }
+
+        $result = [];
+        foreach ([...self::QUERY_RESPONSE_FIELDS, 'vnp_SecureHash'] as $field) {
+            $value = $payload[$field] ?? '';
+            if ((! is_string($value) && ! is_int($value)) || strlen((string) $value) > 1024 || str_contains((string) $value, '|')) {
+                return null;
+            }
+
+            $result[$field] = (string) $value;
+        }
+
+        return $result;
+    }
+
+    /** @param array<string, string> $fields */
+    public function verifyQueryResponse(array $fields): bool
+    {
+        $values = array_map(fn (string $field): string => $fields[$field] ?? '', self::QUERY_RESPONSE_FIELDS);
+
+        return hash_equals($this->signature(implode('|', $values)), strtolower($fields['vnp_SecureHash'] ?? ''));
     }
 
     /** @param array<string, string> $fields */

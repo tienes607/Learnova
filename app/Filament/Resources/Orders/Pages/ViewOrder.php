@@ -36,7 +36,7 @@ class ViewOrder extends ViewRecord
         $this->getRecord()->load([
             'buyer',
             'instructor',
-            'payments' => fn (HasMany $payments): HasMany => $payments->latest()->orderByDesc('id'),
+            'payments' => fn (HasMany $payments): HasMany => $payments->withExists('verifiedQueryNotifications')->latest()->orderByDesc('id'),
         ]);
     }
 
