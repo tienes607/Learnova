@@ -105,6 +105,40 @@ class CoursePolicy
         return Response::allow();
     }
 
+    public function viewPublicationAsInstructor(User $user, Course $course): Response
+    {
+        if (! $this->isActiveInstructor($user)) {
+            return Response::deny('Tài khoản không có quyền quản lý khóa học.');
+        }
+
+        if ((string) $course->instructor_id !== (string) $user->id || $course->trashed()) {
+            return Response::denyAsNotFound();
+        }
+
+        return Response::allow();
+    }
+
+    public function submitForReviewAsInstructor(User $user, Course $course): Response
+    {
+        if (! $this->isActiveInstructor($user)) {
+            return Response::deny('Tài khoản không có quyền quản lý khóa học.');
+        }
+
+        if ((string) $course->instructor_id !== (string) $user->id || $course->trashed()) {
+            return Response::denyAsNotFound();
+        }
+
+        if ($course->blocked_at !== null) {
+            return Response::deny('Khóa học đang bị tạm khóa nên không thể gửi xét duyệt.');
+        }
+
+        if ($course->submissions()->where('status', 'pending')->exists()) {
+            return Response::deny('Khóa học hiện đang có bản gửi chờ quản trị viên xét duyệt.');
+        }
+
+        return Response::allow();
+    }
+
     private function isActiveInstructor(User $user): bool
     {
         return $user->role === 'instructor'

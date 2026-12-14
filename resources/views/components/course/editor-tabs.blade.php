@@ -5,6 +5,7 @@
 
 @php
     $canNavigate = $course->exists;
+    $canEditDraft = $canNavigate && auth('web')->user()?->can('updateAsInstructor', $course);
 @endphp
 
 <nav aria-label="Các bước xây dựng khóa học" class="mb-6">
@@ -14,7 +15,7 @@
                 <span aria-current="step" class="flex min-h-[46px] items-center justify-center rounded-xl bg-brand px-4 py-3 text-white">
                     1. Thông tin khóa học
                 </span>
-            @elseif ($canNavigate)
+            @elseif ($canEditDraft)
                 <a
                     href="{{ route('instructor.courses.edit', $course) }}"
                     class="flex min-h-[46px] items-center justify-center rounded-xl border border-line bg-surface px-4 py-3 text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
@@ -22,7 +23,7 @@
                     1. Thông tin khóa học
                 </a>
             @else
-                <span aria-disabled="true" class="flex min-h-[46px] items-center justify-center rounded-xl border border-line bg-surface px-4 py-3 text-muted">
+                <span aria-disabled="true" class="flex min-h-[46px] cursor-not-allowed items-center justify-center rounded-xl border border-line bg-surface px-4 py-3 text-muted">
                     1. Thông tin khóa học
                 </span>
             @endif
@@ -33,7 +34,7 @@
                 <span aria-current="step" class="flex min-h-[46px] items-center justify-center rounded-xl bg-brand px-4 py-3 text-white">
                     2. Nội dung &amp; bài học
                 </span>
-            @elseif ($canNavigate)
+            @elseif ($canEditDraft)
                 <a
                     href="{{ route('instructor.courses.curriculum', $course) }}"
                     class="flex min-h-[46px] items-center justify-center rounded-xl border border-line bg-surface px-4 py-3 text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
@@ -43,7 +44,7 @@
             @else
                 <span
                     aria-disabled="true"
-                    title="Lưu thông tin khóa học trước khi soạn chương và bài học"
+                    title="{{ $canNavigate ? 'Khóa học hiện tạm khóa chỉnh sửa bản nháp' : 'Lưu thông tin khóa học trước khi soạn chương và bài học' }}"
                     class="flex min-h-[46px] cursor-not-allowed items-center justify-center rounded-xl border border-line bg-surface px-4 py-3 text-muted"
                 >
                     2. Nội dung &amp; bài học
@@ -52,13 +53,26 @@
         </li>
 
         <li>
-            <span
-                aria-disabled="true"
-                title="Chưa khả dụng"
-                class="flex min-h-[46px] cursor-not-allowed items-center justify-center rounded-xl border border-line bg-surface px-4 py-3 text-muted"
-            >
-                3. Kiểm tra &amp; xuất bản
-            </span>
+            @if ($active === 'publication')
+                <span aria-current="step" class="flex min-h-[46px] items-center justify-center rounded-xl bg-brand px-4 py-3 text-white">
+                    3. Kiểm tra &amp; xuất bản
+                </span>
+            @elseif ($canNavigate)
+                <a
+                    href="{{ route('instructor.courses.publication', $course) }}"
+                    class="flex min-h-[46px] items-center justify-center rounded-xl border border-line bg-surface px-4 py-3 text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                    3. Kiểm tra &amp; xuất bản
+                </a>
+            @else
+                <span
+                    aria-disabled="true"
+                    title="Lưu thông tin khóa học trước khi kiểm tra và gửi xuất bản"
+                    class="flex min-h-[46px] cursor-not-allowed items-center justify-center rounded-xl border border-line bg-surface px-4 py-3 text-muted"
+                >
+                    3. Kiểm tra &amp; xuất bản
+                </span>
+            @endif
         </li>
     </ol>
 </nav>

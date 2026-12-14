@@ -63,13 +63,13 @@
                         </a>
 
                         @if ($resolvedUser !== null)
-                            <span
-                                aria-disabled="true"
-                                title="Trang Khóa học của tôi sẽ được mở ở Task 2.6"
-                                class="inline-flex min-h-11 cursor-not-allowed items-center rounded-xl px-4 text-sm font-medium text-muted"
+                            <a
+                                href="{{ route('learning.index') }}"
+                                @if ($activeNav === 'learning') aria-current="page" @endif
+                                class="inline-flex min-h-11 items-center rounded-xl px-4 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand {{ $activeNav === 'learning' ? 'bg-tint font-semibold text-brand' : 'font-medium text-ink hover:bg-canvas' }}"
                             >
                                 Khóa học của tôi
-                            </span>
+                            </a>
 
                             @if ($resolvedUser->role === 'instructor' && config('course-basic.enabled') === true)
                                 <a
@@ -213,6 +213,12 @@
                                 Lịch sử mua hàng
                             </a>
                         @endif
+                        <a
+                            href="{{ route('learning.index') }}"
+                            class="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium {{ $activeNav === 'learning' ? 'bg-tint font-semibold text-brand' : 'text-ink hover:bg-canvas' }}"
+                        >
+                            Khóa học của tôi
+                        </a>
 
                         @if ($resolvedUser->role === 'instructor' && config('course-basic.enabled') === true)
                             <a

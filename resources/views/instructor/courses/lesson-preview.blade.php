@@ -35,7 +35,7 @@
                         class="aspect-video w-full bg-[#151C38]"
                     >
                         <source
-                            src="{{ route('instructor.courses.lessons.assets.show', [$course, $lesson, $videoAsset]) }}"
+                            src="{{ $videoPreviewUrl ?? route('instructor.courses.lessons.assets.show', [$course, $lesson, $videoAsset]) }}"
                             type="{{ $videoAsset->mime_type }}"
                         >
                         Trình duyệt của bạn không hỗ trợ phát video trực tiếp.

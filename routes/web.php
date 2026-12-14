@@ -5,6 +5,7 @@ use App\Http\Controllers\Instructor\PlaceholderSectionController;
 use App\Http\Controllers\OrderPaymentController;
 use App\Http\Controllers\PurchaseHistoryController;
 use App\Http\Controllers\Student\CatalogController;
+use App\Http\Controllers\Student\LearningController;
 use App\Http\Middleware\EnsureCourseInstructor;
 use App\Models\Order;
 use App\Models\User;
@@ -15,6 +16,36 @@ Route::get('/', [CatalogController::class, 'home'])->name('home');
 Route::get('/courses', [CatalogController::class, 'index'])->name('catalog.index');
 Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumbnail'])->name('catalog.courses.thumbnail');
 Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->name('catalog.courses.show');
+
+Route::middleware('auth')->group(function (): void {
+    Route::get('/my-courses', [LearningController::class, 'index'])->name('learning.index');
+    Route::get('/learn/{course:slug}/thumbnail', [LearningController::class, 'thumbnail'])->name('learning.courses.thumbnail');
+    Route::get('/learn/{course:slug}', [LearningController::class, 'show'])->name('learning.show');
+    Route::get('/learn/{course:slug}/lessons/{lessonId}', [LearningController::class, 'showLesson'])
+        ->whereNumber('lessonId')
+        ->name('learning.lessons.show');
+    Route::post('/learn/{course:slug}/lessons/{lessonId}/media-url', [LearningController::class, 'mediaUrl'])
+        ->whereNumber('lessonId')
+        ->middleware('throttle:60,1')
+        ->name('learning.lessons.media-url');
+    Route::get('/learn/{course:slug}/lessons/{lessonId}/stream/{assetId}', [LearningController::class, 'streamLocalAsset'])
+        ->whereNumber('lessonId')
+        ->whereNumber('assetId')
+        ->middleware('signed')
+        ->name('learning.lessons.stream');
+    Route::get('/learn/{course:slug}/lessons/{lessonId}/documents/{assetId}', [LearningController::class, 'downloadDocument'])
+        ->whereNumber('lessonId')
+        ->whereNumber('assetId')
+        ->name('learning.lessons.documents.show');
+    Route::post('/learn/{course:slug}/lessons/{lessonId}/progress', [LearningController::class, 'saveProgress'])
+        ->whereNumber('lessonId')
+        ->middleware('throttle:120,1')
+        ->name('learning.lessons.progress');
+    Route::post('/learn/{course:slug}/lessons/{lessonId}/complete', [LearningController::class, 'completeLesson'])
+        ->whereNumber('lessonId')
+        ->middleware('throttle:60,1')
+        ->name('learning.lessons.complete');
+});
 
 Route::get('/orders', [PurchaseHistoryController::class, 'index'])
     ->can('viewPurchaseHistory', Order::class)->name('orders.index');
@@ -34,6 +65,10 @@ Route::prefix('instructor')->name('instructor.')
         Route::resource('courses', CourseController::class)->only(['index', 'create', 'store', 'edit', 'update']);
         Route::get('courses/{course}/curriculum', [CourseController::class, 'curriculum'])
             ->name('courses.curriculum');
+        Route::get('courses/{course}/publication', [CourseController::class, 'publication'])
+            ->name('courses.publication');
+        Route::post('courses/{course}/submit', [CourseController::class, 'submitForReview'])
+            ->name('courses.submit');
         Route::get('courses/{course}/sections/{section}/lessons/create', [CourseController::class, 'createLesson'])
             ->name('courses.lessons.create');
         Route::get('courses/{course}/lessons/{lesson}/edit', [CourseController::class, 'editLesson'])

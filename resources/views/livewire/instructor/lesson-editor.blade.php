@@ -105,10 +105,63 @@
             <div class="grid gap-5 md:grid-cols-2">
                 {{-- Khung Video --}}
                 <div
-                    x-data="{ uploading: false, progress: 0, uploadError: false }"
+                    x-data="{
+                        uploading: false,
+                        progress: 0,
+                        uploadError: false,
+                        detectedDurationText: '',
+                        detectVideoDuration(event) {
+                            const file = event.target?.files?.[0];
+                            this.detectedDurationText = '';
+                            if (!file) {
+                                return;
+                            }
+
+                            const objectUrl = URL.createObjectURL(file);
+                            const probe = document.createElement('video');
+                            probe.preload = 'metadata';
+
+                            const cleanup = () => {
+                                URL.revokeObjectURL(objectUrl);
+                                probe.removeAttribute('src');
+                                probe.load();
+                            };
+
+                            probe.onloadedmetadata = () => {
+                                const rawSeconds = probe.duration;
+                                cleanup();
+
+                                if (!Number.isFinite(rawSeconds) || rawSeconds <= 0) {
+                                    return;
+                                }
+
+                                const totalSeconds = Math.round(rawSeconds);
+                                const hours = Math.floor(totalSeconds / 3600);
+                                const minutes = Math.floor((totalSeconds % 3600) / 60);
+                                const seconds = totalSeconds % 60;
+
+                                const parts = [];
+                                if (hours > 0) parts.push(`${hours} giờ`);
+                                if (minutes > 0) parts.push(`${minutes} phút`);
+                                if (seconds > 0 || parts.length === 0) parts.push(`${seconds} giây`);
+
+                                this.detectedDurationText = parts.join(' ');
+
+                                const roundedMinutes = Math.min(1440, Math.max(1, Math.round(totalSeconds / 60)));
+                                $wire.duration = String(roundedMinutes);
+                            };
+
+                            probe.onerror = () => {
+                                cleanup();
+                                this.detectedDurationText = '';
+                            };
+
+                            probe.src = objectUrl;
+                        },
+                    }"
                     x-on:livewire-upload-start="uploading = true; uploadError = false; progress = 0"
                     x-on:livewire-upload-finish="uploading = false; progress = 100"
-                    x-on:livewire-upload-cancel="uploading = false; progress = 0"
+                    x-on:livewire-upload-cancel="uploading = false; progress = 0; detectedDurationText = ''"
                     x-on:livewire-upload-error="uploading = false; uploadError = true"
                     x-on:livewire-upload-progress="progress = $event.detail.progress"
                     class="flex flex-col justify-between rounded-panel border border-line bg-canvas p-5"
@@ -128,10 +181,22 @@
                             x-ref="videoInput"
                             type="file"
                             wire:model="videoUpload"
+                            x-on:change="detectVideoDuration($event)"
                             accept="video/mp4,video/webm"
                             aria-label="Chọn tệp video bài giảng MP4 hoặc WebM"
                             class="mt-3 block w-full min-w-0 text-xs text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3.5 file:py-2 file:font-semibold file:text-ink hover:file:bg-canvas"
                         >
+
+                        {{-- Thời lượng thực đọc tự động từ metadata video --}}
+                        <p
+                            x-show="detectedDurationText !== ''"
+                            x-cloak
+                            role="status"
+                            aria-live="polite"
+                            class="mt-2.5 rounded-lg bg-tint px-3 py-2 text-xs text-brand"
+                        >
+                            Thời lượng video: <strong x-text="detectedDurationText"></strong> · Đã tự điền vào ô Thời lượng (phút).
+                        </p>
 
                         {{-- Tiến trình tải thực tế --}}
                         <div x-show="uploading" x-cloak class="mt-3">
@@ -155,7 +220,7 @@
                             </p>
                             <button
                                 type="button"
-                                x-on:click="uploadError = false; $refs.videoInput.value = ''; $refs.videoInput.click()"
+                                x-on:click="uploadError = false; detectedDurationText = ''; $refs.videoInput.value = ''; $refs.videoInput.click()"
                                 class="btn mt-2 min-h-11 w-full rounded-lg border border-line bg-surface text-xs font-semibold text-ink shadow-none hover:bg-canvas"
                             >
                                 Thử tải lại
@@ -174,6 +239,7 @@
                                 </div>
                                 <button
                                     type="button"
+                                    x-on:click="detectedDurationText = ''"
                                     wire:click="clearVideoUpload"
                                     class="shrink-0 text-xs font-medium text-muted hover:text-danger"
                                 >

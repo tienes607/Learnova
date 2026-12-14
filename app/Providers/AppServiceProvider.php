@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Policies\EnrollmentPolicy;
 use Filament\Actions\Action;
 use Filament\Actions\View\ActionsRenderHook;
 use Filament\Support\Facades\FilamentView;
@@ -31,6 +32,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::define('export-dashboard-report', fn (User $user): bool => $user->hasPermission('reports.export'));
+        Gate::define('learn', [EnrollmentPolicy::class, 'learn']);
 
         Action::configureUsing(fn (Action $action): Action => $action->unsavedChangesAlert(false));
         FilamentView::registerRenderHook(

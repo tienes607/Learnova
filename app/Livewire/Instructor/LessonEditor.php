@@ -168,11 +168,11 @@ class LessonEditor extends Component
                 );
 
                 return redirect()
-                    ->route('instructor.courses.lessons.edit', [$course, $lesson])
+                    ->route('instructor.courses.curriculum', $course)
                     ->with('status', 'Đã tạo bài học mới thành công.');
             }
 
-            $lesson = $service->update(
+            $service->update(
                 $actor,
                 $course,
                 $this->lessonId,
@@ -189,17 +189,9 @@ class LessonEditor extends Component
                 $this->contentVersion,
             );
 
-            $course->refresh();
-            $this->contentVersion = (int) $course->content_version;
-            $this->sectionId = (int) $lesson->section_id;
-            $this->videoUpload = null;
-            $this->documentUpload = null;
-            $this->removeExistingVideo = false;
-            $this->removeExistingDocument = false;
-            $this->conflictMessage = null;
-            $this->statusMessage = 'Đã lưu bài học thành công.';
-
-            return null;
+            return redirect()
+                ->route('instructor.courses.curriculum', $course)
+                ->with('status', 'Đã lưu bài học thành công.');
         } catch (HttpException $exception) {
             if ($exception->getStatusCode() === 409) {
                 $this->conflictMessage = $exception->getMessage();

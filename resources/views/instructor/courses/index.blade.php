@@ -311,12 +311,18 @@
                                             >
                                                 Quản lý
                                             </a>
+                                        @elseif (auth('web')->user()?->can('viewPublicationAsInstructor', $course))
+                                            <a
+                                                href="{{ route('instructor.courses.publication', $course) }}"
+                                                class="inline-flex min-h-[46px] min-w-[98px] items-center justify-center rounded-lg border border-line bg-surface px-4 text-[13px] leading-[22px] font-semibold text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                            >
+                                                Xuất bản
+                                            </a>
                                         @else
                                             <button
                                                 type="button"
                                                 disabled
                                                 aria-disabled="true"
-                                                title="Khóa học đã có revision hoặc đã xuất bản/bị khóa nên nằm ngoài phạm vi sửa của Course Basic hiện tại."
                                                 class="inline-flex min-h-[46px] min-w-[98px] cursor-not-allowed items-center justify-center rounded-lg bg-canvas px-4 text-[13px] leading-[22px] font-medium text-muted"
                                             >
                                                 Quản lý
@@ -390,6 +396,13 @@
                                     class="inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 text-[13px] font-semibold text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                                 >
                                     Quản lý
+                                </a>
+                            @elseif (auth('web')->user()?->can('viewPublicationAsInstructor', $course))
+                                <a
+                                    href="{{ route('instructor.courses.publication', $course) }}"
+                                    class="inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 text-[13px] font-semibold text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                >
+                                    Xuất bản
                                 </a>
                             @else
                                 <button

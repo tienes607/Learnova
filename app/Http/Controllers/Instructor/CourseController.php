@@ -5,17 +5,21 @@ namespace App\Http\Controllers\Instructor;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ListInstructorCoursesRequest;
 use App\Http\Requests\SaveCourseDraftRequest;
+use App\Http\Requests\SubmitCourseForReviewRequest;
 use App\Models\Category;
 use App\Models\Course;
 use App\Models\Lesson;
 use App\Models\LessonAsset;
 use App\Models\Section;
 use App\Services\CourseBasicService;
+use App\Services\CoursePublicationService;
 use App\Services\CourseThumbnailStorage;
 use App\Services\InstructorCourseListService;
 use App\Services\LessonAssetStorage;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -26,6 +30,7 @@ class CourseController extends Controller
         private CourseThumbnailStorage $thumbnails,
         private InstructorCourseListService $listService,
         private LessonAssetStorage $lessonAssets,
+        private CoursePublicationService $publicationService,
     ) {}
 
     public function index(ListInstructorCoursesRequest $request): View
@@ -78,6 +83,35 @@ class CourseController extends Controller
         ]);
     }
 
+    public function publication(Course $course): View
+    {
+        Gate::authorize('viewPublicationAsInstructor', $course);
+
+        $publication = $this->publicationService->buildPublicationViewData($course);
+
+        return view('instructor.courses.publication', [
+            'publication' => $publication,
+        ]);
+    }
+
+    public function submitForReview(SubmitCourseForReviewRequest $request, Course $course): RedirectResponse
+    {
+        Gate::authorize('submitForReviewAsInstructor', $course);
+
+        $submission = $this->publicationService->submit(
+            $request->user(),
+            $course,
+            (int) $request->validated('content_version'),
+        );
+
+        return redirect()
+            ->route('instructor.courses.publication', $course)
+            ->with('status', sprintf(
+                'Đã gửi phiên bản v%d chờ quản trị viên xét duyệt.',
+                $submission->revision?->version_no ?? 1,
+            ));
+    }
+
     public function createLesson(Course $course, Section $section): View
     {
         Gate::authorize('updateAsInstructor', $course);
@@ -119,15 +153,38 @@ class CourseController extends Controller
             },
         ]);
 
+        $videoAsset = $lesson->assets->firstWhere('kind', 'video');
+        $documentAsset = $lesson->assets->firstWhere('kind', 'document');
+        $videoPreviewUrl = null;
+
+        if ($videoAsset !== null) {
+            if ($this->lessonAssets->isS3Disk($videoAsset->storage_disk)
+                && LessonAssetStorage::isManagedPath($videoAsset->object_key)
+                && $this->lessonAssets->exists($videoAsset->storage_disk, $videoAsset->object_key)) {
+                $videoPreviewUrl = $this->lessonAssets->temporaryUrl(
+                    $videoAsset->storage_disk,
+                    $videoAsset->object_key,
+                    $videoAsset->kind,
+                    $videoAsset->mime_type,
+                    $videoAsset->original_name,
+                    $videoAsset->object_version,
+                    download: false,
+                )['url'];
+            } else {
+                $videoPreviewUrl = route('instructor.courses.lessons.assets.show', [$course, $lesson, $videoAsset]);
+            }
+        }
+
         return view('instructor.courses.lesson-preview', [
             'course' => $course,
             'lesson' => $lesson,
-            'videoAsset' => $lesson->assets->firstWhere('kind', 'video'),
-            'documentAsset' => $lesson->assets->firstWhere('kind', 'document'),
+            'videoAsset' => $videoAsset,
+            'videoPreviewUrl' => $videoPreviewUrl,
+            'documentAsset' => $documentAsset,
         ]);
     }
 
-    public function lessonAsset(Course $course, Lesson $lesson, LessonAsset $asset): StreamedResponse
+    public function lessonAsset(Request $request, Course $course, Lesson $lesson, LessonAsset $asset): StreamedResponse|Response
     {
         Gate::authorize('updateAsInstructor', $course);
         abort_if(
@@ -138,7 +195,7 @@ class CourseController extends Controller
             404
         );
 
-        return $this->lessonAssets->stream($asset);
+        return $this->lessonAssets->stream($asset, $request);
     }
 
     public function update(SaveCourseDraftRequest $request, Course $course): RedirectResponse

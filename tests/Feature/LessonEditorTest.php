@@ -144,7 +144,7 @@ test('instructor creates lessons with private video and pdf on s3 disk and valid
         ->where('title', 'Bài học video S3 đầu tiên')
         ->sole();
 
-    $component->assertRedirect(route('instructor.courses.lessons.edit', [$course, $lesson]));
+    $component->assertRedirect(route('instructor.courses.curriculum', $course));
 
     expect($lesson->order_index)->toBe(2);
     expect($lesson->media_type)->toBe('video');
@@ -205,7 +205,7 @@ test('replacing or removing lesson assets archives previous asset rows while pre
         ->set('documentUpload', fakePdfFile('v2.pdf'))
         ->call('save')
         ->assertHasNoErrors()
-        ->assertSee('Đã lưu bài học thành công.');
+        ->assertRedirect(route('instructor.courses.curriculum', $course));
 
     $lesson->refresh();
     expect($lesson->section_id)->toBe($sectionB->id);
