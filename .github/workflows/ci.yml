@@ -56,6 +56,25 @@ jobs:
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
 
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.18.4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan the full git history for committed secrets
+        run: '"$RUNNER_TEMP/gitleaks" detect --source . --redact --no-banner --verbose'
+
   ci:
     runs-on: ubuntu-latest
     needs: quality
@@ -144,6 +163,29 @@ jobs:
       - name: Build release images and test the HTTP contract
         run: bash .github/scripts/test-release.sh "$RUNNER_TEMP/learnova-$GITHUB_SHA.tar.gz"
 
+      - name: Scan release images for HIGH/CRITICAL vulnerabilities
+        env:
+          TRIVY_VERSION: 0.58.1
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy"
+          for component in app web; do
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              "aquasec/trivy:${TRIVY_VERSION}" image \
+              --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+              --exit-code 0 --no-progress \
+              "learnova-$component:ci" | tee "$RUNNER_TEMP/trivy/learnova-$component.txt"
+          done
+
+      - name: Save image scan reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-reports
+          path: ${{ runner.temp }}/trivy
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Save tested images
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker save learnova-app:ci learnova-web:ci | gzip -1 > "$RUNNER_TEMP/images.tar.gz"
@@ -169,7 +211,7 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: ci
+    needs: [ci, secrets]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private
     runs-on: ubuntu-latest
     permissions:
