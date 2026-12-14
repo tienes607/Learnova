@@ -2,9 +2,9 @@ name: CI/CD
 
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [main, 'integration/**']
   push:
-    branches: ["**"]
+    branches: [main, 'integration/**']
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: learnova-ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Không hủy build của main: mỗi commit main phải có image để deploy/rollback.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   quality:
@@ -37,6 +38,23 @@ jobs:
 
       - run: composer validate --strict --no-check-publish
       - run: pint --test
+
+      - name: Audit PHP dependencies
+        # Report-only per D9 until locked dependencies (e.g. filament/*) are upgraded in a dedicated PR.
+        continue-on-error: true
+        run: composer audit --locked --abandoned=report --no-interaction
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+
+      - name: Run Node unit tests
+        run: node --test tests/Unit/*.test.js
+
+      - name: Audit npm runtime dependencies
+        # Report-only per D9 until locked npm dependencies are upgraded in a dedicated PR.
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
 
   ci:
     runs-on: ubuntu-latest
@@ -105,14 +123,20 @@ jobs:
           DB_PASSWORD: ci-password
         run: |
           php artisan migrate --no-interaction
-          vendor/bin/pest --compact --coverage-clover="$RUNNER_TEMP/clover.xml"
+          vendor/bin/pest --compact \
+            --coverage-clover="$RUNNER_TEMP/clover.xml" \
+            --log-junit="$RUNNER_TEMP/junit.xml"
 
-      - name: Save coverage report
+      - name: Save test reports
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: coverage
-          path: ${{ runner.temp }}/clover.xml
-          if-no-files-found: error
+          name: test-reports
+          path: |
+            ${{ runner.temp }}/clover.xml
+            ${{ runner.temp }}/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Build and verify the production package
         run: bash .github/scripts/package-release.sh "$RUNNER_TEMP/learnova-$GITHUB_SHA.tar.gz"
