@@ -1,4 +1,5 @@
 <div class="space-y-3 text-start text-sm">
+    <a href="{{ route('revisions.preview', $revision) }}" target="_blank" rel="noopener" class="font-semibold underline">Xem bài học và tài liệu</a>
     <h3 class="font-semibold">Nội dung gửi duyệt · v{{ $version }}</h3>
     <div class="max-h-72 space-y-2 overflow-y-auto wrap-anywhere">
         @forelse ($sections as $section)

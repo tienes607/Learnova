@@ -26,6 +26,10 @@ class RevenuePoliciesTable
                     ->suffix('%')
                     ->sortable(),
 
+                TextColumn::make('fee_rule')
+                    ->label('Phí cổng')
+                    ->formatStateUsing(fn (string $state): string => RevenuePolicy::FEE_RULES[$state])
+                    ->description(fn (RevenuePolicy $record): string => ((float) $record->gateway_fee_rate * 100).' %'),
                 TextColumn::make('waiting_period_days')
                     ->label('Chờ chi trả')
                     ->suffix(' ngày')

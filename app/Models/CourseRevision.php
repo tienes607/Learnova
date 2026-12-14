@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Database\Factories\CourseRevisionFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,6 +33,21 @@ class CourseRevision extends Model
             'content_snapshot' => 'array',
             'created_at' => 'immutable_datetime',
         ];
+    }
+
+    public function scopeGrantedTo(Builder $query, User $viewer): Builder
+    {
+        return $query->whereHas('course', fn (Builder $courses): Builder => $courses
+            ->whereNull('blocked_at')->whereIn('status', ['published', 'unpublished']))
+            ->whereHas('grants', fn (Builder $grants): Builder => $grants->whereNull('revoked_at')
+                ->whereHas('enrollment', fn (Builder $enrollments): Builder => $enrollments
+                    ->where('user_id', $viewer->id)->whereColumn('course_id', 'course_revisions.course_id')));
+    }
+
+    public function canPreview(User $viewer): bool
+    {
+        return $viewer->hasPermission('panel.admin') && $this->course && $viewer->can('view', $this->course)
+            && $this->submission()->where('course_id', $this->course_id)->whereIn('status', ['pending', 'approved'])->exists();
     }
 
     public function publishedCourse(): HasOne

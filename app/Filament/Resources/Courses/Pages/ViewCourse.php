@@ -8,6 +8,7 @@ use App\Filament\Support\CourseManagementActions;
 use App\Models\Course;
 use App\Models\CourseSubmission;
 use App\Services\CourseGovernance;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -357,6 +358,11 @@ class ViewCourse extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('previewLessons')
+                ->label('Xem bài học và tài liệu')
+                ->visible(fn (): bool => $this->previewSubmission !== null)
+                ->url(fn (): ?string => $this->previewSubmission ? route('revisions.preview', $this->previewSubmission->revision_id) : null)
+                ->openUrlInNewTab(),
             EditAction::make()->label('Chỉnh sửa'),
             CourseManagementActions::approveAction(
                 name: 'approveCourse',

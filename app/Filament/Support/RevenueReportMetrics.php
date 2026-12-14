@@ -13,7 +13,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 class RevenueReportMetrics
 {
     /**
-     * @return array{payment_total: float, adjustment_total: float, adjusted_total: float, payment_count: int, buyer_count: int, course_count: int, instructor_count: int, average_payment: float}
+     * @return array{payment_total: float, adjustment_total: float, external_refund_total: float, adjusted_total: float, payment_count: int, buyer_count: int, course_count: int, instructor_count: int, average_payment: float}
      */
     public function summary(Carbon $start, Carbon $end): array
     {
@@ -28,6 +28,7 @@ class RevenueReportMetrics
         return [
             'payment_total' => $paymentTotal,
             'adjustment_total' => $adjustmentTotal,
+            'external_refund_total' => (float) $this->externalRefunds($start, $end)->sum('payments.amount'),
             'adjusted_total' => $paymentTotal + $adjustmentTotal,
             'payment_count' => (int) $sales->payment_count,
             'buyer_count' => (int) $sales->buyer_count,
@@ -72,7 +73,7 @@ class RevenueReportMetrics
     }
 
     /**
-     * @return array{labels: list<string>, periods: list<array{from: string, until: string}>, payments: list<float>, adjustments: list<float>}
+     * @return array{labels: list<string>, periods: list<array{from: string, until: string}>, payments: list<float>, adjustments: list<float>, refunds: list<float>}
      */
     public function trend(Carbon $start, Carbon $end, string $grouping): array
     {
@@ -103,12 +104,18 @@ class RevenueReportMetrics
             ->get()
             ->keyBy('period');
 
-        if ($paymentsByPeriod->isEmpty() && $adjustmentsByPeriod->isEmpty()) {
+        $refundPeriod = str_replace('payments.succeeded_at', 'payments.reconciled_at', $paymentPeriodExpression);
+        $refundsByPeriod = $this->externalRefunds($start, $end)
+            ->selectRaw("{$refundPeriod} as period, SUM(payments.amount) as total")
+            ->groupBy('period')->pluck('total', 'period');
+
+        if ($paymentsByPeriod->isEmpty() && $adjustmentsByPeriod->isEmpty() && $refundsByPeriod->isEmpty()) {
             return [
                 'labels' => [],
                 'periods' => [],
                 'payments' => [],
                 'adjustments' => [],
+                'refunds' => [],
             ];
         }
 
@@ -116,6 +123,7 @@ class RevenueReportMetrics
         $periods = [];
         $paymentAmounts = [];
         $adjustmentAmounts = [];
+        $refundAmounts = [];
         $current = match ($grouping) {
             'year' => $start->copy()->startOfYear(),
             'week' => $start->copy()->startOfWeek(Carbon::MONDAY),
@@ -137,6 +145,7 @@ class RevenueReportMetrics
                 default => $current->format('Y-m-d'),
             };
             $labels[] = $current->format($labelFormat);
+            $refundAmounts[] = (float) ($refundsByPeriod[$key] ?? 0);
             $paymentAmounts[] = isset($paymentsByPeriod[$key]) ? (float) $paymentsByPeriod[$key]->total : 0.0;
             $adjustmentAmounts[] = isset($adjustmentsByPeriod[$key]) ? (float) $adjustmentsByPeriod[$key]->total : 0.0;
             $periodStart = $current->max($start)->toDateString();
@@ -157,6 +166,7 @@ class RevenueReportMetrics
             'periods' => $periods,
             'payments' => $paymentAmounts,
             'adjustments' => $adjustmentAmounts,
+            'refunds' => $refundAmounts,
         ];
     }
 
@@ -173,13 +183,26 @@ class RevenueReportMetrics
             ->selectRaw("CONCAT('adjustment-', financial_adjustments.id) as `key`, financial_adjustments.kind, financial_adjustments.effective_at as occurred_at, financial_adjustments.reason")
             ->toBase();
 
+        $refunds = $this->externalRefunds($start, $end)
+            ->join('orders', 'orders.id', '=', 'payments.order_id')
+            ->select('orders.id as order_id', 'orders.order_number', 'orders.course_title', 'payments.provider_transaction_id', 'payments.amount')
+            ->selectRaw("CONCAT('refund-', payments.id) as `key`, 'external_refund' as kind, payments.reconciled_at as occurred_at, payments.reconciliation_reference as reason")
+            ->toBase();
+
         $rows = match ($type) {
             'payments' => $payments,
+            'refunds' => $refunds,
             'adjustments' => $adjustments,
-            default => $payments->unionAll($adjustments),
+            default => $payments->unionAll($adjustments)->unionAll($refunds),
         };
 
         return $rows->orderByDesc('occurred_at')->orderBy('key');
+    }
+
+    private function externalRefunds(Carbon $start, Carbon $end): Builder
+    {
+        return Payment::query()->externalRefunds()
+            ->whereBetween('payments.reconciled_at', [$start->format('Y-m-d H:i:s.u'), $end->format('Y-m-d H:i:s.u')]);
     }
 
     private function verifiedPayments(Carbon $start, Carbon $end): Builder

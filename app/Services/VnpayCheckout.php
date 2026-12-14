@@ -19,7 +19,7 @@ class VnpayCheckout
         return $this->paymentOptions($order)['canPay'];
     }
 
-    /** @return array{canPay: bool, gatewayReady: bool, otherOrderNumber: ?string} */
+    /** @return array{canPay: bool, gatewayReady: bool, courseAvailable: bool, otherOrderNumber: ?string} */
     public function paymentOptions(Order $order): array
     {
         return $this->evaluateCheckout($order, $order->buyer, $this->currentAttempt($order));
@@ -33,6 +33,7 @@ class VnpayCheckout
             $buyer = User::query()->lockForUpdate()->find($order->user_id);
             $order = Order::query()->lockForUpdate()->findOrFail($order->getKey());
 
+            $order->setRelation('course', $order->course()->sharedLock()->first());
             $payment = $this->currentAttempt($order);
             if (! $this->evaluateCheckout($order, $buyer, $payment)['canPay']) {
                 return null;
@@ -79,13 +80,15 @@ class VnpayCheckout
             ->latest('id')->value('order_number');
     }
 
-    /** @return array{canPay: bool, gatewayReady: bool, otherOrderNumber: ?string} */
+    /** @return array{canPay: bool, gatewayReady: bool, courseAvailable: bool, otherOrderNumber: ?string} */
     private function evaluateCheckout(Order $order, ?User $buyer, ?Payment $payment): array
     {
         $gatewayReady = $this->gateway->canCreatePayment();
+        $courseAvailable = $order->course?->isPubliclyAvailable() ?? false;
         $eligible = $gatewayReady
             && VnpayGateway::supportsAmount($order->amount)
             && $this->isPayable($order)
+            && $courseAvailable
             && $buyer?->hasPermission('orders.pay-own')
             && ($payment === null || $this->canContinueAttempt($payment));
 
@@ -95,6 +98,7 @@ class VnpayCheckout
 
         return [
             'gatewayReady' => $gatewayReady,
+            'courseAvailable' => $courseAvailable,
             'otherOrderNumber' => $otherOrderNumber,
             'canPay' => $eligible && $otherOrderNumber === null
                 && ! Enrollment::query()->where('user_id', $order->user_id)->where('course_id', $order->course_id)->has('grant')->exists(),

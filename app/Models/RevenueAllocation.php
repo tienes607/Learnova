@@ -19,6 +19,8 @@ class RevenueAllocation extends Model
         return [
             'basis_amount' => 'decimal:2',
             'gateway_fee_amount' => 'decimal:2',
+            'fee_before_split' => 'decimal:2',
+            'disputed_at' => 'immutable_datetime',
             'instructor_rate' => 'decimal:6',
             'instructor_amount' => 'decimal:2',
             'platform_amount' => 'decimal:2',

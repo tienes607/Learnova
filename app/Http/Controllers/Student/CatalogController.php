@@ -10,6 +10,7 @@ use App\Services\PublicCourseDetailService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
@@ -60,11 +61,15 @@ class CatalogController extends Controller
         return view('student.catalog.index');
     }
 
-    public function show(Course $course, Request $request): View|Response
+    public function show(Course $course, Request $request): View|Response|RedirectResponse
     {
         $viewer = $request->user('web');
         $confirmPurchase = $viewer !== null && $request->session()->pull('checkout.course_id') === $course->getKey();
         if (! $course->isPubliclyAvailable()) {
+            if ($viewer !== null && $course->status === 'unpublished' && $course->revisions()->grantedTo($viewer)->exists()) {
+                return to_route('courses.learn', $course);
+            }
+
             return response()->view('student.courses.unavailable', [], 404);
         }
 

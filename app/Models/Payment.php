@@ -79,6 +79,17 @@ class Payment extends Model
                 ->whereColumn('orders.amount', 'payments.amount'));
     }
 
+    public function scopeExternalRefunds(Builder $query): Builder
+    {
+        return $query->where('payments.provider', 'vnpay')
+            ->where('payments.environment', self::revenueEnvironment())
+            ->where('payments.status', 'succeeded')
+            ->where('payments.verification_source', 'ipn')
+            ->whereNotNull('payments.verified_at')
+            ->where('payments.reconciliation_status', 'resolved')
+            ->where('payments.reconciliation_outcome', self::EXTERNAL_REFUND);
+    }
+
     public function settledOrder(): HasOne
     {
         return $this->hasOne(Order::class, 'settled_payment_id', 'id');

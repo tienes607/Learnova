@@ -33,13 +33,13 @@ class ListOrders extends ListRecords
         return [
             'all' => Tab::make('Tất cả'),
             'pending' => Tab::make('Chờ thanh toán')
-                ->modifyQueryUsing(fn (Builder $query) => $query->where('status', 'pending')),
+                ->modifyQueryUsing(fn (Builder $query) => $query->withEffectiveStatus('pending')),
             'paid' => Tab::make('Đã thanh toán')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('status', 'paid')),
             'cancelled' => Tab::make('Đã hủy')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('status', 'cancelled')),
             'expired' => Tab::make('Đã hết hạn')
-                ->modifyQueryUsing(fn (Builder $query) => $query->where('status', 'expired')),
+                ->modifyQueryUsing(fn (Builder $query) => $query->withEffectiveStatus('expired')),
         ];
     }
 }

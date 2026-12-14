@@ -44,10 +44,15 @@ class ViewRevenuePolicy extends ViewRecord
                         ->formatStateUsing(fn (): string => 'Khi thanh toán được xác minh'),
                     TextEntry::make('basis_rule')
                         ->label('Căn cứ tính')
-                        ->formatStateUsing(fn (): string => 'Số tiền đã thanh toán trước phí cổng'),
+                        ->formatStateUsing(fn (RevenuePolicy $record): string => $record->fee_rule === RevenuePolicy::SHARED_FEE
+                            ? 'Số tiền sau khi trừ phí cổng' : 'Số tiền đã thanh toán trước phí cổng'),
                     TextEntry::make('fee_rule')
                         ->label('Phí cổng thanh toán')
-                        ->formatStateUsing(fn (): string => 'Nền tảng chịu phí'),
+                        ->formatStateUsing(fn (string $state): string => RevenuePolicy::FEE_RULES[$state]),
+                    TextEntry::make('gateway_fee_rate')
+                        ->label('Tỷ lệ phí')
+                        ->state(fn (RevenuePolicy $record): float => (float) $record->gateway_fee_rate * 100)
+                        ->numeric(maxDecimalPlaces: 4, locale: 'vi')->suffix('%'),
                     TextEntry::make('rounding_rule')
                         ->label('Làm tròn')
                         ->formatStateUsing(fn (): string => 'Phần giảng viên được làm tròn đến đồng. Từ nửa đồng trở lên thì làm tròn lên. Phần còn lại thuộc nền tảng.')

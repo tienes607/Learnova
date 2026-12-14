@@ -176,8 +176,10 @@ test('the browser return renders stored status regardless of the query parameter
         'vnp_ResponseCode' => '00',
         'vnp_TransactionNo' => 555,
     ]))->assertOk()
+        ->assertSeeText('Trạng thái thanh toán')
         ->assertSee('Đang xử lý thanh toán.')
-        ->assertDontSee('Thanh toán thành công.');
+        ->assertDontSee('Thanh toán thành công.')
+        ->assertDontSeeText('Bạn đã có quyền học khóa học này.');
 
     expect($payment->fresh()->status)->toBe('processing')
         ->and($order->fresh()->status)->toBe('pending');
@@ -223,6 +225,25 @@ test('a valid IPN pays the order and grants access and revenue only once', funct
 
     $this->actingAs($order->buyer)->get(route('orders.payment.show', ['order' => $order->order_number]))
         ->assertSee('Thanh toán thành công.')
+        ->assertSeeText('Bạn đã có quyền học khóa học này.')
+        ->assertDontSee('Thanh toán bằng VNPAY');
+});
+
+test('a paid order no longer confirms learning access when its grant has been revoked', function (): void {
+    $order = vnpayOrder();
+    $payment = vnpayAttempt($order);
+    $admin = User::factory()->admin()->create();
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertJsonPath('RspCode', '00');
+    $payment->grant->forceFill([
+        'revoked_at' => now(),
+        'revoked_by' => $admin->id,
+        'revocation_reason' => 'Quyền học đã bị thu hồi.',
+    ])->save();
+
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))
+        ->assertOk()
+        ->assertSeeText('Thanh toán thành công.')
+        ->assertDontSeeText('Bạn đã có quyền học khóa học này.')
         ->assertDontSee('Thanh toán bằng VNPAY');
 });
 
@@ -497,3 +518,20 @@ test('an unavailable merchant configuration leaves a notification eligible for r
     $this->getJson(route('payments.vnpay.ipn', $payload))->assertOk()->assertJsonPath('RspCode', '00');
     $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 'paid', 'settled_payment_id' => $payment->id]);
 });
+
+test('an unpublished course cannot start or resume checkout on an existing order', function (bool $started): void {
+    $order = vnpayOrder();
+    $url = route('orders.payment.vnpay', $order->order_number);
+    $this->actingAs($order->buyer);
+    if ($started) {
+        $this->post($url)->assertStatus(303);
+    }
+    $order->course->forceFill(['status' => 'unpublished'])->save();
+    $this->get(route('orders.payment.show', $order->order_number))
+        ->assertSee('Khóa học đã ngừng mở bán.')->assertDontSee('Thanh toán bằng VNPAY');
+    $this->post($url)->assertSessionHasErrors('payment');
+    expect($order->payments()->count())->toBe((int) $started);
+    if ($started) {
+        expect($order->payments()->sole()->status)->toBe('processing');
+    }
+})->with([false, true]);

@@ -44,6 +44,7 @@ class CourseManagementActions
 
         return view('filament.components.course-submission-preview', [
             'version' => $revision->version_no,
+            'revision' => $revision,
             'sections' => CourseCurriculumPreview::sections($revision->content_snapshot),
         ]);
     }

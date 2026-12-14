@@ -58,6 +58,7 @@ test('admins can view the revenue report with the recent thirty day default', fu
             'Hoàn tiền / điều chỉnh',
             'Tổng sau điều chỉnh trong kỳ',
             'Giao dịch thành công',
+            'Hoàn tiền ngoài hệ thống',
         ]);
 });
 

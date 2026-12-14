@@ -197,18 +197,7 @@
                             <div class="rounded-xl bg-success-bg px-4 py-3 text-xs font-semibold text-success">
                                 Bạn đã có quyền học khóa học này.
                             </div>
-                            <button
-                                type="button"
-                                disabled
-                                aria-disabled="true"
-                                title="Không gian học tập đang được hoàn thiện"
-                                class="btn mt-3 min-h-[46px] w-full cursor-not-allowed rounded-xl border border-line bg-canvas text-sm font-semibold text-muted shadow-none"
-                            >
-                                Vào học ngay
-                            </button>
-                            <p class="mt-2 text-center text-[11px] text-muted">
-                                Không gian học tập đang được hoàn thiện.
-                            </p>
+                            <a class="learnova-primary mt-3 w-full" href="{{ route('courses.learn', $course) }}">Vào học ngay</a>
                         @elseif ($ctaState === 'revoked')
                             <div role="alert" class="rounded-xl bg-danger-bg px-4 py-3 text-xs leading-5 font-medium text-danger">
                                 Quyền học của bạn cho khóa học này hiện đang bị thu hồi. Vui lòng liên hệ quản trị viên để được hỗ trợ.
@@ -614,9 +603,7 @@
                         Đăng nhập để đăng ký
                     </a>
                 @elseif ($ctaState === 'enrolled')
-                    <span class="rounded-full bg-success-bg px-3.5 py-2 text-xs font-semibold text-success">
-                        Đã có quyền học
-                    </span>
+                    <a class="learnova-primary" href="{{ route('courses.learn', $course) }}">Vào học ngay</a>
                 @elseif ($ctaState === 'owner')
                     <span class="rounded-full bg-tint px-3.5 py-2 text-xs font-semibold text-brand">
                         Khóa học của bạn

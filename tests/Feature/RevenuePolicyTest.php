@@ -174,6 +174,9 @@ test('invalid revenue policy terms are rejected by the form', function (string $
 })->with([
     'fraction smaller than database precision' => ['instructor_share_pct', '70.12345', 'regex'],
     'share above 100 percent' => ['instructor_share_pct', 101, 'max'],
+    'negative gateway fee' => ['gateway_fee_pct', -1, 'min'],
+    'gateway fee too high' => ['gateway_fee_pct', 101, 'max'],
+    'fee rate precision' => ['gateway_fee_pct', '2.00001', 'regex'],
     'negative waiting period' => ['waiting_period_days', -1, 'min'],
     'fractional waiting period' => ['waiting_period_days', '2.5', 'integer'],
     'waiting period beyond storage limit' => ['waiting_period_days', '4294967296', 'max'],
@@ -200,6 +203,17 @@ test('a fixed revenue policy can be followed immediately by a policy at the oppo
     $this->assertDatabaseHas('revenue_policies', [
         'version' => $previous->version + 1, 'instructor_rate' => '1.000000', 'effective_from' => '2050-03-04 02:00:00',
     ]);
+});
+
+test('admins can set a fee before splitting a payment', function (): void {
+    Livewire::actingAs(User::factory()->admin()->create())->test(CreateRevenuePolicy::class)
+        ->fillForm(['instructor_share_pct' => 70, 'waiting_period_days' => 0, 'effective_from' => '2050-03-02 09:00',
+            'gateway_fee_pct' => '2.125', 'fee_rule' => RevenuePolicy::SHARED_FEE])
+        ->call('create')->assertHasNoFormErrors();
+    $policy = RevenuePolicy::query()->latest('version')->firstOrFail();
+    expect($policy->gateway_fee_rate)->toBe('0.021250')->and($policy->fee_bearer)->toBe('shared');
+    $this->get(RevenuePolicyResource::getUrl('view', ['record' => $policy], panel: 'admin'))
+        ->assertSee('Trừ phí trước khi chia')->assertSee('2,125%');
 });
 
 test('a student cannot open or invoke the revenue policy form', function (): void {

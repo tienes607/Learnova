@@ -18,6 +18,8 @@ class AdminSystemStatsMetrics
      *     total_orders: int,
      *     verified_payment_count: int,
      *     verified_payment_total: string,
+     *     external_refund_count: int,
+     *     external_refund_total: string,
      *     manual_adjustment_count: int,
      *     manual_adjustment_total: string,
      *     reversal_adjustment_count: int,
@@ -27,7 +29,9 @@ class AdminSystemStatsMetrics
      */
     public function getMetrics(): array
     {
-        return Cache::remember('admin.system-stats.metrics.v3.'.Payment::revenueEnvironment(), now()->addMinutes(5), function (): array {
+        return Cache::remember('admin.system-stats.metrics.v4.'.Payment::revenueEnvironment(), now()->addMinutes(5), function (): array {
+            $refunds = Payment::query()->externalRefunds()->toBase()
+                ->selectRaw('COUNT(*) AS entries, COALESCE(SUM(amount), 0) AS total')->first();
             $payments = Payment::query()
                 ->verifiedSettlement()
                 ->toBase()
@@ -49,6 +53,8 @@ class AdminSystemStatsMetrics
                 'total_orders' => Order::query()->count(),
                 'verified_payment_count' => (int) $payments->entries,
                 'verified_payment_total' => (string) $payments->total,
+                'external_refund_count' => (int) $refunds->entries,
+                'external_refund_total' => (string) $refunds->total,
                 'manual_adjustment_count' => (int) ($adjustments->get('manual')->entries ?? 0),
                 'manual_adjustment_total' => (string) ($adjustments->get('manual')->total ?? 0),
                 'reversal_adjustment_count' => (int) ($adjustments->get('reversal')->entries ?? 0),

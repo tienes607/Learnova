@@ -83,7 +83,8 @@
                             @if ($canViewPurchaseHistory)
                                 <a
                                     href="{{ route('orders.index') }}"
-                                    class="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                    @if ($activeNav === 'orders') aria-current="page" @endif
+                                    class="inline-flex min-h-11 items-center rounded-xl px-4 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand {{ $activeNav === 'orders' ? 'bg-tint font-semibold text-brand' : 'font-medium text-ink hover:bg-canvas' }}"
                                 >
                                     Lịch sử mua hàng
                                 </a>
@@ -208,7 +209,8 @@
                         @if ($canViewPurchaseHistory)
                             <a
                                 href="{{ route('orders.index') }}"
-                                class="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-ink hover:bg-canvas"
+                                @if ($activeNav === 'orders') aria-current="page" @endif
+                                class="flex min-h-11 items-center rounded-xl px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand {{ $activeNav === 'orders' ? 'bg-tint font-semibold text-brand' : 'font-medium text-ink hover:bg-canvas' }}"
                             >
                                 Lịch sử mua hàng
                             </a>

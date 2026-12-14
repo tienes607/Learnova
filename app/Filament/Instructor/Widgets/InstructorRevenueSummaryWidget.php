@@ -39,7 +39,7 @@ class InstructorRevenueSummaryWidget extends StatsOverviewWidget
 
         $availableDescription = $summary['payouts_blocked']
             ? 'Tài khoản của bạn đang bị hạn chế chi trả.'
-            : 'Đã loại khoản chưa đến hạn, đã chi trả và đang xử lý.';
+            : 'Đã loại các khoản chưa đến hạn, tranh chấp, đã chi và đang xử lý.';
 
         return [
             Stat::make('Tiền được hưởng', $revenue->formatAmount($summary['earned']))

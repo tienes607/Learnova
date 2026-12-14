@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\FinancialAdjustment;
 use App\Models\Payment;
 use App\Models\Payout;
+use App\Models\PayoutItem;
 use App\Models\RevenueAllocation;
 use App\Models\User;
 use Brick\Math\BigInteger;
@@ -40,6 +41,12 @@ class InstructorRevenueSummary
             ->limit(1);
 
         return $users->addSelect([
+            // A disputed allocation is excluded in full. Do not deduct its committed portion again from other sales.
+            'disputed_commitments' => PayoutItem::query()
+                ->whereHas('allocation', fn (Builder $query): Builder => $query->mergeConstraintsFrom($allocations)->whereNotNull('disputed_at'))
+                ->whereHas('payout', fn (Builder $query): Builder => $query->where('environment', $environment)
+                    ->whereColumn('instructor_id', 'users.id')->whereIn('status', [...Payout::OPEN_STATUSES, 'succeeded']))
+                ->selectRaw('SUM(amount)'),
             'earned_allocations' => (clone $allocations)->selectRaw('SUM(instructor_amount)'),
             'earned_adjustments' => (clone $adjustments)->whereHas('allocation', fn (Builder $query): Builder => $query->mergeConstraintsFrom($allocations))->selectRaw('SUM(instructor_delta)'),
             'eligible_allocations' => (clone $eligible)->selectRaw('SUM(instructor_amount)'),
@@ -68,7 +75,7 @@ class InstructorRevenueSummary
                         SELECT 1 FROM role_permissions
                         WHERE role_permissions.role = users.role AND permission = 'payouts.receive'
                     ) THEN 'restricted'
-                    WHEN COALESCE(eligible_allocations, 0) + COALESCE(eligible_adjustments, 0)
+                    WHEN COALESCE(eligible_allocations, 0) + COALESCE(eligible_adjustments, 0) + COALESCE(disputed_commitments, 0)
                         <= COALESCE(paid_payouts, 0) + COALESCE(open_payouts, 0) THEN 'awaiting_balance'
                     WHEN payout_account IS NULL AND NOT (? AND demo_wallet_exists) THEN 'awaiting_account'
                     ELSE 'payable'
@@ -105,6 +112,7 @@ class InstructorRevenueSummary
         $earned = BigInteger::of($instructor->earned_allocations ?? 0)->plus($instructor->earned_adjustments ?? 0);
         $available = BigInteger::of($instructor->eligible_allocations ?? 0)
             ->plus($instructor->eligible_adjustments ?? 0)
+            ->plus($instructor->disputed_commitments ?? 0)
             ->minus($paid)
             ->minus($pending);
 
@@ -131,7 +139,7 @@ class InstructorRevenueSummary
     {
         return RevenueAllocation::query()
             ->where('recognized_at', '<=', $asOf)
-            ->when($eligible, fn (Builder $query): Builder => $query->where('eligible_at', '<=', $asOf))
+            ->when($eligible, fn (Builder $query): Builder => $query->whereNull('disputed_at')->where('eligible_at', '<=', $asOf))
             ->whereHas('payment', fn (Builder $query): Builder => $query
                 ->where('environment', $this->environment())
                 ->where('status', 'succeeded')

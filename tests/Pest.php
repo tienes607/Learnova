@@ -22,6 +22,7 @@ pest()->group('admin-payment')->in(
     'Feature/*FilamentTest.php',
     'Feature/*StatsTest.php',
     'Feature/CashFlowHistoryTest.php',
+    'Feature/CourseRevisionControllerTest.php',
     'Feature/EndToEnd/Admin*Test.php',
     'Feature/EndToEnd/CheckoutTest.php',
     'Feature/InstructorPayoutTest.php',

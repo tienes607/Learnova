@@ -3,7 +3,9 @@
 namespace App\Filament\Resources\Revenue\Schemas;
 
 use App\Filament\Resources\Revenue\RevenuePolicyResource;
+use App\Models\RevenuePolicy;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -24,7 +26,7 @@ class RevenuePolicyForm
                         ->minValue(0)
                         ->maxValue(100)
                         ->step(0.0001)
-                        ->regex('/^\d+(?:\.\d{1,4})?$/D')
+                        ->regex(RevenuePolicy::PERCENT_PATTERN)
                         ->validationMessages(['regex' => 'Nhập tỷ lệ với tối đa 4 chữ số thập phân.'])
                         ->required()
                         ->suffix('%')
@@ -38,7 +40,18 @@ class RevenuePolicyForm
                         ->suffix('ngày')
                         ->required(),
 
-                    Text::make('Tỷ lệ chia tính trên số tiền đã thanh toán trước phí cổng. Nền tảng chịu phí cổng thanh toán. Phần giảng viên được làm tròn đến đồng theo quy tắc từ nửa đồng trở lên, phần còn lại thuộc nền tảng.')
+                    Select::make('fee_rule')
+                        ->label('Quy tắc phí cổng')
+                        ->options(RevenuePolicy::FEE_RULES)
+                        ->default(RevenuePolicy::PLATFORM_FEE)
+                        ->required(),
+                    TextInput::make('gateway_fee_pct')
+                        ->label('Phí cổng thanh toán')
+                        ->numeric()->default(0)->required()
+                        ->minValue(0)->maxValue(100)->step(0.0001)
+                        ->regex(RevenuePolicy::PERCENT_PATTERN)
+                        ->suffix('%'),
+                    Text::make('Phí tính trên số tiền thanh toán và làm tròn đến đồng. Nếu nền tảng chịu phí, phần giảng viên tính trên toàn bộ số tiền. Nếu trừ phí trước, hai bên chia số còn lại. Từ nửa đồng làm tròn lên.')
                         ->columnSpanFull(),
                 ]),
 

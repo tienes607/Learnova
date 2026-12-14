@@ -44,7 +44,7 @@ class RecentOrdersWidget extends BaseWidget
                     ->with(['buyer:id,name,email', 'course:id,title'])
                     ->when(filled($startDate), fn ($query) => $query->where('created_at', '>=', Carbon::parse((string) $startDate)->startOfDay()))
                     ->when(filled($endDate), fn ($query) => $query->where('created_at', '<=', Carbon::parse((string) $endDate)->endOfDay()))
-                    ->when(filled($orderStatus), fn ($query) => $query->where('status', $orderStatus))
+                    ->when(filled($orderStatus), fn ($query) => $query->withEffectiveStatus($orderStatus))
                     ->when(filled($categoryId), fn ($query) => $query->whereHas(
                         'course',
                         fn ($courseQuery) => $courseQuery->where('category_id', $categoryId),
@@ -69,6 +69,7 @@ class RecentOrdersWidget extends BaseWidget
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('status')
+                    ->state(fn (Order $record): string => $record->effectiveStatus())
                     ->label('Trạng thái')
                     ->badge()
                     ->icon(fn (string $state): string => match ($state) {

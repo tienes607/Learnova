@@ -55,6 +55,7 @@ test('a rejected submission can be corrected, approved, sold and taken off sale 
         ->call('submitForReview')->assertRedirectToRoute('instructor.courses.index');
     $next = $course->submissions()->whereKeyNot($first->id)->sole();
     Livewire::actingAs($admin)->test(ViewCourse::class, ['record' => $course->id])
+        ->assertSee(route('revisions.preview', $next->revision_id))
         ->assertSee('Bài tập truy vấn')->callAction('approveCourse')->assertHasNoActionErrors();
     Notification::assertSentTo($instructor, CourseApprovedNotification::class);
     $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'published', 'published_revision_id' => $next->revision_id]);
@@ -74,7 +75,10 @@ test('a rejected submission can be corrected, approved, sold and taken off sale 
     $this->assertNotSoftDeleted($instructor);
     $this->assertDatabaseHas('enrollment_grants', ['payment_id' => $payment->id, 'revoked_at' => null]);
 
-    Livewire::test(ListCourses::class)->callTableAction('publish', $course)->assertHasNoTableActionErrors();
+    $this->actingAs($student)->get(route('orders.payment.show', $payment->order->order_number))
+        ->assertSee(route('courses.learn', $course));
+    $this->get(route('courses.learn', $course))->assertOk()->assertSee('Bài tập truy vấn');
+    Livewire::actingAs($admin)->test(ListCourses::class)->callTableAction('publish', $course)->assertHasNoTableActionErrors();
     $this->actingAs($student)->get(route('catalog.courses.show', $course))->assertSee('Bạn đã có quyền học khóa học này.');
     $this->get(route('catalog.index'))->assertSee($course->title);
 });

@@ -1,10 +1,10 @@
-@extends('layouts.student', ['title' => 'Thanh toán đơn '.$order->order_number])
+@extends('layouts.student', ['title' => 'Trạng thái thanh toán đơn '.$order->order_number])
 
 @use('App\Models\Course')
 
 @section('content')
     <section class="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-8 sm:px-6 sm:py-12">
-        <h1 class="font-heading text-heading-2">Thanh toán đơn hàng</h1>
+        <h1 class="font-heading text-heading-2">Trạng thái thanh toán</h1>
         @if (session('order_created'))
             <p role="status" class="rounded-panel bg-success-bg px-4 py-3 text-sm text-success">{{ session('order_created') }}</p>
         @endif
@@ -39,6 +39,11 @@
                 <strong class="font-heading text-heading-2 text-brand tabular-nums">{{ Course::formatVnd($order->amount) }}</strong>
             </div>
 
+            @if ($hasLearningAccess)
+                <p role="status" class="rounded-panel bg-success-bg px-4 py-3 text-sm text-success">Bạn đã có quyền học khóa học này.</p>
+                <a class="learnova-primary" href="{{ route('courses.learn', $order->course_id) }}">Vào học ngay</a>
+            @endif
+
             @error('payment')
                 <p role="alert" class="text-sm text-danger">{{ $message }}</p>
             @enderror
@@ -49,7 +54,9 @@
                 </form>
             @elseif ($order->status === 'pending' && ! $errors->has('payment'))
                 <p role="status" class="rounded-panel bg-warning-bg px-4 py-3 text-sm text-warning">
-                    @if ($otherOrderNumber !== null)
+                    @if (! $courseAvailable)
+                        Khóa học đã ngừng mở bán. Nếu bạn đã thanh toán, hãy chờ xác minh giao dịch.
+                    @elseif ($otherOrderNumber !== null)
                         Khóa học này đã có giao dịch ở đơn khác. Nếu bạn đã thanh toán, hãy chờ xác minh.
                         <a class="font-semibold underline underline-offset-2" href="{{ route('orders.payment.show', $otherOrderNumber) }}">Xem đơn có giao dịch</a>
                     @elseif (! $gatewayReady)
