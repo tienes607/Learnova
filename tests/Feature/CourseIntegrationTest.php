@@ -164,6 +164,8 @@ test('end-to-end integration: instructor submits video course, admin approves, s
     $this->actingAs($student)
         ->postJson(route('learning.lessons.complete', [$course, $lesson->id]), [
             'revision_id' => $revision->id,
+            'watched_seconds' => 540,
+            'duration_seconds' => 600,
         ])
         ->assertOk()
         ->assertJsonPath('is_completed', true)

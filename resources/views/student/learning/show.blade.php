@@ -104,6 +104,12 @@
             <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
                 {{-- CỘT TRÁI: Trình phát video, Tiêu đề, Hành động, Tab Tổng quan / Tài liệu --}}
                 <div class="flex flex-col gap-6 lg:col-span-8">
+                    @php
+                        $requiresVideoWatch = (bool) ($workspace['requires_video_watch'] ?? false) && ! $currentProgress['is_completed'];
+                        $watchThreshold = (float) ($workspace['video_completion_threshold'] ?? 0.9);
+                        $watchThresholdPercent = (int) round($watchThreshold * 100);
+                    @endphp
+
                     @if ($currentLesson['media_type'] === 'video')
                         <x-learning.video-player
                             :video-source="$videoSource"
@@ -114,6 +120,8 @@
                             :heartbeat-seconds="$workspace['heartbeat_seconds']"
                             :progress-url="route('learning.lessons.progress', [$course, $currentLesson['lesson_id']])"
                             :media-url="route('learning.lessons.media-url', [$course, $currentLesson['lesson_id']])"
+                            :is-completed="$currentProgress['is_completed']"
+                            :watch-threshold="$watchThreshold"
                         />
                     @else
                         <div class="rounded-2xl border border-line bg-surface p-6 sm:p-8">
@@ -133,7 +141,7 @@
                         </div>
                     @endif
 
-                    {{-- Tiêu đề bài học + Nút hoàn thành thủ công (manual) --}}
+                    {{-- Tiêu đề bài học + Nút hoàn thành bài học --}}
                     <div class="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-start sm:justify-between">
                         <div class="min-w-0 flex-1">
                             <h1 class="font-heading text-2xl leading-tight font-bold text-ink">
@@ -149,14 +157,21 @@
                                 method="POST"
                                 action="{{ route('learning.lessons.complete', [$course, $currentLesson['lesson_id']]) }}"
                                 data-learnova-complete-form
+                                data-requires-video-watch="{{ $requiresVideoWatch ? 'true' : 'false' }}"
+                                data-watch-threshold="{{ $watchThreshold }}"
+                                data-is-completed="{{ $currentProgress['is_completed'] ? 'true' : 'false' }}"
                             >
                                 @csrf
                                 <input type="hidden" name="revision_id" value="{{ $revision->id }}">
+                                <input type="hidden" name="watched_seconds" value="{{ $currentProgress['last_position_seconds'] }}" data-complete-watched-seconds>
+                                <input type="hidden" name="duration_seconds" value="" data-complete-duration-seconds>
+                                <input type="hidden" name="video_ended" value="0" data-complete-video-ended>
 
                                 @if ($currentProgress['is_completed'])
                                     <button
                                         type="submit"
                                         disabled
+                                        data-complete-button
                                         class="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-success/30 bg-success-bg px-5 text-sm font-semibold text-success sm:w-auto"
                                     >
                                         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -164,9 +179,20 @@
                                         </svg>
                                         <span>Đã hoàn thành</span>
                                     </button>
+                                @elseif ($requiresVideoWatch)
+                                    <button
+                                        type="submit"
+                                        disabled
+                                        data-complete-button
+                                        aria-describedby="lesson-watch-requirement"
+                                        class="btn min-h-[46px] w-full cursor-not-allowed rounded-xl border border-line bg-canvas px-5 text-sm font-semibold text-muted shadow-none disabled:border-line disabled:bg-canvas disabled:text-muted sm:w-auto"
+                                    >
+                                        Hoàn thành bài học
+                                    </button>
                                 @else
                                     <button
                                         type="submit"
+                                        data-complete-button
                                         class="btn btn-primary min-h-[46px] w-full rounded-xl border-0 bg-brand px-5 text-sm font-semibold text-white shadow-none hover:bg-brand-hover sm:w-auto"
                                     >
                                         Hoàn thành bài học
@@ -174,7 +200,24 @@
                                 @endif
                             </form>
 
-                            <p data-complete-feedback role="alert" class="hidden text-xs font-medium text-danger"></p>
+                            @if ($requiresVideoWatch)
+                                <p
+                                    id="lesson-watch-requirement"
+                                    data-complete-requirement
+                                    aria-live="polite"
+                                    class="text-xs font-medium text-muted sm:text-right"
+                                >
+                                    Xem tối thiểu {{ $watchThresholdPercent }}% video để hoàn thành (<span data-complete-watch-percent class="tabular-nums">0%</span>)
+                                </p>
+                            @endif
+
+                            @if ($errors->has('watched_seconds'))
+                                <p data-complete-feedback role="alert" class="text-xs font-medium text-danger sm:text-right">
+                                    {{ $errors->first('watched_seconds') }}
+                                </p>
+                            @else
+                                <p data-complete-feedback role="alert" class="hidden text-xs font-medium text-danger sm:text-right"></p>
+                            @endif
                         </div>
                     </div>
 
@@ -351,13 +394,13 @@
                                         {{ sprintf('%02d', $section['section_number']) }} {{ $section['title'] }}
                                     </span>
                                     <span class="shrink-0 text-xs font-medium text-muted tabular-nums">
-                                        {{ $section['completed_count'] }}/{{ $section['total_count'] }}
+                                        <span data-section-completed-count>{{ $section['completed_count'] }}</span>/{{ $section['total_count'] }}
                                     </span>
                                 </summary>
 
                                 <ul class="mt-1.5 flex flex-col gap-1">
                                     @foreach ($section['lessons'] as $lesson)
-                                        <li data-syllabus-lesson-id="{{ $lesson['lesson_id'] }}">
+                                        <li data-syllabus-lesson-id="{{ $lesson['lesson_id'] }}" data-lesson-completed="{{ $lesson['is_completed'] ? 'true' : 'false' }}">
                                             <a
                                                 href="{{ route('learning.lessons.show', [$course, $lesson['lesson_id']]) }}"
                                                 @if ($lesson['is_current']) aria-current="page" @endif

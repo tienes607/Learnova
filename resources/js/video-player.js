@@ -1,4 +1,10 @@
 const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const DEFAULT_VIDEO_COMPLETION_THRESHOLD = 0.9;
+const THRESHOLD_EPSILON = 1e-6;
+
+const COMPLETE_BUTTON_LOCKED_CLASS = 'btn min-h-[46px] w-full cursor-not-allowed rounded-xl border border-line bg-canvas px-5 text-sm font-semibold text-muted shadow-none disabled:border-line disabled:bg-canvas disabled:text-muted sm:w-auto';
+const COMPLETE_BUTTON_ACTIVE_CLASS = 'btn btn-primary min-h-[46px] w-full rounded-xl border-0 bg-brand px-5 text-sm font-semibold text-white shadow-none hover:bg-brand-hover sm:w-auto';
+const COMPLETE_BUTTON_DONE_CLASS = 'inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-success/30 bg-success-bg px-5 text-sm font-semibold text-success sm:w-auto';
 
 function formatTime(totalSeconds) {
     if (!Number.isFinite(totalSeconds) || totalSeconds < 0) {
@@ -37,12 +43,225 @@ function showStaleRevisionBanner(message) {
 }
 
 function isTypingTarget(target) {
-    if (!(target instanceof HTMLElement)) {
+    if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) {
         return false;
     }
 
     const tag = target.tagName.toLowerCase();
     return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
+}
+
+function parseWatchThreshold(value) {
+    const parsed = Number.parseFloat(value || '');
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1) {
+        return DEFAULT_VIDEO_COMPLETION_THRESHOLD;
+    }
+
+    return parsed;
+}
+
+function setCompleteFeedback(message) {
+    const feedback = document.querySelector('[data-complete-feedback]');
+    if (!feedback) {
+        return;
+    }
+
+    feedback.textContent = message || '';
+    feedback.classList?.toggle('hidden', !message);
+}
+
+function setCompleteRequirement(message, tone = 'muted') {
+    const requirement = document.querySelector('[data-complete-requirement]');
+    if (!requirement) {
+        return;
+    }
+
+    if (!message) {
+        requirement.classList?.add('hidden');
+        return;
+    }
+
+    requirement.textContent = message;
+    requirement.classList?.remove('hidden');
+    requirement.classList?.toggle('text-success', tone === 'success');
+    requirement.classList?.toggle('text-muted', tone !== 'success');
+}
+
+function canFormBeEnabled(form) {
+    if (!form || form.dataset?.isCompleted === 'true') {
+        return false;
+    }
+
+    if (form.dataset?.requiresVideoWatch !== 'true') {
+        return true;
+    }
+
+    return form.dataset?.watchUnlocked === 'true';
+}
+
+export async function submitLessonCompletion(form, options = {}) {
+    if (!form || form.dataset?.completing === 'true' || form.dataset?.isCompleted === 'true') {
+        return false;
+    }
+
+    const button = form.querySelector('[data-complete-button]') || form.querySelector('button[type="submit"]');
+    const revisionInput = form.querySelector('input[name="revision_id"]');
+    const revisionId = revisionInput ? Number.parseInt(revisionInput.value, 10) : 0;
+
+    const watchedInput = form.querySelector('[data-complete-watched-seconds]');
+    const durationInput = form.querySelector('[data-complete-duration-seconds]');
+    const endedInput = form.querySelector('[data-complete-video-ended]');
+
+    const watchedSeconds = options.watchedSeconds !== undefined
+        ? Number(options.watchedSeconds)
+        : Number.parseFloat(watchedInput?.value || '');
+    const durationSeconds = options.durationSeconds !== undefined
+        ? Number(options.durationSeconds)
+        : Number.parseFloat(durationInput?.value || '');
+    const videoEnded = options.videoEnded !== undefined
+        ? Boolean(options.videoEnded)
+        : endedInput?.value === '1';
+    const threshold = parseWatchThreshold(form.dataset?.watchThreshold);
+    const requiresVideoWatch = form.dataset?.requiresVideoWatch === 'true';
+
+    if (requiresVideoWatch && !videoEnded) {
+        const ratio = Number.isFinite(watchedSeconds) && Number.isFinite(durationSeconds) && durationSeconds > 0
+            ? watchedSeconds / durationSeconds
+            : 0;
+
+        if (ratio < threshold - THRESHOLD_EPSILON) {
+            const pctLabel = Math.round(threshold * 100);
+            setCompleteFeedback(`Bạn cần xem ít nhất ${pctLabel}% video để hoàn thành bài học.`);
+            return false;
+        }
+    }
+
+    form.dataset.completing = 'true';
+    setCompleteFeedback('');
+    if (button) {
+        button.disabled = true;
+    }
+
+    const payloadBody = {
+        revision_id: revisionId,
+    };
+
+    if (Number.isFinite(watchedSeconds) && watchedSeconds >= 0) {
+        payloadBody.watched_seconds = Number(watchedSeconds.toFixed(2));
+    }
+    if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
+        payloadBody.duration_seconds = Number(durationSeconds.toFixed(2));
+    }
+    if (videoEnded) {
+        payloadBody.video_ended = true;
+    }
+
+    try {
+        const response = await fetch(form.action, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': getCsrfToken(),
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(payloadBody),
+        });
+
+        if (response.status === 409) {
+            const payload = await response.json().catch(() => ({}));
+            showStaleRevisionBanner(payload.message);
+            if (button) {
+                button.disabled = !canFormBeEnabled(form);
+            }
+            return false;
+        }
+
+        if (!response.ok) {
+            const payload = await response.json().catch(() => ({}));
+            setCompleteFeedback(payload.message || 'Không thể đánh dấu hoàn thành lúc này. Vui lòng thử lại.');
+            if (button) {
+                button.disabled = !canFormBeEnabled(form);
+            }
+            return false;
+        }
+
+        const data = await response.json();
+
+        form.dataset.isCompleted = 'true';
+        form.dataset.requiresVideoWatch = 'false';
+        form.dataset.watchUnlocked = 'true';
+
+        document.querySelectorAll?.('[data-learnova-video-player]')?.forEach((playerRoot) => {
+            if (playerRoot.dataset) {
+                playerRoot.dataset.isCompleted = 'true';
+            }
+        });
+
+        // Update button in place — ZERO page reload, ZERO video player reset!
+        if (button) {
+            button.className = COMPLETE_BUTTON_DONE_CLASS;
+            button.innerHTML = '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg><span>Đã hoàn thành</span>';
+            button.disabled = true;
+            button.removeAttribute?.('aria-describedby');
+        }
+
+        if (options.auto) {
+            setCompleteRequirement('Đã tự động đánh dấu hoàn thành khi xem hết video.', 'success');
+        } else {
+            setCompleteRequirement('');
+        }
+
+        // Update course progress bars and text
+        document.querySelectorAll?.('[data-course-progress-text]')?.forEach((el) => {
+            el.textContent = `${data.completed_lessons} / ${data.total_lessons} bài học đã hoàn thành`;
+        });
+        document.querySelectorAll?.('[data-course-progress-percent]')?.forEach((el) => {
+            el.textContent = `${data.progress_percent}%`;
+        });
+        document.querySelectorAll?.('[data-course-progress-bar]')?.forEach((el) => {
+            if (el.style) {
+                el.style.width = `${data.progress_percent}%`;
+            }
+            el.setAttribute?.('aria-valuenow', String(data.progress_percent));
+        });
+
+        // Update sidebar checkmarks and section completion counters
+        document.querySelectorAll?.(`[data-syllabus-lesson-id="${data.lesson_id}"]`)?.forEach((item) => {
+            const wasItemCompleted = item.dataset?.lessonCompleted === 'true';
+            if (item.dataset) {
+                item.dataset.lessonCompleted = 'true';
+            }
+
+            const iconSlot = item.querySelector?.('[data-syllabus-lesson-icon]');
+            if (iconSlot) {
+                iconSlot.className = 'mt-0.5 inline-flex size-5 shrink-0 items-center justify-center text-success';
+                iconSlot.innerHTML = '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>';
+            }
+
+            if (!wasItemCompleted) {
+                const sectionEl = item.closest?.('details');
+                const sectionCounter = sectionEl?.querySelector?.('[data-section-completed-count]');
+                if (sectionCounter) {
+                    const currentCount = Number.parseInt(sectionCounter.textContent || '0', 10);
+                    if (Number.isFinite(currentCount)) {
+                        sectionCounter.textContent = String(currentCount + 1);
+                    }
+                }
+            }
+        });
+
+        return true;
+    } catch {
+        setCompleteFeedback('Mất kết nối mạng. Vui lòng thử bấm hoàn thành lại.');
+        if (button) {
+            button.disabled = !canFormBeEnabled(form);
+        }
+        return false;
+    } finally {
+        form.dataset.completing = 'false';
+    }
 }
 
 export class LearnovaVideoPlayer {
@@ -62,8 +281,13 @@ export class LearnovaVideoPlayer {
         this.progressUrl = root.dataset.progressUrl || '';
         this.mediaUrlEndpoint = root.dataset.mediaUrl || '';
         this.expiresAtIso = root.dataset.expiresAt || '';
+        this.watchThreshold = parseWatchThreshold(root.dataset.watchThreshold);
+        this.isCompleted = root.dataset.isCompleted === 'true';
 
         this.lastSavedPosition = this.initialPosition;
+        this.maxWatchedSeconds = Math.max(0, this.initialPosition);
+        this.canManualComplete = this.isCompleted;
+        this.autoCompleteTriggered = this.isCompleted;
         this.pendingPosition = null;
         this.resumeApplied = false;
         this.isRefreshingUrl = false;
@@ -104,6 +328,7 @@ export class LearnovaVideoPlayer {
         if (this.video.readyState >= 1) {
             this.updateTimeUi();
             this.applyInitialResume();
+            this.syncCompletionGate();
         }
         this.scheduleProactiveRefresh();
     }
@@ -179,6 +404,7 @@ export class LearnovaVideoPlayer {
             this.setLoading(false);
             this.updateTimeUi();
             this.applyInitialResume();
+            this.syncCompletionGate();
         }, { signal });
 
         v.addEventListener('canplay', () => {
@@ -203,8 +429,13 @@ export class LearnovaVideoPlayer {
         v.addEventListener('ended', () => {
             this.updatePlayUi();
             this.stopHeartbeat();
-            // Strictly record playback position; NEVER auto-complete (MVP D2 / ck_lesson_progress_1).
+            const duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : v.currentTime;
+            if (Number.isFinite(duration) && duration > 0) {
+                this.maxWatchedSeconds = Math.max(this.maxWatchedSeconds, duration);
+            }
+            this.syncCompletionGate();
             this.scheduleDebouncedSave(Math.floor(v.currentTime));
+            void this.triggerAutoComplete();
         }, { signal });
 
         v.addEventListener('seeked', () => {
@@ -372,6 +603,138 @@ export class LearnovaVideoPlayer {
             this.els.seekBar.value = String(Math.round(pct * 10));
             this.els.seekBar.setAttribute('aria-valuetext', `${formatTime(current)} trên ${formatTime(duration)}`);
         }
+
+        this.syncCompletionGate();
+    }
+
+    getWatchProgress() {
+        const duration = Number.isFinite(this.video.duration) && this.video.duration > 0 ? this.video.duration : 0;
+        const current = Number.isFinite(this.video.currentTime) ? Math.max(0, this.video.currentTime) : 0;
+
+        if (duration <= 0) {
+            return {
+                watchedSeconds: this.maxWatchedSeconds,
+                duration: 0,
+                ratio: 0,
+                percent: 0,
+                unlocked: this.isCompleted,
+            };
+        }
+
+        this.maxWatchedSeconds = Math.min(duration, Math.max(this.maxWatchedSeconds, current));
+        const ratio = Math.max(0, Math.min(1, this.maxWatchedSeconds / duration));
+        const unlocked = this.isCompleted || ratio >= this.watchThreshold - THRESHOLD_EPSILON;
+        const thresholdPercent = Math.round(this.watchThreshold * 100);
+        const percent = unlocked
+            ? Math.min(100, Math.round(ratio * 100))
+            : Math.min(Math.max(0, thresholdPercent - 1), Math.floor(ratio * 100));
+
+        return {
+            watchedSeconds: this.maxWatchedSeconds,
+            duration,
+            ratio,
+            percent,
+            unlocked,
+        };
+    }
+
+    syncCompletionGate() {
+        const progress = this.getWatchProgress();
+        const form = document.querySelector('[data-learnova-complete-form]');
+        if (!form) {
+            this.canManualComplete = progress.unlocked;
+            return progress;
+        }
+
+        const watchedInput = form.querySelector?.('[data-complete-watched-seconds]');
+        const durationInput = form.querySelector?.('[data-complete-duration-seconds]');
+
+        if (watchedInput && Number.isFinite(progress.watchedSeconds)) {
+            watchedInput.value = String(Number(progress.watchedSeconds.toFixed(2)));
+        }
+        if (durationInput && progress.duration > 0) {
+            durationInput.value = String(Number(progress.duration.toFixed(2)));
+        }
+
+        if (this.isCompleted || this.root.dataset?.isCompleted === 'true' || form.dataset?.isCompleted === 'true') {
+            this.isCompleted = true;
+            this.canManualComplete = true;
+            return progress;
+        }
+
+        if (form.dataset?.requiresVideoWatch !== 'true') {
+            this.canManualComplete = true;
+            return progress;
+        }
+
+        const button = form.querySelector?.('[data-complete-button]') || form.querySelector?.('button[type="submit"]');
+        const thresholdPercent = Math.round(this.watchThreshold * 100);
+
+        if (progress.unlocked) {
+            this.canManualComplete = true;
+            if (form.dataset) {
+                form.dataset.watchUnlocked = 'true';
+            }
+
+            if (button && form.dataset?.completing !== 'true') {
+                button.disabled = false;
+                button.className = COMPLETE_BUTTON_ACTIVE_CLASS;
+            }
+
+            setCompleteRequirement(`Đã xem ${progress.percent}% video — bạn có thể đánh dấu hoàn thành bài học.`, 'success');
+        } else {
+            this.canManualComplete = false;
+            if (form.dataset) {
+                form.dataset.watchUnlocked = 'false';
+            }
+
+            if (button) {
+                button.disabled = true;
+                button.className = COMPLETE_BUTTON_LOCKED_CLASS;
+            }
+
+            setCompleteRequirement(`Xem tối thiểu ${thresholdPercent}% video để hoàn thành (${progress.percent}%)`, 'muted');
+        }
+
+        return progress;
+    }
+
+    async triggerAutoComplete() {
+        if (this.isCompleted || this.root.dataset?.isCompleted === 'true' || this.autoCompleteTriggered) {
+            return false;
+        }
+
+        const form = document.querySelector('[data-learnova-complete-form]');
+        if (!form || form.dataset?.isCompleted === 'true') {
+            this.isCompleted = true;
+            return false;
+        }
+
+        const duration = Number.isFinite(this.video.duration) && this.video.duration > 0
+            ? this.video.duration
+            : Math.max(this.maxWatchedSeconds, this.video.currentTime || 0);
+        const watchedSeconds = duration > 0 ? duration : this.maxWatchedSeconds;
+
+        const endedInput = form.querySelector?.('[data-complete-video-ended]');
+        if (endedInput) {
+            endedInput.value = '1';
+        }
+
+        this.autoCompleteTriggered = true;
+        const completed = await submitLessonCompletion(form, {
+            watchedSeconds,
+            durationSeconds: duration > 0 ? duration : undefined,
+            videoEnded: true,
+            auto: true,
+        });
+
+        if (completed) {
+            this.isCompleted = true;
+        } else {
+            this.autoCompleteTriggered = false;
+        }
+
+        return completed;
     }
 
     updateBufferedUi() {
@@ -678,93 +1041,7 @@ export function initLearnovaCompletionForms() {
         form.dataset.completeBound = 'true';
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
-
-            const button = form.querySelector('button[type="submit"]');
-            if (button instanceof HTMLButtonElement) {
-                button.disabled = true;
-            }
-
-            const revisionInput = form.querySelector('input[name="revision_id"]');
-            const revisionId = revisionInput instanceof HTMLInputElement ? Number.parseInt(revisionInput.value, 10) : 0;
-
-            try {
-                const response = await fetch(form.action, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Accept: 'application/json',
-                        'X-CSRF-TOKEN': getCsrfToken(),
-                        'X-Requested-With': 'XMLHttpRequest',
-                    },
-                    credentials: 'same-origin',
-                    body: JSON.stringify({
-                        revision_id: revisionId,
-                    }),
-                });
-
-                if (response.status === 409) {
-                    const payload = await response.json().catch(() => ({}));
-                    showStaleRevisionBanner(payload.message);
-                    if (button instanceof HTMLButtonElement) {
-                        button.disabled = false;
-                    }
-                    return;
-                }
-
-                if (!response.ok) {
-                    const payload = await response.json().catch(() => ({}));
-                    const feedback = document.querySelector('[data-complete-feedback]');
-                    if (feedback) {
-                        feedback.textContent = payload.message || 'Không thể đánh dấu hoàn thành lúc này. Vui lòng thử lại.';
-                        feedback.classList.remove('hidden');
-                    }
-                    if (button instanceof HTMLButtonElement) {
-                        button.disabled = false;
-                    }
-                    return;
-                }
-
-                const data = await response.json();
-
-                // Update button in place — ZERO page reload, ZERO video player reset!
-                if (button instanceof HTMLButtonElement) {
-                    button.className = 'inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-success/30 bg-success-bg px-5 text-sm font-semibold text-success';
-                    button.innerHTML = '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg><span>Đã hoàn thành</span>';
-                    button.disabled = true;
-                }
-
-                // Update course progress bars and text
-                document.querySelectorAll('[data-course-progress-text]').forEach((el) => {
-                    el.textContent = `${data.completed_lessons} / ${data.total_lessons} bài học đã hoàn thành`;
-                });
-                document.querySelectorAll('[data-course-progress-percent]').forEach((el) => {
-                    el.textContent = `${data.progress_percent}%`;
-                });
-                document.querySelectorAll('[data-course-progress-bar]').forEach((el) => {
-                    if (el instanceof HTMLElement) {
-                        el.style.width = `${data.progress_percent}%`;
-                        el.setAttribute('aria-valuenow', String(data.progress_percent));
-                    }
-                });
-
-                // Update sidebar checkmarks for the completed lesson
-                document.querySelectorAll(`[data-syllabus-lesson-id="${data.lesson_id}"]`).forEach((item) => {
-                    const iconSlot = item.querySelector('[data-syllabus-lesson-icon]');
-                    if (iconSlot) {
-                        iconSlot.className = 'mt-0.5 inline-flex size-5 shrink-0 items-center justify-center text-success';
-                        iconSlot.innerHTML = '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>';
-                    }
-                });
-            } catch {
-                const feedback = document.querySelector('[data-complete-feedback]');
-                if (feedback) {
-                    feedback.textContent = 'Mất kết nối mạng. Vui lòng thử bấm hoàn thành lại.';
-                    feedback.classList.remove('hidden');
-                }
-                if (button instanceof HTMLButtonElement) {
-                    button.disabled = false;
-                }
-            }
+            await submitLessonCompletion(form);
         });
     });
 }

@@ -162,7 +162,11 @@ class LearningController extends Controller
     {
         Gate::authorize('learn', $course);
 
-        $revisionId = (int) $request->validated('revision_id');
+        $validated = $request->validated();
+        $revisionId = (int) $validated['revision_id'];
+        $watchedSeconds = isset($validated['watched_seconds']) ? (float) $validated['watched_seconds'] : null;
+        $durationSeconds = isset($validated['duration_seconds']) ? (float) $validated['duration_seconds'] : null;
+        $videoEnded = (bool) ($validated['video_ended'] ?? false);
 
         try {
             $result = $this->learningService->markLessonCompleted(
@@ -170,6 +174,9 @@ class LearningController extends Controller
                 $course,
                 $lessonId,
                 $revisionId,
+                $watchedSeconds,
+                $durationSeconds,
+                $videoEnded,
             );
 
             if ($request->expectsJson()) {

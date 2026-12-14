@@ -7,6 +7,8 @@
     'heartbeatSeconds' => 15,
     'progressUrl' => '',
     'mediaUrl' => '',
+    'isCompleted' => false,
+    'watchThreshold' => 0.9,
 ])
 
 <div
@@ -22,6 +24,8 @@
             data-progress-url="{{ $progressUrl }}"
             data-media-url="{{ $mediaUrl }}"
             data-expires-at="{{ $videoSource['expires_at'] }}"
+            data-is-completed="{{ $isCompleted ? 'true' : 'false' }}"
+            data-watch-threshold="{{ $watchThreshold }}"
             tabindex="0"
             role="region"
             aria-label="Trình phát video bài học: {{ $lessonTitle }}"

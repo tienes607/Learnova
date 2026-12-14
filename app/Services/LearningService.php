@@ -13,10 +13,13 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 class LearningService
 {
+    public const float VIDEO_COMPLETION_THRESHOLD = 0.9;
+
     public function __construct(
         private readonly LessonMediaAccessService $mediaAccess,
     ) {}
@@ -361,6 +364,8 @@ class LearningService
                 'completed_at' => $currentProgress?->completed_at?->toIso8601String(),
                 'last_accessed_at' => $currentProgress?->last_accessed_at?->toIso8601String(),
             ],
+            'requires_video_watch' => $currentLesson !== null && $this->requiresVideoWatchThreshold($currentLesson),
+            'video_completion_threshold' => self::VIDEO_COMPLETION_THRESHOLD,
             'heartbeat_seconds' => max(5, (int) config('course-basic.lesson_progress_heartbeat_seconds', 15)),
         ];
     }
@@ -456,7 +461,8 @@ class LearningService
     }
 
     /**
-     * Manually mark a lesson as completed (completion_method = 'manual', idempotent completed_at + AuditLog).
+     * Mark a lesson as completed (completion_method = 'manual', idempotent completed_at + AuditLog).
+     * Video lessons require at least 90% playback progress or reaching video end before first completion.
      *
      * @return array{
      *     lesson_id: int,
@@ -474,21 +480,41 @@ class LearningService
         Course $course,
         int $lessonId,
         int $revisionId,
+        ?float $watchedSeconds = null,
+        ?float $durationSeconds = null,
+        bool $videoEnded = false,
     ): array {
-        return DB::transaction(function () use ($user, $course, $lessonId, $revisionId): array {
+        return DB::transaction(function () use ($user, $course, $lessonId, $revisionId, $watchedSeconds, $durationSeconds, $videoEnded): array {
             [$lockedCourse, $revision, $enrollment, $curriculum] = $this->lockAndValidateMutationContext($user, $course, $lessonId, $revisionId);
+            $lesson = $curriculum['lessons_by_id'][$lessonId];
             $now = CarbonImmutable::now();
-
-            if ($enrollment->started_at === null) {
-                $enrollment->started_at = $now;
-                $enrollment->save();
-            }
 
             $progress = LessonProgress::query()
                 ->where('enrollment_id', $enrollment->id)
                 ->where('lesson_id', $lessonId)
                 ->lockForUpdate()
                 ->first();
+
+            $wasCompleted = (bool) ($progress?->is_completed ?? false);
+
+            if (! $wasCompleted && $this->requiresVideoWatchThreshold($lesson)) {
+                $savedPosition = (float) ($progress?->last_position_seconds ?? 0);
+                $effectiveWatched = max((float) ($watchedSeconds ?? 0.0), $savedPosition);
+                $hasReachedThreshold = $durationSeconds !== null
+                    && $durationSeconds > 0
+                    && ($effectiveWatched / $durationSeconds) >= (self::VIDEO_COMPLETION_THRESHOLD - 1e-6);
+
+                if (! $videoEnded && ! $hasReachedThreshold) {
+                    throw ValidationException::withMessages([
+                        'watched_seconds' => 'Bạn cần xem ít nhất 90% video để hoàn thành bài học.',
+                    ]);
+                }
+            }
+
+            if ($enrollment->started_at === null) {
+                $enrollment->started_at = $now;
+                $enrollment->save();
+            }
 
             if ($progress === null) {
                 $progress = new LessonProgress;
@@ -499,14 +525,20 @@ class LearningService
                 ]);
             }
 
-            $wasCompleted = (bool) $progress->is_completed;
-
             if (! $wasCompleted) {
+                $recordedPosition = (int) $progress->last_position_seconds;
+                if ($videoEnded && $durationSeconds !== null && $durationSeconds > 0) {
+                    $recordedPosition = max($recordedPosition, min(86400, (int) floor($durationSeconds)));
+                } elseif ($watchedSeconds !== null && $watchedSeconds > 0) {
+                    $recordedPosition = max($recordedPosition, min(86400, (int) floor($watchedSeconds)));
+                }
+
                 $progress->forceFill([
                     'is_completed' => true,
                     'completed_at' => $now,
                     'completion_method' => 'manual',
                     'completed_revision_id' => $revision->id,
+                    'last_position_seconds' => $recordedPosition,
                     'last_accessed_at' => $now,
                     'last_revision_id' => $revision->id,
                 ]);
@@ -565,6 +597,28 @@ class LearningService
                 'progress_percent' => $progressPercent,
             ];
         });
+    }
+
+    /**
+     * Determine whether a snapshot lesson requires reaching the 90% video playback threshold before completion.
+     *
+     * @param  array<string, mixed>  $lesson
+     */
+    private function requiresVideoWatchThreshold(array $lesson): bool
+    {
+        if (($lesson['media_type'] ?? 'text') !== 'video') {
+            return false;
+        }
+
+        $assets = is_array($lesson['assets'] ?? null) ? $lesson['assets'] : [];
+
+        foreach ($assets as $asset) {
+            if (is_array($asset) && ($asset['kind'] ?? null) === 'video') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

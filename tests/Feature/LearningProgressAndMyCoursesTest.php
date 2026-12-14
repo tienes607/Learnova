@@ -123,10 +123,12 @@ test('manual lesson completion sets manual method, writes AuditLog once, preserv
         $student = User::factory()->create();
         $enrollment = LearningFixture::grantAccess($fx['course'], $student);
 
-        // First manual completion -> 1 / 2 = 50%
+        // First manual completion after reaching 90% -> 1 / 2 = 50%
         $first = $this->actingAs($student)
             ->postJson(route('learning.lessons.complete', [$fx['course'], $fx['videoLesson']->id]), [
                 'revision_id' => $fx['revision']->id,
+                'watched_seconds' => 540,
+                'duration_seconds' => 600,
             ]);
 
         $first->assertOk()
@@ -179,6 +181,80 @@ test('manual lesson completion sets manual method, writes AuditLog once, preserv
     } finally {
         CarbonImmutable::setTestNow();
     }
+});
+
+test('video lesson completion requires watching at least 90% or reaching video end, while text lessons complete immediately', function (): void {
+    Storage::fake('local');
+    $fx = LearningFixture::publishedCourseWithVideo('local');
+    $student = User::factory()->create();
+    $enrollment = LearningFixture::grantAccess($fx['course'], $student);
+
+    // Video lesson page renders disabled complete button with 90% requirement
+    $this->actingAs($student)
+        ->get(route('learning.lessons.show', [$fx['course'], $fx['videoLesson']->id]))
+        ->assertOk()
+        ->assertSee('data-requires-video-watch="true"', false)
+        ->assertSee('Xem tối thiểu 90% video để hoàn thành');
+
+    // Text lesson page does not require video watch threshold
+    $this->actingAs($student)
+        ->get(route('learning.lessons.show', [$fx['course'], $fx['textLesson']->id]))
+        ->assertOk()
+        ->assertSee('data-requires-video-watch="false"', false)
+        ->assertDontSee('Xem tối thiểu 90% video để hoàn thành');
+
+    // Missing watch progress on video lesson is rejected with 422 without modifying DB
+    $this->actingAs($student)
+        ->postJson(route('learning.lessons.complete', [$fx['course'], $fx['videoLesson']->id]), [
+            'revision_id' => $fx['revision']->id,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['watched_seconds']);
+
+    // Below 90% (539 / 600 = 89.83%) is rejected with 422 without modifying DB
+    $this->actingAs($student)
+        ->postJson(route('learning.lessons.complete', [$fx['course'], $fx['videoLesson']->id]), [
+            'revision_id' => $fx['revision']->id,
+            'watched_seconds' => 539,
+            'duration_seconds' => 600,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['watched_seconds']);
+
+    expect(LessonProgress::query()->where('enrollment_id', $enrollment->id)->count())->toBe(0)
+        ->and(AuditLog::query()->where('action', 'lesson.completed')->where('enrollment_id', $enrollment->id)->count())->toBe(0);
+
+    // Text lesson completes immediately without watch metrics
+    $this->actingAs($student)
+        ->postJson(route('learning.lessons.complete', [$fx['course'], $fx['textLesson']->id]), [
+            'revision_id' => $fx['revision']->id,
+        ])
+        ->assertOk()
+        ->assertJsonPath('is_completed', true)
+        ->assertJsonPath('completed_lessons', 1)
+        ->assertJsonPath('progress_percent', 50);
+
+    // Video ended auto-completion completes the video lesson even if no prior heartbeat was saved
+    $this->actingAs($student)
+        ->postJson(route('learning.lessons.complete', [$fx['course'], $fx['videoLesson']->id]), [
+            'revision_id' => $fx['revision']->id,
+            'watched_seconds' => 600,
+            'duration_seconds' => 600,
+            'video_ended' => true,
+        ])
+        ->assertOk()
+        ->assertJsonPath('is_completed', true)
+        ->assertJsonPath('completion_method', 'manual')
+        ->assertJsonPath('completed_lessons', 2)
+        ->assertJsonPath('progress_percent', 100);
+
+    $videoProgress = LessonProgress::query()
+        ->where('enrollment_id', $enrollment->id)
+        ->where('lesson_id', $fx['videoLesson']->id)
+        ->firstOrFail();
+
+    expect($videoProgress->is_completed)->toBeTrue()
+        ->and($videoProgress->last_position_seconds)->toBe(600);
 });
 
 test('stale revision_id is rejected with 409 on both progress and complete without modifying DB', function (): void {
@@ -270,6 +346,8 @@ test('My Courses lists active grants, excludes revoked grants, filters status, a
     // Complete all 2 lessons of completedFx
     $this->actingAs($student)->postJson(route('learning.lessons.complete', [$completedFx['course'], $completedFx['videoLesson']->id]), [
         'revision_id' => $completedFx['revision']->id,
+        'watched_seconds' => 540,
+        'duration_seconds' => 600,
     ])->assertOk();
     $this->actingAs($student)->postJson(route('learning.lessons.complete', [$completedFx['course'], $completedFx['textLesson']->id]), [
         'revision_id' => $completedFx['revision']->id,
