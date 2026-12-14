@@ -21,6 +21,7 @@ use App\Policies\CoursePolicy;
 use App\Services\CourseGovernance;
 use App\Services\CoursePublicationValidator;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -331,6 +332,95 @@ test('admin can edit course metadata and validation rejects invalid pricing', fu
         ->and($updateLog->actor_id)->toBe($admin->id);
 });
 
+test('admin edits create a public revision without exposing instructor drafts or rewriting past purchases', function (): void {
+    Notification::fake();
+    config(['course-basic.thumbnail_disk' => 'local']);
+    Storage::fake('local');
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create(['title' => 'Bản đang bán', 'description' => 'Mô tả cũ']);
+    $lesson = Lesson::factory()->for(Section::factory()->for($course))->create(['title' => 'Bài đã duyệt']);
+    $service = app(CourseGovernance::class);
+    $submission = $service->submit($course->instructor, $course, 1);
+    $service->approve($admin, $course, $submission);
+    $order = Order::factory()->forCourse($course->refresh(), User::factory()->create())->create();
+    $course->update(['short_description' => 'Nháp giảng viên']);
+    $lesson->update(['title' => 'Bài chưa duyệt']);
+    $category = Category::factory()->create(['name' => 'Danh mục mới']);
+
+    $stale = Livewire::actingAs($admin)->test(EditCourse::class, ['record' => $course->id]);
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm([
+            'title' => 'Tên sau kiểm duyệt', 'description' => 'Mô tả mới', 'category_id' => $category->id,
+            'thumbnail' => UploadedFile::fake()->image('cover.png'),
+        ])->call('save')->assertHasNoFormErrors();
+
+    $public = $course->refresh()->publishedRevision;
+    expect($public->id)->not->toBe($submission->revision_id)
+        ->and($public->created_by)->toBe($admin->id)
+        ->and($public->content_snapshot['sections'])->toBe($submission->revision->content_snapshot['sections'])
+        ->and($public->category_id)->toBe($category->id)
+        ->and($course->short_description)->toBe('Nháp giảng viên')
+        ->and($order->fresh()->purchasedRevision->title)->toBe('Bản đang bán');
+    $this->get(route('catalog.courses.show', $course))->assertSeeText('Tên sau kiểm duyệt')
+        ->assertSeeText('Mô tả mới')->assertSeeText('Bài đã duyệt')
+        ->assertDontSeeText('Nháp giảng viên')->assertDontSeeText('Bài chưa duyệt');
+    $this->get(route('catalog.courses.thumbnail', $course))->assertOk();
+    Livewire::test(ViewCourse::class, ['record' => $course->id])->assertSee('Tên sau kiểm duyệt')->assertSee($public->thumbnail);
+    $stale->fillForm(['title' => 'Ghi đè', 'thumbnail' => UploadedFile::fake()->image('stale.png')])
+        ->call('save')->assertHasFormErrors(['title']);
+    expect(Storage::disk('local')->allFiles('course-thumbnails'))->toBe([$public->thumbnail]);
+    $service->unpublish($admin, $course);
+    $service->publish($admin, $course);
+    expect($course->fresh()->published_revision_id)->toBe($public->id);
+});
+
+test('admin fixes to the approved revision preserve the instructor review status', function (bool $rejected): void {
+    Notification::fake();
+    config(['course-basic.enabled' => true]);
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create(['title' => 'Đã công khai']);
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $service = app(CourseGovernance::class);
+    $first = $service->submit($course->instructor, $course, 1);
+    $service->approve($admin, $course, $first);
+    $course->refresh()->forceFill(['title' => 'Bản giảng viên gửi', 'content_version' => 2])->saveOrFail();
+    $second = $service->submit($course->instructor, $course->fresh(), 2);
+    if ($rejected) {
+        $service->reject($admin, $course, 'Bổ sung nội dung', $second);
+    }
+
+    Livewire::actingAs($admin)->test(EditCourse::class, ['record' => $course->id])
+        ->assertFormSet(['title' => 'Đã công khai'])
+        ->fillForm(['description' => 'Mô tả đã kiểm tra'])->call('save')->assertHasNoFormErrors();
+
+    $course->refresh();
+    expect($course->latestSubmission->id)->toBe($second->id)
+        ->and($course->latestSubmission->status)->toBe($rejected ? 'rejected' : 'pending')
+        ->and($course->hasPendingSubmission())->toBe(! $rejected)
+        ->and($course->title)->toBe('Bản giảng viên gửi')
+        ->and($course->publishedRevision->title)->toBe('Đã công khai')
+        ->and($course->publishedRevision->content_snapshot['description'])->toBe('Mô tả đã kiểm tra')
+        ->and($second->fresh()->revision->title)->toBe('Bản giảng viên gửi');
+
+    $this->actingAs($course->instructor)->get(route('instructor.courses.index', [
+        'review_status' => $rejected ? 'rejected' : 'pending',
+    ]))->assertOk()->assertSee('Bản giảng viên gửi');
+})->with(['pending' => false, 'rejected' => true]);
+
+test('admin price edits cannot make a published course unpayable or change its revision', function (): void {
+    $course = Course::factory()->create(['price' => 50000]);
+    $revision = CourseRevision::factory()->for($course)->create();
+    $course->forceFill(['status' => 'published', 'published_revision_id' => $revision->id])->save();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['sale_price' => 4999, 'title' => 'Không được lưu'])->call('save')->assertHasFormErrors(['sale_price'])
+        ->fillForm(['sale_price' => 5000, 'title' => $course->title])->call('save')->assertHasNoFormErrors();
+
+    expect($course->fresh()->sale_price)->toBe('5000.00')
+        ->and($course->fresh()->published_revision_id)->toBe($revision->id);
+    expect($course->auditLogs()->where('action', 'course.updated')->count())->toBe(1);
+});
+
 test('admin approving pending submission auto-publishes course and records audit logs', function () {
     $admin = User::factory()->admin()->create();
     $instructor = User::factory()->instructor()->create();
@@ -568,6 +658,42 @@ test('only a complete instructor submission can be approved and republished', fu
     $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'unpublished', 'published_revision_id' => $submission->revision_id]);
     expect($course->auditLogs()->where('action', 'course.published')->count())->toBe(2);
 });
+
+test('publication accepts free courses and supported effective VNPAY prices', function (int $price, ?int $sale): void {
+    Notification::fake();
+    $course = Course::factory()->create(['price' => $price, 'sale_price' => $sale]);
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $service = app(CourseGovernance::class);
+    $submission = $service->submit($course->instructor, $course, 1);
+
+    $service->approve(User::factory()->admin()->create(), $course, $submission);
+
+    expect($course->fresh()->status)->toBe('published');
+})->with([[0, null], [5000, null], [1000000001, 1000000000]]);
+
+test('an unsupported effective price blocks submission approval and republication', function (int $price, ?int $sale): void {
+    Notification::fake();
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create(['price' => $price, 'sale_price' => $sale]);
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $service = app(CourseGovernance::class);
+    $invalid = ['price' => $price, 'sale_price' => $sale];
+    $valid = ['price' => 50000, 'sale_price' => null];
+
+    expect(fn () => $service->submit($course->instructor, $course, 1))->toThrow(InvalidArgumentException::class, 'VNPAY');
+    expect($course->submissions()->exists())->toBeFalse();
+    $course->update($valid);
+    $submission = $service->submit($course->instructor, $course->refresh(), 1);
+    $course->update($invalid);
+    expect(fn () => $service->approve($admin, $course, $submission))->toThrow(InvalidArgumentException::class, 'VNPAY');
+    expect($submission->fresh()->status)->toBe('pending');
+    $course->update($valid);
+    $service->approve($admin, $course, $submission);
+    $hidden = $service->unpublish($admin, $course);
+    $hidden->update($invalid);
+    expect(fn () => $service->publish($admin, $hidden))->toThrow(InvalidArgumentException::class, 'VNPAY');
+    expect($hidden->fresh()->status)->toBe('unpublished');
+})->with([[4999, null], [1000000001, null], [50000, 4999]]);
 
 test('publication checks whole VND prices without rounding large discounts', function (): void {
     $validator = app(CoursePublicationValidator::class);

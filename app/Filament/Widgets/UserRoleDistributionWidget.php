@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\HandlesChartLoadFailures;
 use App\Filament\Support\UserReportDateRange;
 use App\Filament\Support\UserReportMetrics;
 use Filament\Widgets\ChartWidget;
@@ -9,6 +10,7 @@ use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
 class UserRoleDistributionWidget extends ChartWidget
 {
+    use HandlesChartLoadFailures;
     use InteractsWithPageFilters;
 
     protected ?string $heading = 'Phân bố người dùng mới theo vai trò';

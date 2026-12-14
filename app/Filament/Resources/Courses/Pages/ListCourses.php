@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\Support\HandlesMissingTableRecords;
+use App\Filament\Support\HandlesTableLoadFailures;
 use App\Filament\Support\HasTableWidthToggle;
 use App\Filament\Widgets\CourseManagementOverview;
 use App\Models\CourseSubmission;
@@ -17,7 +19,11 @@ use Livewire\Attributes\On;
 #[On('refresh-sidebar')]
 class ListCourses extends ListRecords
 {
+    use HandlesMissingTableRecords;
+    use HandlesTableLoadFailures;
     use HasTableWidthToggle;
+
+    protected const MISSING_RECORD_MESSAGE = 'Khóa học không còn tồn tại hoặc đã thay đổi.';
 
     protected static string $resource = CourseResource::class;
 

@@ -38,6 +38,15 @@ test('review list action menus are anchored in their responsive table', function
     [ListReviewReports::class, 'ReviewReport'],
 ]);
 
+test('the review list displays the full escaped text of a long comment', function (): void {
+    $review = modelFixture('Review')['root'];
+    $comment = str_repeat('Bài học rất chi tiết. ', 6).'<b>Hết nhận xét</b>';
+    $review->forceFill(['comment' => $comment])->save();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ListReviews::class)
+        ->assertSee($comment)->assertDontSee('<b>Hết nhận xét</b>', false);
+});
+
 test('admins can view the rating and content on the review details page', function (): void {
     $admin = User::factory()->admin()->create();
     $review = modelFixture('Review')['root'];

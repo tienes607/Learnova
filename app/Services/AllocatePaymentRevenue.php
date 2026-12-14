@@ -63,7 +63,7 @@ class AllocatePaymentRevenue
                 throw new DomainException('Giao dịch không đủ điều kiện phân bổ doanh thu.');
             }
 
-            $payment->provider_paid_at ??= $this->originalPaymentDate($payment);
+            $payment->provider_paid_at ??= $this->verifiedIpnDate($payment);
             $allocation = $this->record($order, $payment);
             if ($allocation === null) {
                 throw new DomainException('Chưa có chính sách hiệu lực tại thời điểm thanh toán.');
@@ -95,7 +95,7 @@ class AllocatePaymentRevenue
         }, attempts: 3);
     }
 
-    private function originalPaymentDate(Payment $payment): CarbonImmutable
+    public function verifiedIpnDate(Payment $payment): CarbonImmutable
     {
         $notification = $payment->notifications()
             ->where('provider', 'vnpay')->where('environment', $payment->environment)
@@ -107,6 +107,7 @@ class AllocatePaymentRevenue
         if (! is_array($fields) || $this->gateway->deliveryKey($fields) !== $notification?->delivery_key
             || ($fields['vnp_TmnCode'] ?? null) !== $payment->merchant_account
             || ($fields['vnp_TxnRef'] ?? null) !== $payment->provider_order_id
+            || ($fields['vnp_CurrCode'] ?? 'VND') !== $payment->currency
             || ltrim($fields['vnp_TransactionNo'] ?? '', '0') !== $payment->provider_transaction_id
             || ($fields['vnp_Amount'] ?? null) !== str_replace('.', '', $payment->amount)) {
             throw new DomainException('IPN VNPAY đã lưu không khớp với giao dịch.');

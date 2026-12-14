@@ -158,7 +158,10 @@ test('only the student who owns the order can pay or see its status', function (
     $this->get(route('orders.payment.show', $parameters))->assertUnauthorized();
 
     $this->actingAs(User::factory()->create());
-    $this->get(route('orders.payment.show', $parameters))->assertNotFound();
+    $this->get(route('orders.payment.show', $parameters))->assertNotFound()
+        ->assertSeeText('Không tìm thấy đơn hàng.')->assertDontSee($order->order_number);
+    $this->get(route('orders.payment.show', 'LN-MISSING'))->assertNotFound()
+        ->assertSeeText('Không tìm thấy đơn hàng.')->assertSee(route('orders.index'));
     $this->post(route('orders.payment.vnpay', $parameters))->assertNotFound();
 
     expect($order->payments()->count())->toBe(0);
@@ -341,6 +344,21 @@ test('VNPAY transaction status distinguishes confirmed failures from unsettled p
     'conflicting failure' => ['00', '02', 'unknown', 'Đang xử lý thanh toán.'],
     'unknown status' => ['99', '99', 'unknown', 'Đang xử lý thanh toán.'],
 ]);
+
+test('a failure from a query alone cannot open another charge before the verified IPN', function (): void {
+    $order = vnpayOrder();
+    $attempt = vnpayAttempt($order, ['status' => 'failed', 'verified_at' => now(), 'verification_source' => 'query']);
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))
+        ->assertSee('Đang xử lý thanh toán.')->assertDontSee('Thanh toán thất bại.');
+    $this->post(route('orders.payment.vnpay', $order->order_number))->assertSessionHasErrors('payment');
+    expect($order->payments()->count())->toBe(1);
+
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($attempt, [
+        'vnp_ResponseCode' => '24', 'vnp_TransactionStatus' => '02',
+    ])))->assertJsonPath('RspCode', '00');
+    $this->get(route('orders.payment.show', $order->order_number))->assertSee('Thanh toán thất bại.');
+    $this->post(route('orders.payment.vnpay', $order->order_number))->assertStatus(303);
+});
 
 test('a verified failure allows a new payment attempt for the same order', function (): void {
     $order = vnpayOrder();

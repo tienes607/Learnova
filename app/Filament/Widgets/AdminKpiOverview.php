@@ -6,6 +6,7 @@ use App\Filament\Pages\CourseStats;
 use App\Filament\Pages\EnrollmentManagement;
 use App\Filament\Pages\RevenueStats;
 use App\Filament\Resources\ReviewReports\ReviewReportResource;
+use App\Filament\Support\HandlesStatsLoadFailures;
 use App\Services\AdminDashboardMetrics;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget;
@@ -26,6 +27,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
  */
 class AdminKpiOverview extends StatsOverviewWidget
 {
+    use HandlesStatsLoadFailures;
     use InteractsWithPageFilters;
 
     protected static bool $isLazy = false;
@@ -45,7 +47,7 @@ class AdminKpiOverview extends StatsOverviewWidget
             // FR-68 / FR-69: Tổng tiền thanh toán xác minh (không gọi là doanh thu ròng)
             Stat::make('Tổng tiền thanh toán xác minh', number_format($summary['verifiedRevenue'], 0, ',', '.').' ₫')
                 ->description(
-                    'IPN xác nhận · Hoàn tiền: '
+                    'IPN xác nhận · Hoàn tiền và điều chỉnh: '
                     .number_format($summary['adjustments'], 0, ',', '.').' ₫'
                 )
                 ->descriptionIcon('heroicon-o-banknotes')

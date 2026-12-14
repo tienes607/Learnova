@@ -4,14 +4,14 @@ namespace App\Filament\Resources\Users\Pages;
 
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Support\HasRecordFormActions;
+use App\Filament\Support\UpdatesUserProfiles;
 use App\Filament\Support\UserAccountActions;
-use App\Services\UserAccountGovernance;
 use Filament\Resources\Pages\EditRecord;
-use Illuminate\Database\Eloquent\Model;
 
 class EditUser extends EditRecord
 {
     use HasRecordFormActions;
+    use UpdatesUserProfiles;
 
     protected static string $resource = UserResource::class;
 
@@ -31,14 +31,6 @@ class EditUser extends EditRecord
             ),
             UserAccountActions::deleteStudentAction(label: 'Xóa học viên'),
         ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    protected function handleRecordUpdate(Model $record, array $data): Model
-    {
-        return app(UserAccountGovernance::class)->updateProfile(auth()->user(), $record, $data);
     }
 
     protected function getRedirectUrl(): string

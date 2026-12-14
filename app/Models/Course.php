@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Database\Factories\CourseFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -130,7 +131,11 @@ class Course extends Model
      */
     public function latestSubmission(): HasOne
     {
-        return $this->hasOne(CourseSubmission::class, 'course_id', 'id')->latestOfMany('id');
+        return $this->hasOne(CourseSubmission::class, 'course_id', 'id')
+            ->ofMany(['id' => 'max'], static function (Builder $query): void {
+                $query->whereHas('course', fn (Builder $course): Builder => $course
+                    ->whereColumn('courses.instructor_id', 'course_submissions.submitted_by'));
+            });
     }
 
     /**

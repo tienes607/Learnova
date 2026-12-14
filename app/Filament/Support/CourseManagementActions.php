@@ -16,6 +16,7 @@ use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\View\View;
 use InvalidArgumentException;
+use PDOException;
 
 class CourseManagementActions
 {
@@ -226,6 +227,10 @@ class CourseManagementActions
 
                 try {
                     app(CourseGovernance::class)->unpublish($actor, $record, $data['reason'] ?? null);
+                } catch (PDOException $exception) {
+                    DatabaseFailure::notify($exception, 'Không thể gỡ xuất bản khóa học.');
+
+                    return;
                 } catch (InvalidArgumentException $exception) {
                     Notification::make()
                         ->title($exception->getMessage())

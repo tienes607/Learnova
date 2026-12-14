@@ -15,6 +15,8 @@ class Payment extends Model
     /** @use HasFactory<PaymentFactory> */
     use HasFactory;
 
+    public const EXTERNAL_REFUND = 'reversal_resolved_external';
+
     protected $guarded = ['*'];
 
     protected $hidden = ['pay_url'];
@@ -38,9 +40,27 @@ class Payment extends Model
     /** @param Builder<Payment> $query */
     public function scopeBlockingRetry(Builder $query): Builder
     {
-        return $query->where('status', '!=', 'failed')
-            ->orWhereNull('verified_at')
-            ->orWhere('reconciliation_status', 'required');
+        return $query->where(fn (Builder $query): Builder => $query->whereNull('reconciliation_outcome')
+            ->orWhere('reconciliation_outcome', '!=', self::EXTERNAL_REFUND))
+            ->where(fn (Builder $query): Builder => $query->where('status', '!=', 'failed')
+                ->orWhereNull('verified_at')
+                ->orWhereNull('verification_source')
+                ->orWhere('verification_source', '!=', 'ipn')
+                ->orWhere('reconciliation_status', 'required'));
+    }
+
+    public function hasVerifiedIpn(): bool
+    {
+        return $this->verification_source === 'ipn' && $this->verified_at !== null;
+    }
+
+    public function requiresLateReconciliation(Order $order): bool
+    {
+        return $order->id === $this->order_id && $order->status === 'expired' && $order->settled_payment_id === null
+            && $this->provider === 'vnpay' && $this->environment === self::revenueEnvironment()
+            && $this->status === 'succeeded' && $this->hasVerifiedIpn()
+            && $this->reconciliation_status === 'required'
+            && $this->amount === $order->amount && $this->currency === $order->currency;
     }
 
     public static function revenueEnvironment(): string

@@ -1,10 +1,14 @@
 <?php
 
 use App\Filament\Pages\VnpayPayments;
+use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Filament\Support\PaymentDisplayStatus;
 use App\Models\User;
 use App\Services\AllocatePaymentRevenue;
 use App\Services\InstructorRevenueSummary;
 use App\Services\PublishRevenuePolicy;
+use App\Services\SettlePurchase;
+use App\Services\VnpayCheckout;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -103,4 +107,119 @@ test('a late charge on an expired order cannot be reconciled as a missing alloca
         ->toThrow(DomainException::class, 'không đủ điều kiện');
     $this->assertDatabaseHas('payments', ['id' => $payment->id, 'reconciliation_status' => 'required']);
     $this->assertDatabaseMissing('revenue_allocations', ['payment_id' => $payment->id]);
+});
+
+test('only an admin can settle a verified late purchase once using the purchased revision and original policy', function (): void {
+    $order = vnpayOrder();
+    $payment = vnpayAttempt($order);
+    $request = route('payments.vnpay.ipn', vnpayIpn($payment));
+    $this->travel(61)->minutes();
+    $this->getJson($request)->assertJsonPath('RspCode', '00');
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))
+        ->assertSee('Đã hết hạn')->assertSee('Đơn hàng đang được đối soát.');
+    $purchases = app(SettlePurchase::class);
+    expect(fn () => $purchases->settleLatePayment($order->buyer, $payment))->toThrow(AuthorizationException::class);
+
+    $admin = User::factory()->admin()->create();
+    $settle = TestAction::make('settle_late_payment')->table($payment);
+    $page = Livewire::actingAs($admin)->test(VnpayPayments::class)
+        ->assertTableColumnStateSet('status', PaymentDisplayStatus::Processing, $payment->refresh())
+        ->callAction($settle)->assertNotified('Chưa có chính sách hiệu lực tại thời điểm thanh toán.');
+    expect($order->fresh()->status)->toBe('expired')->and($payment->grant()->exists())->toBeFalse();
+    $this->assertDatabaseMissing('enrollments', ['user_id' => $order->user_id, 'course_id' => $order->course_id]);
+
+    $policy = app(PublishRevenuePolicy::class)->publish($admin, [
+        'effective_from' => '2050-03-01 01:00:00', 'effective_to' => '2050-03-01 01:02:00',
+        'instructor_share_pct' => 70, 'waiting_period_days' => 7,
+    ]);
+    $this->travel(1)->day();
+    $page->callAction($settle)->assertNotified('Đã cấp quyền học và phân bổ doanh thu.')
+        ->assertActionHidden($settle)->assertActionHidden(TestAction::make('record_external_refund')->table($payment))
+        ->assertTableColumnStateSet('status', PaymentDisplayStatus::Succeeded, $payment->refresh());
+
+    $this->getJson($request)->assertJsonPath('RspCode', '02');
+    expect(fn () => $purchases->settleLatePayment($admin, $payment))->toThrow(DomainException::class)
+        ->and(fn () => $purchases->recordExternalRefund($admin, $payment, 'RF-123'))->toThrow(DomainException::class)
+        ->and($order->fresh()->settled_payment_id)->toBe($payment->id)
+        ->and($order->fresh()->paid_at->equalTo($payment->succeeded_at))->toBeTrue()
+        ->and($payment->grant()->sole()->granted_at->equalTo(now()))->toBeTrue()
+        ->and($payment->grant()->sole()->granted_revision_id)->toBe($order->purchased_revision_id)
+        ->and($payment->allocation()->sole()->policy_id)->toBe($policy->id);
+    $this->assertDatabaseHas('payments', [
+        'id' => $payment->id, 'reconciliation_status' => 'resolved', 'reconciled_by' => $admin->id, 'reconciliation_outcome' => 'settled',
+    ]);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'revenue.allocated', 'actor_id' => $admin->id, 'payment_id' => $payment->id]);
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))->assertSee('Thanh toán thành công.');
+});
+
+test('an external refund requires a reference and releases checkout without granting access or recording revenue', function (): void {
+    config(['services.vnpay.callback_base_url' => 'https://learnova.example.test']);
+    $order = vnpayOrder();
+    $payment = vnpayAttempt($order);
+    $request = route('payments.vnpay.ipn', vnpayIpn($payment));
+    vnpayAttempt($order, [
+        'status' => 'failed', 'verification_source' => 'ipn', 'verified_at' => now()->addMinutes(2),
+        'created_at' => now()->addMinute(),
+    ]);
+    $this->travel(61)->minutes();
+    $this->getJson($request)->assertJsonPath('RspCode', '00');
+    $this->actingAs($order->buyer)->get(route('orders.index'))->assertSee('Đơn hàng đang được đối soát.');
+    $newOrder = vnpayOrder($order->course, $order->buyer);
+    $checkout = app(VnpayCheckout::class);
+    $purchases = app(SettlePurchase::class);
+    $admin = User::factory()->admin()->create();
+    expect($checkout->canStart($newOrder))->toBeFalse()
+        ->and(fn () => $purchases->recordExternalRefund($order->buyer, $payment, 'RF-123'))->toThrow(AuthorizationException::class)
+        ->and(fn () => $purchases->recordExternalRefund($admin, $payment, '   '))->toThrow(DomainException::class)
+        ->and(fn () => $purchases->recordExternalRefund($admin, $payment, str_repeat('X', 201)))->toThrow(DomainException::class);
+
+    $refund = TestAction::make('record_external_refund')->table($payment);
+    Livewire::actingAs($admin)->test(VnpayPayments::class)
+        ->callAction($refund, ['reference' => ''])->assertHasActionErrors(['reference' => 'required'])
+        ->setActionData(['reference' => ' RF-123 '])->callMountedAction()->assertHasNoActionErrors()
+        ->assertNotified('Đã ghi nhận hoàn tiền bên ngoài.')->assertActionHidden($refund)
+        ->assertActionHidden(TestAction::make('settle_late_payment')->table($payment))
+        ->assertTableColumnStateSet('status', PaymentDisplayStatus::Refunded, $payment->refresh());
+    Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertSee('RF-123');
+    $this->getJson($request)->assertJsonPath('RspCode', '02');
+    expect(fn () => $purchases->settleLatePayment($admin, $payment))->toThrow(DomainException::class)
+        ->and(fn () => $purchases->recordExternalRefund($admin, $payment, 'RF-456'))->toThrow(DomainException::class)
+        ->and($order->fresh()->status)->toBe('expired')->and($payment->grant()->exists())->toBeFalse()
+        ->and($payment->allocation()->exists())->toBeFalse()->and($checkout->canStart($newOrder))->toBeTrue();
+    $this->assertDatabaseHas('payments', [
+        'id' => $payment->id, 'status' => 'succeeded', 'reconciliation_status' => 'resolved', 'reconciled_by' => $admin->id,
+        'reconciliation_outcome' => 'reversal_resolved_external', 'reconciliation_reference' => 'RF-123',
+    ]);
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'payment.refunded_external', 'payment_id' => $payment->id, 'actor_id' => $admin->id, 'evidence_key' => 'RF-123',
+    ]);
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))
+        ->assertSee('Giao dịch đã được hoàn tiền bên ngoài hệ thống.');
+    $this->get(route('orders.index'))->assertSee('Giao dịch đã được hoàn tiền bên ngoài hệ thống.');
+});
+
+test('a duplicate late charge can only be recorded as refunded and requires matching IPN evidence', function (): void {
+    $order = vnpayOrder();
+    $payment = vnpayAttempt($order);
+    $paidOrder = vnpayOrder($order->course, $order->buyer);
+    $paid = vnpayAttempt($paidOrder);
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($paid)))->assertJsonPath('RspCode', '00');
+    $this->travel(61)->minutes();
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertJsonPath('RspCode', '00');
+    $admin = User::factory()->admin()->create();
+    $purchases = app(SettlePurchase::class);
+    Livewire::actingAs($admin)->test(VnpayPayments::class)
+        ->assertActionHidden(TestAction::make('settle_late_payment')->table($payment))
+        ->assertActionVisible(TestAction::make('record_external_refund')->table($payment));
+    expect(fn () => $purchases->settleLatePayment($admin, $payment))->toThrow(DomainException::class, 'đã có quyền học')
+        ->and(fn () => $purchases->recordExternalRefund($admin, $paid, 'RF-123'))->toThrow(DomainException::class);
+    $ipn = $payment->notifications()->sole();
+    $fields = $ipn->payload;
+    $ipn->forceFill(['payload' => [...$fields, 'vnp_Amount' => '500000']])->saveOrFail();
+    expect(fn () => $purchases->recordExternalRefund($admin, $payment, 'RF-123'))->toThrow(DomainException::class, 'IPN')
+        ->and(fn () => $purchases->settleLatePayment($admin, $payment))->toThrow(DomainException::class, 'IPN');
+    $ipn->forceFill(['payload' => $fields])->saveOrFail();
+    $purchases->recordExternalRefund($admin, $payment, 'RF-123');
+    expect($payment->grant()->exists())->toBeFalse()->and($payment->allocation()->exists())->toBeFalse()
+        ->and($paid->grant()->exists())->toBeTrue()->and($paidOrder->fresh()->status)->toBe('paid');
 });

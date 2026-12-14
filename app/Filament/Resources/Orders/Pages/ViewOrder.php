@@ -136,7 +136,7 @@ class ViewOrder extends ViewRecord
 
                             TextEntry::make('status')
                                 ->label('Trạng thái thanh toán')
-                                ->state(fn (Payment $record): PaymentDisplayStatus => PaymentDisplayStatus::forPayment($record))
+                                ->state(fn (Payment $record): PaymentDisplayStatus => PaymentDisplayStatus::forPayment($record, $this->getRecord()->settled_payment_id))
                                 ->badge()
                                 ->belowContent(fn (Payment $record): ?string => $record->id === $this->getRecord()->settled_payment_id
                                     ? 'Giao dịch đã chốt cho đơn'
@@ -150,6 +150,16 @@ class ViewOrder extends ViewRecord
                             TextEntry::make('reconciliation_status')
                                 ->label('Trạng thái đối soát')
                                 ->formatStateUsing(fn (string $state): string => PaymentDisplayStatus::reconciliationStatusLabel($state)),
+
+                            TextEntry::make('reconciliation_reference')
+                                ->label('Mã tham chiếu đối soát')
+                                ->visible(fn (Payment $record): bool => filled($record->reconciliation_reference))
+                                ->copyable(),
+
+                            TextEntry::make('reconciled_at')
+                                ->label('Thời điểm đối soát')
+                                ->visible(fn (Payment $record): bool => $record->reconciled_at !== null)
+                                ->dateTime('d/m/Y H:i:s'),
 
                             TextEntry::make('created_at')
                                 ->label('Thời điểm tạo giao dịch')

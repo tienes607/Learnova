@@ -65,6 +65,8 @@ class ViewCourse extends ViewRecord
                     ->schema([
                         ImageEntry::make('thumbnail')
                             ->state(fn (Course $record): ?string => $this->previewSubmission ? $this->previewSubmission->revision->thumbnail : $record->thumbnail)
+                            ->disk(config('course-basic.thumbnail_disk'))
+                            ->visibility('private')
                             ->label('Ảnh bìa')
                             ->columnSpanFull()
                             ->placeholder('Chưa có ảnh bìa'),

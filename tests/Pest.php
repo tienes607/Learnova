@@ -16,6 +16,28 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)
     ->in('Feature');
 
+pest()->group('admin-payment')->in(
+    'Feature/Admin*Test.php',
+    'Feature/Auth/PanelLoginTest.php',
+    'Feature/*FilamentTest.php',
+    'Feature/*StatsTest.php',
+    'Feature/CashFlowHistoryTest.php',
+    'Feature/EndToEnd/Admin*Test.php',
+    'Feature/EndToEnd/CheckoutTest.php',
+    'Feature/InstructorPayoutTest.php',
+    'Feature/InstructorQualityTest.php',
+    'Feature/OrderControllerTest.php',
+    'Feature/OrderPaymentControllerTest.php',
+    'Feature/PaymentIntegrationTest.php',
+    'Feature/PurchaseHistoryTest.php',
+    'Feature/RevenuePolicy*Test.php',
+    'Feature/RevenueReconciliationTest.php',
+    'Feature/ReviewReportControllerTest.php',
+    'Feature/RolePermissionsTest.php',
+    'Feature/SystemAuditLogTest.php',
+    'Feature/VnpayPayoutTest.php',
+);
+
 /*
 |--------------------------------------------------------------------------
 | Expectations

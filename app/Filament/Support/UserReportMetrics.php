@@ -8,6 +8,14 @@ use Illuminate\Database\Query\Builder;
 
 class UserReportMetrics
 {
+    public function activeStudents(): int
+    {
+        return User::query()
+            ->where('role', User::ROLE_STUDENT)
+            ->where('status', User::STATUS_ACTIVE)
+            ->count();
+    }
+
     public function totalThrough(Carbon $end): int
     {
         return $this->registeredThrough($end)->count();

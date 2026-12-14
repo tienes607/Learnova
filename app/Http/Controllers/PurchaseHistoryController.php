@@ -12,7 +12,7 @@ class PurchaseHistoryController extends Controller
     {
         try {
             $orders = $request->user()->orders()
-                ->with('latestPayment')
+                ->with(['latestPayment', 'reconciliationPayment'])
                 ->latest()->orderByDesc('id')
                 ->simplePaginate(15);
         } catch (QueryException $exception) {

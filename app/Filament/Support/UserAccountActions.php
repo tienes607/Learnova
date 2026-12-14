@@ -15,10 +15,14 @@ use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use InvalidArgumentException;
+use PDOException;
 
 class UserAccountActions
 {
+    public const ACCOUNT_NOT_FOUND = 'Lỗi: Tài khoản không tồn tại.';
+
     public static function quickViewAction(Closure $profile, Closure $courses, bool $isInstructor = false): ViewAction
     {
         return ViewAction::make('quickView')
@@ -80,24 +84,13 @@ class UserAccountActions
                     ->placeholder('Nhập lý do khóa tài khoản...'),
             ])
             ->visible(fn (User $record): bool => $record->status === 'active' && $record->id !== auth()->id())
-            ->action(function (User $record, array $data) use ($isInstructor, $afterAction): void {
-                $actor = auth()->user();
-
-                if (! $actor instanceof User) {
-                    return;
-                }
-
-                app(UserAccountGovernance::class)->lock($actor, $record, $data['reason'] ?? null);
-
-                Notification::make()
-                    ->title($isInstructor ? 'Đã khóa tài khoản giảng viên thành công.' : 'Đã khóa tài khoản thành công.')
-                    ->success()
-                    ->send();
-
-                if ($afterAction !== null) {
-                    $afterAction($record);
-                }
-            });
+            ->action(fn (User $record, array $data) => self::updateAccount(
+                $record,
+                fn (UserAccountGovernance $accounts, User $actor) => $accounts->lock($actor, $record, $data['reason'] ?? null),
+                $isInstructor ? 'Đã khóa tài khoản giảng viên thành công.' : 'Đã khóa tài khoản thành công.',
+                'Không thể khóa tài khoản.',
+                $afterAction,
+            ));
     }
 
     public static function unlockAction(
@@ -120,24 +113,13 @@ class UserAccountActions
             )
             ->modalSubmitActionLabel('Mở khóa')
             ->visible(fn (User $record): bool => $record->status === 'locked')
-            ->action(function (User $record) use ($isInstructor, $afterAction): void {
-                $actor = auth()->user();
-
-                if (! $actor instanceof User) {
-                    return;
-                }
-
-                app(UserAccountGovernance::class)->unlock($actor, $record);
-
-                Notification::make()
-                    ->title($isInstructor ? 'Mở khóa tài khoản giảng viên thành công.' : 'Mở khóa tài khoản học viên thành công.')
-                    ->success()
-                    ->send();
-
-                if ($afterAction !== null) {
-                    $afterAction($record);
-                }
-            });
+            ->action(fn (User $record) => self::updateAccount(
+                $record,
+                fn (UserAccountGovernance $accounts, User $actor) => $accounts->unlock($actor, $record),
+                $isInstructor ? 'Mở khóa tài khoản giảng viên thành công.' : 'Mở khóa tài khoản học viên thành công.',
+                'Không thể mở khóa tài khoản.',
+                $afterAction,
+            ));
     }
 
     public static function changeRoleAction(
@@ -170,33 +152,50 @@ class UserAccountActions
 
                 return $action->disabled($selectedRole === $record->role);
             })
-            ->action(function (User $record, array $data) use ($afterAction): void {
-                $actor = auth()->user();
+            ->action(fn (User $record, array $data) => self::updateAccount(
+                $record,
+                fn (UserAccountGovernance $accounts, User $actor) => $accounts->changeRole($actor, $record, (string) $data['role']),
+                'Cập nhật vai trò thành công.',
+                'Không thể cập nhật vai trò.',
+                $afterAction,
+            ));
+    }
 
-                if (! $actor instanceof User) {
-                    return;
-                }
+    /** @param Closure(UserAccountGovernance, User): void $operation */
+    private static function updateAccount(
+        User $record,
+        Closure $operation,
+        string $successMessage,
+        string $failureMessage,
+        ?Closure $afterAction,
+    ): void {
+        $actor = auth()->user();
 
-                try {
-                    app(UserAccountGovernance::class)->changeRole($actor, $record, (string) $data['role']);
-                } catch (InvalidArgumentException $exception) {
-                    Notification::make()
-                        ->title($exception->getMessage())
-                        ->danger()
-                        ->send();
+        if (! $actor instanceof User) {
+            return;
+        }
 
-                    return;
-                }
+        try {
+            $operation(app(UserAccountGovernance::class), $actor);
+        } catch (ModelNotFoundException) {
+            Notification::make()->title(self::ACCOUNT_NOT_FOUND)->danger()->send();
 
-                Notification::make()
-                    ->title('Cập nhật vai trò thành công.')
-                    ->success()
-                    ->send();
+            return;
+        } catch (InvalidArgumentException $exception) {
+            Notification::make()->title($exception->getMessage())->danger()->send();
 
-                if ($afterAction !== null) {
-                    $afterAction($record);
-                }
-            });
+            return;
+        } catch (PDOException $exception) {
+            DatabaseFailure::notify($exception, $failureMessage);
+
+            return;
+        }
+
+        Notification::make()->title($successMessage)->success()->send();
+
+        if ($afterAction !== null) {
+            $afterAction($record);
+        }
     }
 
     public static function deleteStudentAction(string $label = 'Xóa'): DeleteAction

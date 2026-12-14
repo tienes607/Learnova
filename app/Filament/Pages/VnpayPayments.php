@@ -5,14 +5,18 @@ namespace App\Filament\Pages;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\HasTableWidthToggle;
 use App\Filament\Support\PaymentDisplayStatus;
+use App\Models\Course;
 use App\Models\DemoWallet;
+use App\Models\Enrollment;
 use App\Models\Payment;
 use App\Models\RevenuePolicy;
 use App\Services\AllocatePaymentRevenue;
 use App\Services\InstructorRevenueSummary;
+use App\Services\SettlePurchase;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
@@ -66,7 +70,14 @@ class VnpayPayments extends Page implements HasTable
         return $table
             ->stackedOnMobile()
             ->extraAttributes(['class' => 'responsive-record-table'])
-            ->query(Payment::query()->where('provider', 'vnpay')->withExists(['settledOrder', 'allocation']))
+            ->query(Payment::query()->where('provider', 'vnpay')->with('order')->withExists([
+                'allocation',
+                'grant',
+                'order as has_course_grant' => fn (Builder $order): Builder => $order->whereExists(Enrollment::query()
+                    ->whereColumn('enrollments.user_id', 'orders.user_id')
+                    ->whereColumn('enrollments.course_id', 'orders.course_id')
+                    ->has('grant')),
+            ]))
             ->columns([
                 TextColumn::make('order.order_number')
                     ->label('Mã đơn hàng')
@@ -93,7 +104,7 @@ class VnpayPayments extends Page implements HasTable
 
                 TextColumn::make('status')
                     ->label('Trạng thái thanh toán')
-                    ->state(fn (Payment $record): PaymentDisplayStatus => PaymentDisplayStatus::forPayment($record))
+                    ->state(fn (Payment $record): PaymentDisplayStatus => PaymentDisplayStatus::forPayment($record, $record->order->settled_payment_id))
                     ->badge(),
 
                 TextColumn::make('reconciliation_status')
@@ -101,6 +112,13 @@ class VnpayPayments extends Page implements HasTable
                     ->formatStateUsing(fn (string $state): string => PaymentDisplayStatus::reconciliationStatusLabel($state))
                     ->badge()
                     ->color(fn (string $state): string => $state === 'required' ? 'warning' : 'gray'),
+
+                TextColumn::make('reconciliation_reference')
+                    ->label('Mã tham chiếu đối soát')
+                    ->placeholder('Chưa có')
+                    ->searchable()
+                    ->copyable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('verification_source')
                     ->label('Nguồn xác minh')
@@ -118,12 +136,51 @@ class VnpayPayments extends Page implements HasTable
                     ->query(fn (Builder $query): Builder => $query->where('reconciliation_status', 'required')),
             ])
             ->recordActions([
+                $this->latePaymentAction('settle_late_payment', grantsAccess: true)
+                    ->label('Xác nhận cấp quyền học')
+                    ->modalDescription(fn (Payment $record): string => $this->transactionSummary($record)
+                        .' Sau khi đối chiếu với VNPAY, xác nhận thanh toán để cấp quyền học và phân bổ doanh thu một lần.')
+                    ->modalSubmitActionLabel('Xác nhận và cấp quyền')
+                    ->action(function (Payment $record, SettlePurchase $purchases): void {
+                        try {
+                            $purchases->settleLatePayment(auth()->user(), $record);
+                        } catch (DomainException $exception) {
+                            Notification::make()->title($exception->getMessage())->danger()->send();
+
+                            return;
+                        }
+
+                        Notification::make()->title('Đã cấp quyền học và phân bổ doanh thu.')->success()->send();
+                    }),
+                $this->latePaymentAction('record_external_refund')
+                    ->label('Ghi nhận đã hoàn tiền')
+                    ->color('warning')
+                    ->modalDescription(fn (Payment $record): string => $this->transactionSummary($record)
+                        .' Chỉ ghi nhận khi đã hoàn tiền bên ngoài. Learnova không chuyển tiền, cấp quyền học hay ghi doanh thu.')
+                    ->schema([
+                        TextInput::make('reference')
+                            ->label('Mã tham chiếu hoàn tiền')
+                            ->required()
+                            ->maxLength(200),
+                    ])
+                    ->modalSubmitActionLabel('Ghi nhận đã hoàn tiền')
+                    ->action(function (Payment $record, array $data, SettlePurchase $purchases): void {
+                        try {
+                            $purchases->recordExternalRefund(auth()->user(), $record, $data['reference']);
+                        } catch (DomainException $exception) {
+                            Notification::make()->title($exception->getMessage())->danger()->send();
+
+                            return;
+                        }
+
+                        Notification::make()->title('Đã ghi nhận hoàn tiền bên ngoài.')->success()->send();
+                    }),
                 Action::make('allocate_revenue')
                     ->label('Phân bổ doanh thu')
                     ->authorize(Gate::allows('create', RevenuePolicy::class))
                     ->visible(fn (Payment $record): bool => $record->environment === Payment::revenueEnvironment()
                         && $record->status === 'succeeded' && $record->verification_source === 'ipn'
-                        && $record->reconciliation_status === 'required' && $record->settled_order_exists && ! $record->allocation_exists)
+                        && $record->reconciliation_status === 'required' && $record->order->settled_payment_id === $record->id && ! $record->allocation_exists)
                     ->requiresConfirmation()
                     ->modalDescription('Áp dụng chính sách tại thời điểm VNPAY ghi nhận thanh toán và hoàn tất đối soát giao dịch này.')
                     ->modalSubmitActionLabel('Phân bổ')
@@ -142,5 +199,21 @@ class VnpayPayments extends Page implements HasTable
             ->defaultSort('created_at', 'desc')
             ->emptyStateHeading('Chưa có giao dịch VNPAY.')
             ->recordUrl(fn (Payment $record): string => OrderResource::getUrl('view', ['record' => $record->order_id]));
+    }
+
+    private function latePaymentAction(string $name, bool $grantsAccess = false): Action
+    {
+        return Action::make($name)
+            ->authorize(Gate::allows('create', RevenuePolicy::class))
+            ->visible(fn (Payment $record): bool => $record->requiresLateReconciliation($record->order)
+                && ! $record->allocation_exists && ! $record->grant_exists
+                && (! $grantsAccess || ! $record->has_course_grant))
+            ->requiresConfirmation();
+    }
+
+    private function transactionSummary(Payment $record): string
+    {
+        return "Đơn hết hạn {$record->order->order_number} · Giao dịch VNPAY {$record->provider_transaction_id} · "
+            .Course::formatVnd($record->amount).'.';
     }
 }

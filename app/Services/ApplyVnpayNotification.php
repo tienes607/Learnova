@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Enrollment;
-use App\Models\EnrollmentGrant;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\PaymentNotification;
@@ -17,7 +15,7 @@ class ApplyVnpayNotification
     public function __construct(
         private VnpayGateway $gateway,
         private ApplyVnpayPayout $payouts,
-        private AllocatePaymentRevenue $revenue,
+        private SettlePurchase $purchases,
     ) {}
 
     /** @param array<string, string> $fields */
@@ -97,7 +95,7 @@ class ApplyVnpayNotification
             }
 
             $alreadyConfirmed = $payment->status === 'succeeded'
-                || ($payment->status === 'failed' && $payment->verified_at !== null && $status !== 'succeeded');
+                || ($payment->status === 'failed' && $payment->hasVerifiedIpn() && $status !== 'succeeded');
             if (! $alreadyConfirmed) {
                 if ($status === 'succeeded') {
                     $paidAt = $this->gateway->paymentDate($fields['vnp_PayDate'] ?? null);
@@ -157,56 +155,11 @@ class ApplyVnpayNotification
                 'succeeded_at' => $verifiedAt,
             ])->save();
 
-            $this->settleOrder($order, $payment, $verifiedAt);
+            $this->purchases->fromIpn($order, $payment, $verifiedAt);
 
             return;
         }
 
         $payment->save();
-    }
-
-    private function settleOrder(Order $order, Payment $payment, CarbonInterface $verifiedAt): void
-    {
-        if ($order->status !== 'pending') {
-            $payment->forceFill(['reconciliation_status' => 'required'])->save();
-
-            return;
-        }
-
-        $enrollment = Enrollment::query()->where('user_id', $order->user_id)
-            ->where('course_id', $order->course_id)->lockForUpdate()->first() ?? new Enrollment;
-
-        if ($enrollment->exists && $enrollment->grant()->lockForUpdate()->first(['id']) !== null) {
-            $payment->forceFill(['reconciliation_status' => 'required'])->save();
-
-            return;
-        }
-
-        if (! $enrollment->exists) {
-            $enrollment->forceFill([
-                'user_id' => $order->user_id,
-                'course_id' => $order->course_id,
-                'enrolled_at' => $verifiedAt,
-            ])->save();
-        }
-
-        (new EnrollmentGrant)->forceFill([
-            'enrollment_id' => $enrollment->getKey(),
-            'payment_id' => $payment->getKey(),
-            'source' => 'paid',
-            'source_key' => 'payment-'.$payment->getKey(),
-            'granted_at' => $verifiedAt,
-            'granted_revision_id' => $order->purchased_revision_id,
-        ])->save();
-
-        $order->forceFill([
-            'status' => 'paid',
-            'settled_payment_id' => $payment->getKey(),
-            'paid_at' => $verifiedAt,
-        ])->save();
-
-        if ($this->revenue->record($order, $payment) === null) {
-            $payment->forceFill(['reconciliation_status' => 'required'])->save();
-        }
     }
 }

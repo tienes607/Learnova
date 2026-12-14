@@ -58,52 +58,46 @@ class UserAccountGovernance
 
     public function lock(User $actor, User $target, ?string $reason = null): void
     {
-        Gate::forUser($actor)->authorize('update', $target);
-
-        $cleanReason = filled($reason) ? trim($reason) : null;
-
-        DB::transaction(function () use ($actor, $target, $cleanReason): void {
-            $fromStatus = $target->status;
-
-            $target->forceFill([
-                'status' => 'locked',
-                'remember_token' => null,
-            ])->save();
-
-            if (Schema::hasTable('sessions')) {
-                DB::table('sessions')->where('user_id', $target->id)->delete();
-            }
-
-            $this->recordAuditLog(
-                actor: $actor,
-                target: $target,
-                action: $target->role === 'instructor' ? 'instructor.locked' : 'user.locked',
-                fromStatus: $fromStatus,
-                toStatus: 'locked',
-                reason: $cleanReason,
-            );
-        });
+        $this->changeStatus($actor, $target, 'locked', filled($reason) ? trim($reason) : null);
     }
 
     public function unlock(User $actor, User $target): void
     {
+        $this->changeStatus($actor, $target, 'active');
+    }
+
+    private function changeStatus(User $actor, User $target, string $status, ?string $reason = null): void
+    {
         Gate::forUser($actor)->authorize('update', $target);
 
-        DB::transaction(function () use ($actor, $target): void {
-            $fromStatus = $target->status;
+        $account = DB::transaction(function () use ($actor, $target, $status, $reason): User {
+            $account = User::query()->lockForUpdate()->findOrFail($target->getKey());
+            $fromStatus = $account->status;
+            $locking = $status === 'locked';
+            $account->status = $status;
+            if ($locking) {
+                $account->remember_token = null;
+            }
+            $account->save();
 
-            $target->forceFill([
-                'status' => 'active',
-            ])->save();
+            if ($locking && Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $account->id)->delete();
+            }
 
+            $subject = $account->role === 'instructor' ? 'instructor' : 'user';
             $this->recordAuditLog(
                 actor: $actor,
-                target: $target,
-                action: $target->role === 'instructor' ? 'instructor.unlocked' : 'user.unlocked',
+                target: $account,
+                action: $subject.($locking ? '.locked' : '.unlocked'),
                 fromStatus: $fromStatus,
-                toStatus: 'active',
+                toStatus: $status,
+                reason: $reason,
             );
+
+            return $account;
         });
+
+        $target->setRawAttributes($account->getAttributes(), sync: true);
     }
 
     public function changeRole(User $actor, User $target, string $newRole): void

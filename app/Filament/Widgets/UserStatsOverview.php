@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\HandlesStatsLoadFailures;
 use App\Filament\Support\UserReportDateRange;
 use App\Filament\Support\UserReportMetrics;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
@@ -10,6 +11,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class UserStatsOverview extends StatsOverviewWidget
 {
+    use HandlesStatsLoadFailures;
     use InteractsWithPageFilters;
 
     protected ?string $heading = 'Chỉ số người dùng';
@@ -60,6 +62,8 @@ class UserStatsOverview extends StatsOverviewWidget
             Stat::make('Học viên mới đang hoạt động', number_format($totals['active_students_count'], 0, ',', '.')),
             Stat::make('Tổng người dùng', number_format($metrics->totalThrough($end), 0, ',', '.'))
                 ->description('Lũy kế đến ngày '.$end->format('d/m/Y')),
+            Stat::make('Tổng học viên đang hoạt động', number_format($metrics->activeStudents(), 0, ',', '.'))
+                ->description('Toàn hệ thống, không phụ thuộc khoảng ngày đã chọn'),
         ];
     }
 

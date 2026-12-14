@@ -3,9 +3,8 @@
 namespace App\Filament\Resources\Reviews\Pages;
 
 use App\Filament\Resources\Reviews\ReviewResource;
-use Filament\Actions\Action;
+use App\Filament\Support\ReviewActions;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -17,23 +16,7 @@ class ViewReview extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('delete_review')
-                ->label('Xóa vi phạm')
-                ->icon('heroicon-o-trash')
-                ->color('danger')
-                ->requiresConfirmation()
-                ->modalHeading('Xóa Review vi phạm')
-                ->modalDescription('Review sẽ bị ẩn khỏi hiển thị công khai. Hành động này không thể hoàn tác.')
-                ->modalSubmitActionLabel('Xóa')
-                ->visible(fn (): bool => $this->record->deleted_at === null)
-                ->action(function (): void {
-                    $this->record->removeForViolation(auth()->user());
-                    Notification::make()
-                        ->title('Đã xóa review vi phạm thành công.')
-                        ->success()
-                        ->send();
-                    $this->refreshFormData(['deleted_at']);
-                }),
+            ReviewActions::deleteAction()->after(fn () => $this->refreshFormData(['deleted_at'])),
         ];
     }
 

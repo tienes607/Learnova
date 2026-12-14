@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\HandlesTableLoadFailures;
 use App\Models\Order;
 use Carbon\Carbon;
 use Filament\Support\Enums\FontWeight;
@@ -19,6 +20,7 @@ use Filament\Widgets\TableWidget as BaseWidget;
  */
 class RecentOrdersWidget extends BaseWidget
 {
+    use HandlesTableLoadFailures;
     use InteractsWithPageFilters;
 
     protected static ?string $heading = 'Bảng theo dõi Giao dịch Đơn hàng gần nhất';

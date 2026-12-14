@@ -7,6 +7,7 @@ use App\Services\ResolveReviewReport;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
+use PDOException;
 
 class ReviewReportActions
 {
@@ -40,7 +41,14 @@ class ReviewReportActions
 
     private static function resolve(ReviewReport $record, string $resolution, bool $removeReview): void
     {
-        $updated = app(ResolveReviewReport::class)->handle($record, auth()->user(), $resolution, $removeReview);
+        try {
+            $updated = app(ResolveReviewReport::class)->handle($record, auth()->user(), $resolution, $removeReview);
+        } catch (PDOException $exception) {
+            DatabaseFailure::notify($exception, 'Không thể xử lý báo cáo.');
+
+            return;
+        }
+
         $record->refresh();
 
         if ($updated) {

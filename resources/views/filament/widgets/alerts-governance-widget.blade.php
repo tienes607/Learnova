@@ -7,7 +7,10 @@
         icon-color="warning"
         collapsible
     >
-        @if ($alerts !== [])
+        @if (isset($loadError))
+            <p role="alert">Không thể tải dữ liệu. {{ $loadError }}</p>
+            <x-filament::link tag="button" wire:click="$refresh">Tải lại</x-filament::link>
+        @elseif ($alerts !== [])
             <div class="grid grid-cols-1 gap-3">
                 @foreach ($alerts as $alert)
                     @php

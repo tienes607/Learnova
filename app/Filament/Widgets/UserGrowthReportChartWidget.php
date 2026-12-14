@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\HandlesChartLoadFailures;
 use App\Filament\Support\UserReportDateRange;
 use App\Filament\Support\UserReportMetrics;
 use Carbon\CarbonInterface;
@@ -10,6 +11,7 @@ use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
 class UserGrowthReportChartWidget extends ChartWidget
 {
+    use HandlesChartLoadFailures;
     use InteractsWithPageFilters;
 
     protected ?string $heading = 'Tăng trưởng người dùng mới';

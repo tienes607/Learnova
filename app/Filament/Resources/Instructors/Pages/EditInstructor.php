@@ -4,15 +4,15 @@ namespace App\Filament\Resources\Instructors\Pages;
 
 use App\Filament\Resources\Instructors\InstructorResource;
 use App\Filament\Support\HasRecordFormActions;
+use App\Filament\Support\UpdatesUserProfiles;
 use App\Filament\Support\UserAccountActions;
-use App\Services\UserAccountGovernance;
 use Filament\Actions\ViewAction;
 use Filament\Resources\Pages\EditRecord;
-use Illuminate\Database\Eloquent\Model;
 
 class EditInstructor extends EditRecord
 {
     use HasRecordFormActions;
+    use UpdatesUserProfiles;
 
     protected static string $resource = InstructorResource::class;
 
@@ -35,14 +35,6 @@ class EditInstructor extends EditRecord
             ),
             UserAccountActions::deleteInstructorAction(label: 'Xóa giảng viên'),
         ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    protected function handleRecordUpdate(Model $record, array $data): Model
-    {
-        return app(UserAccountGovernance::class)->updateProfile(auth()->user(), $record, $data);
     }
 
     protected function getRedirectUrl(): string

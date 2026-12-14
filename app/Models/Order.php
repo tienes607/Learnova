@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Carbon\CarbonInterface;
 use Database\Factories\OrderFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -81,12 +82,16 @@ class Order extends Model
 
     public function paymentStatusLabel(): string
     {
-        $payment = $this->latestPayment;
+        if ($this->status === 'paid') {
+            return 'Thanh toán thành công.';
+        }
+
+        $payment = $this->reconciliationPayment ?? $this->latestPayment;
 
         return match (true) {
-            $this->status === 'paid' => 'Thanh toán thành công.',
-            $payment?->status === 'succeeded' && $payment->reconciliation_status === 'required' => 'Cổng thanh toán đã xác nhận giao dịch. Đơn hàng đang được đối soát.',
-            $payment?->status === 'failed' && $payment->verified_at !== null => 'Thanh toán thất bại.',
+            $payment?->reconciliation_outcome === Payment::EXTERNAL_REFUND => 'Giao dịch đã được hoàn tiền bên ngoài hệ thống.',
+            $payment?->status === 'succeeded' && $payment->hasVerifiedIpn() && $payment->reconciliation_status === 'required' => 'Cổng thanh toán đã xác nhận giao dịch. Đơn hàng đang được đối soát.',
+            $payment?->status === 'failed' && $payment->hasVerifiedIpn() && $payment->reconciliation_status !== 'required' => 'Thanh toán thất bại.',
             $payment !== null => 'Đang xử lý thanh toán.',
             default => 'Chưa thanh toán.',
         };
@@ -113,6 +118,18 @@ class Order extends Model
     {
         return $this->hasOne(Payment::class, 'order_id', 'id')
             ->ofMany(['created_at' => 'max', 'id' => 'max']);
+    }
+
+    /** An earlier attempt can be confirmed after the learner has already retried. */
+    public function reconciliationPayment(): HasOne
+    {
+        return $this->hasOne(Payment::class, 'order_id', 'id')
+            ->where('status', 'succeeded')
+            ->where('verification_source', 'ipn')
+            ->where(fn (Builder $query): Builder => $query->where('reconciliation_status', 'required')
+                ->orWhere('reconciliation_outcome', Payment::EXTERNAL_REFUND))
+            ->orderByRaw("CASE WHEN reconciliation_status = 'required' THEN 0 ELSE 1 END")
+            ->latest('id');
     }
 
     public function auditLogs(): HasMany
