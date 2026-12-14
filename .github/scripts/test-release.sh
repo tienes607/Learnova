@@ -30,7 +30,7 @@ docker exec "$network-app" php -r '
 docker run -d --name "$network-web" --network "$network" --network-alias web \
     -p 127.0.0.1::80 learnova-web:ci >/dev/null
 port=$(docker port "$network-web" 80/tcp | cut -d: -f2)
-curl --fail --retry 15 --retry-connrefused "http://127.0.0.1:$port/up" --output /dev/null
+curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors "http://127.0.0.1:$port/up" --output /dev/null
 
 asset=$(docker exec "$network-app" php -r 'echo json_decode(file_get_contents("public/build/manifest.json"), true, flags: JSON_THROW_ON_ERROR)["resources/css/app.css"]["file"];')
 curl --fail "http://127.0.0.1:$port/build/$asset" --output /dev/null
