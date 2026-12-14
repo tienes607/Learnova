@@ -16,6 +16,9 @@ function configureTestCheckout(): void
     test()->withoutVite();
     test()->travelTo('2050-03-01 01:00:00');
     config([
+        // Livewire deletes temporary uploads whose real file mtime is older than now()->subDay();
+        // with the clock frozen in 2050, every fresh upload would be removed before validation.
+        'livewire.temporary_file_upload.cleanup' => false,
         'services.vnpay.tmn_code' => 'TESTLN01',
         'services.vnpay.hash_secret' => 'test-secret-key',
         'services.vnpay.callback_base_url' => 'https://learnova.example.test',
