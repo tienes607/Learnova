@@ -1,0 +1,28 @@
+server {
+    listen 0.0.0.0:${PORT};
+    server_name _;
+    root /var/www/public;
+    index index.php;
+    client_max_body_size 520M;
+    access_log /dev/stdout;
+    error_log /dev/stderr warn;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location = /index.php {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root/index.php;
+        fastcgi_pass 127.0.0.1:9000;
+        fastcgi_read_timeout 300s;
+    }
+
+    location ~ \.php$ {
+        return 404;
+    }
+
+    location ~ /\. {
+        deny all;
+    }
+}
