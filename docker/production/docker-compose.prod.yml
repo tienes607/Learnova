@@ -54,6 +54,8 @@ services:
     command:
       - --innodb-buffer-pool-size=256M
       - --max-connections=60
+      # Required so least-privilege MYSQL_USER can create triggers in migrations (categories, financial_adjustments).
+      - --log-bin-trust-function-creators=1
     volumes:
       - dbdata:/var/lib/mysql
     networks:
