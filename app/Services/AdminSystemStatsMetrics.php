@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Filament\Support\ReportDateRange;
 use App\Models\Course;
 use App\Models\FinancialAdjustment;
 use App\Models\Order;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\Cache;
 class AdminSystemStatsMetrics
 {
     /**
+     * @param  array<string, mixed>|null  $filters
      * @return array{
      *     total_users: int,
      *     total_courses: int,
@@ -27,19 +29,25 @@ class AdminSystemStatsMetrics
      *     generated_at: int
      * }
      */
-    public function getMetrics(): array
+    public function getMetrics(?array $filters = null): array
     {
-        return Cache::remember('admin.system-stats.metrics.v4.'.Payment::revenueEnvironment(), now()->addMinutes(5), function (): array {
-            $refunds = Payment::query()->externalRefunds()->toBase()
+        $period = ReportDateRange::fromFilters($filters);
+        $cacheKey = implode('.', [
+            'admin.system-stats.metrics.v5',
+            Payment::revenueEnvironment(),
+            $period->start?->toDateString() ?? 'any',
+            $period->end?->toDateString() ?? 'any',
+        ]);
+
+        return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($period): array {
+            $refunds = $period->apply(Payment::query()->externalRefunds(), 'payments.reconciled_at')->toBase()
                 ->selectRaw('COUNT(*) AS entries, COALESCE(SUM(amount), 0) AS total')->first();
-            $payments = Payment::query()
-                ->verifiedSettlement()
+            $payments = $period->apply(Payment::query()->verifiedSettlement(), 'payments.succeeded_at')
                 ->toBase()
                 ->selectRaw('COUNT(*) AS entries, COALESCE(SUM(amount), 0) AS total')
                 ->first();
 
-            $adjustments = FinancialAdjustment::query()
-                ->revenueAdjustments()
+            $adjustments = $period->apply(FinancialAdjustment::query()->revenueAdjustments(), 'financial_adjustments.effective_at')
                 ->toBase()
                 ->select('kind')
                 ->selectRaw('COUNT(*) AS entries, SUM(basis_delta) AS total')
@@ -48,9 +56,9 @@ class AdminSystemStatsMetrics
                 ->keyBy('kind');
 
             return [
-                'total_users' => User::query()->count(),
-                'total_courses' => Course::query()->count(),
-                'total_orders' => Order::query()->count(),
+                'total_users' => $period->apply(User::query(), 'users.created_at')->count(),
+                'total_courses' => $period->apply(Course::query(), 'courses.created_at')->count(),
+                'total_orders' => $period->apply(Order::query(), 'orders.created_at')->count(),
                 'verified_payment_count' => (int) $payments->entries,
                 'verified_payment_total' => (string) $payments->total,
                 'external_refund_count' => (int) $refunds->entries,

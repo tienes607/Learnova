@@ -3,6 +3,7 @@
 use App\Http\Controllers\CourseRevisionController;
 use App\Http\Controllers\Instructor\CourseController;
 use App\Http\Controllers\Instructor\PlaceholderSectionController;
+use App\Http\Controllers\LessonCompletionController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderPaymentController;
 use App\Http\Controllers\PurchaseHistoryController;
@@ -20,6 +21,8 @@ Route::get('/courses', [CatalogController::class, 'index'])->name('catalog.index
 Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumbnail'])->name('catalog.courses.thumbnail');
 Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->withTrashed()->name('catalog.courses.show');
 Route::post('/courses/{course:slug}/orders', [OrderController::class, 'store'])->withTrashed()->name('orders.store');
+Route::post('/learn/{course}/lessons/{lesson}/complete', LessonCompletionController::class)
+    ->middleware('auth')->scopeBindings()->name('courses.lessons.complete');
 
 Route::middleware('auth')->controller(CourseRevisionController::class)->group(function (): void {
     Route::get('/learn/{course}', 'learn')->name('courses.learn');

@@ -2,8 +2,10 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Support\HasQuickReportPeriods;
 use App\Filament\Widgets\SystemStatsOverview;
 use Filament\Pages\Dashboard;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\Widget;
 use UnitEnum;
@@ -13,6 +15,8 @@ use UnitEnum;
  */
 class SystemStats extends Dashboard
 {
+    use HasQuickReportPeriods;
+
     protected static string $routePath = '/reports/system';
 
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBarSquare;
@@ -33,6 +37,13 @@ class SystemStats extends Dashboard
     public static function canAccess(): bool
     {
         return auth()->user()?->hasPermission('reports.view') ?? false;
+    }
+
+    public function filtersForm(Schema $schema): Schema
+    {
+        return $schema->components([
+            $this->reportFiltersSection(),
+        ]);
     }
 
     /**

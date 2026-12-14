@@ -33,13 +33,13 @@ test('admins can view the enrollment report with the recent thirty day default',
         ->assertOk()
         ->assertSee('Thống kê ghi danh')
         ->assertSee('Áp dụng bộ lọc 30 ngày gần nhất.')
-        ->assertSee('Khoảng nhanh')
+        ->assertSee('Khoảng thời gian')
         ->assertSee('7 ngày')
         ->assertSee('Danh mục')
         ->assertSee('Xóa bộ lọc')
         ->assertSee('01/11/2026 – 30/11/2026')
         ->assertSeeInOrder([
-            'Khoảng nhanh',
+            'Khoảng thời gian',
             'Tổng số lượt ghi danh',
             'Học viên tham gia',
             'Khóa học có ghi danh',
@@ -111,6 +111,28 @@ test('a leap day with two course signups by one learner counts both enrollments 
             'Học viên tham gia', '1', 'Không đổi so với kỳ trước',
             'Khóa học có ghi danh', '2', 'Trung bình mỗi ngày', '2,0',
         ]);
+});
+
+test('reports include the final microsecond of the selected day but exclude midnight of the next day', function (): void {
+    $grant = modelFixture('EnrollmentGrant')['root'];
+    $enrollment = $grant->enrollment;
+    $enrollment->forceFill(['enrolled_at' => '2040-02-29 23:59:59.999999'])->save();
+    $enrollment->course->enrollments()->forceCreate([
+        'user_id' => User::factory()->create()->id,
+        'enrolled_at' => '2040-03-01 00:00:00',
+    ]);
+    $filters = ['pageFilters' => [
+        'startDate' => '2040-02-29', 'endDate' => '2040-02-29', 'categoryId' => $enrollment->course->category_id,
+    ]];
+    $this->actingAs(User::factory()->admin()->create());
+    Livewire::withoutLazyLoading();
+
+    Livewire::test(EnrollmentStatsOverview::class, $filters)
+        ->assertSeeTextInOrder(['Tổng số lượt ghi danh', '1', 'Học viên tham gia', '1']);
+    Livewire::test(EnrollmentCoursesTableWidget::class, $filters)
+        ->assertTableColumnStateSet('enrollments_count', 1, $enrollment->course);
+    Livewire::test(EnrollmentCategoryDistributionWidget::class, $filters)->assertSee('1 lượt (100,0%)');
+    Livewire::test(EnrollmentChartWidget::class, $filters)->assertDontSee('Chưa có lượt ghi danh trong kỳ');
 });
 
 test('enrollment report compares totals with the immediately preceding period', function (): void {

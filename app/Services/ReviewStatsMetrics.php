@@ -50,6 +50,11 @@ class ReviewStatsMetrics
         ];
     }
 
+    public function firstReviewDate(int|string|null $categoryId): ?string
+    {
+        return $this->filteredReviews(null, null, $categoryId)->min('reviews.created_at');
+    }
+
     /**
      * @return list<array{label: string, count: int}>
      */

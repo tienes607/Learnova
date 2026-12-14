@@ -66,7 +66,7 @@ class EnrollmentStatsOverview extends StatsOverviewWidget
     private function getTotals(Carbon $start, Carbon $end): array
     {
         $totals = Enrollment::query()
-            ->whereBetween('enrolled_at', [$start, $end])
+            ->enrolledBetween($start, $end)
             ->when(filled($this->pageFilters['categoryId'] ?? null), fn ($query) => $query->whereHas(
                 'course',
                 fn ($courseQuery) => $courseQuery->where('category_id', $this->pageFilters['categoryId']),

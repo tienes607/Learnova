@@ -1,6 +1,7 @@
 <?php
 
 use App\Filament\Instructor\Pages\InstructorCashFlowHistory;
+use App\Filament\Pages\CashFlowHistory;
 use App\Filament\Resources\Revenue\Pages\ListPayouts;
 use App\Filament\Resources\Revenue\PayoutResource;
 use App\Filament\Widgets\PayoutHistoryTableWidget;
@@ -155,6 +156,29 @@ test('instructors can only see their own cash flow and cannot open another payou
         ->assertMountedActionModalSee('0001200')
         ->assertMountedActionModalSee('Nguyen An');
 });
+
+test('cash flow shortcuts use Vietnam dates and retain the selected course', function (string $page, string $role): void {
+    $this->travelTo(Carbon::parse('2026-11-24 17:05:00', 'UTC'));
+    $fixture = cashFlowHistoryFixture('MIDNIGHT', '2026-11-24 17:00:00');
+    $courseId = $fixture['Course']->id;
+    $this->actingAs($fixture[$role]);
+
+    Livewire::withQueryParams(['filters' => ['courseId' => $courseId]])
+        ->test($page)
+        ->callAction(TestAction::make('today')->schemaComponent('quickPeriods', schema: 'filtersForm'))
+        ->assertSet('filters.startDate', '2026-11-25')
+        ->assertSet('filters.endDate', '2026-11-25')
+        ->assertSet('filters.courseId', $courseId)
+        ->callAction(TestAction::make('allTime')->schemaComponent('quickPeriods', schema: 'filtersForm'))
+        ->assertSet('filters.startDate', null)
+        ->assertSet('filters.endDate', null)
+        ->assertSet('filters.courseId', $courseId)
+        ->call('clearFilters')
+        ->assertSet('filters.courseId', null);
+})->with([
+    'administrator' => [CashFlowHistory::class, 'Admin'],
+    'instructor' => [InstructorCashFlowHistory::class, 'Instructor'],
+]);
 
 test('the date filter includes both ends of a Vietnam calendar day', function (): void {
     $selectedDate = '2026-11-25';

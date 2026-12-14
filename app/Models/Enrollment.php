@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use DateTimeInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -21,6 +23,24 @@ class Enrollment extends Model
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];
+    }
+
+    /** @param Builder<Enrollment> $query */
+    public function scopeEnrolledBetween(Builder $query, DateTimeInterface $start, DateTimeInterface $end): Builder
+    {
+        return $query->whereBetween('enrollments.enrolled_at', [
+            $start->format($this->getDateFormat()),
+            $end->format($this->getDateFormat()),
+        ]);
+    }
+
+    public function markStarted(): void
+    {
+        if ($this->started_at === null) {
+            $this->newQuery()->whereKey($this)->whereNull('started_at')->update([
+                'started_at' => now()->format($this->getDateFormat()),
+            ]);
+        }
     }
 
     public function learner(): BelongsTo

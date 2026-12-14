@@ -3,7 +3,10 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Pages\EnrollmentManagement;
+use App\Filament\Pages\EnrollmentStats;
 use App\Filament\Support\EnrollmentCourseMetrics;
+use App\Models\Course;
+use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
@@ -56,6 +59,14 @@ class EnrollmentCoursesTableWidget extends TableWidget
                     ->numeric(decimalPlaces: 0, thousandsSeparator: '.')
                     ->alignEnd()
                     ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('enrollment_totals.enrollments_count', $direction)),
+            ])
+            ->recordActions([
+                Action::make('progress')
+                    ->label('Tiến độ toàn khóa')
+                    ->visible(EnrollmentStats::canAccess())
+                    ->url(fn (Course $record): string => EnrollmentStats::getUrl([
+                        'filters' => ['course' => ['value' => $record->id]],
+                    ])),
             ])
             ->searchPlaceholder('Tìm theo khóa học hoặc giảng viên')
             ->defaultSort('enrollments_count', 'desc')

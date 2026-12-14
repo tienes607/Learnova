@@ -224,7 +224,9 @@ test('quick review periods fill only the dates and retain the category', functio
     'today' => ['today', '2026-12-01', '2026-12-01'],
     'last seven days' => ['lastSevenDays', '2026-11-25', '2026-12-01'],
     'last thirty days' => ['lastThirtyDays', '2026-11-02', '2026-12-01'],
+    'last three months' => ['lastThreeMonths', '2026-09-03', '2026-12-01'],
     'current quarter' => ['thisQuarter', '2026-10-01', '2026-12-01'],
+    'last twelve months' => ['lastTwelveMonths', '2025-12-02', '2026-12-01'],
     'current year' => ['thisYear', '2026-01-01', '2026-12-01'],
 ]);
 
@@ -273,6 +275,20 @@ test('review filters can be cleared after producing no results', function (): vo
         ->assertSet('filters.categoryId', null);
 
     expect(session()->has((new ReviewStats)->getFiltersSessionKey()))->toBeFalse();
+});
+
+test('the all time review chart starts with the first matching review even before the last thirty days', function (): void {
+    $this->travelTo(Carbon::parse('2026-12-01 12:00:00'));
+    $review = modelFixture('Review')['root'];
+    $review->forceFill(['created_at' => '2026-02-04 12:00:00'])->saveOrFail();
+    $this->actingAs(User::factory()->admin()->create());
+
+    $page = Livewire::test(ReviewStats::class)
+        ->callAction(TestAction::make('allTime')->schemaComponent('quickPeriods', schema: 'filtersForm'));
+
+    Livewire::withoutLazyLoading()->test(ReviewTrendChartWidget::class, ['pageFilters' => $page->get('filters')])
+        ->assertSeeText('04/02/2026 – 01/12/2026')
+        ->assertSeeText('02/2026 có 1 lượt đánh giá');
 });
 
 test('a reversed review date range displays guidance', function (): void {

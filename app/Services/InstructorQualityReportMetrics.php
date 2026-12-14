@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Filament\Support\ReportDateRange;
 use App\Models\Review;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -12,9 +13,9 @@ class InstructorQualityReportMetrics
     /**
      * @return Builder<User>
      */
-    public function getInstructorQualityQuery(): Builder
+    public function getInstructorQualityQuery(?ReportDateRange $period = null): Builder
     {
-        $publishedReviewMetrics = $this->publishedCourseReviews()
+        $publishedReviewMetrics = $this->publishedCourseReviews($period)
             ->select('courses.instructor_id')
             ->selectRaw('COUNT(reviews.id) as review_count')
             ->selectRaw('AVG(reviews.rating) as average_rating')
@@ -40,9 +41,9 @@ class InstructorQualityReportMetrics
     /**
      * @return array{total_reviews: int, rating_counts: array<int, int>}
      */
-    public function ratingDistribution(User $instructor): array
+    public function ratingDistribution(User $instructor, ?ReportDateRange $period = null): array
     {
-        $counts = $this->publishedCourseReviews()
+        $counts = $this->publishedCourseReviews($period)
             ->where('courses.instructor_id', $instructor->getKey())
             ->toBase()
             ->selectRaw('reviews.rating, COUNT(*) as review_count')
@@ -61,11 +62,13 @@ class InstructorQualityReportMetrics
     /**
      * @return Builder<Review>
      */
-    private function publishedCourseReviews(): Builder
+    private function publishedCourseReviews(?ReportDateRange $period): Builder
     {
-        return Review::query()
+        $reviews = Review::query()
             ->published()
             ->join('enrollments', 'reviews.enrollment_id', '=', 'enrollments.id')
             ->join('courses', 'enrollments.course_id', '=', 'courses.id');
+
+        return $period?->apply($reviews, 'reviews.created_at') ?? $reviews;
     }
 }

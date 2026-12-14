@@ -12,6 +12,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Database\QueryException;
@@ -19,6 +20,8 @@ use Illuminate\Support\Str;
 
 class SystemStatsOverview extends StatsOverviewWidget
 {
+    use InteractsWithPageFilters;
+
     protected ?string $pollingInterval = null;
 
     public static function canView(): bool
@@ -29,7 +32,7 @@ class SystemStatsOverview extends StatsOverviewWidget
     public function content(Schema $schema): Schema
     {
         try {
-            $metrics = app(AdminSystemStatsMetrics::class)->getMetrics();
+            $metrics = app(AdminSystemStatsMetrics::class)->getMetrics($this->pageFilters);
         } catch (QueryException $exception) {
             report($exception);
 
@@ -42,10 +45,13 @@ class SystemStatsOverview extends StatsOverviewWidget
         }
 
         $updatedAt = CarbonImmutable::createFromTimestamp($metrics['generated_at'], 'Asia/Ho_Chi_Minh');
+        $scope = filled($this->pageFilters['startDate'] ?? null) || filled($this->pageFilters['endDate'] ?? null)
+            ? 'Số liệu trong khoảng đã chọn'
+            : 'Số liệu toàn kỳ';
 
         return $schema->components([
             Section::make('Tổng quan vận hành')
-                ->description('Số liệu toàn kỳ, tổng hợp lúc '.$updatedAt->format('H:i d/m/Y').' (giờ Việt Nam). Kết quả được lưu trong 5 phút.')
+                ->description($scope.', tổng hợp lúc '.$updatedAt->format('H:i d/m/Y').' (giờ Việt Nam). Kết quả được lưu trong 5 phút.')
                 ->contained(false)
                 ->gridContainer()
                 ->columns(['md' => 3])
@@ -54,7 +60,7 @@ class SystemStatsOverview extends StatsOverviewWidget
                         ->description('Học viên, giảng viên và quản trị viên')
                         ->icon(Heroicon::OutlinedUsers),
                     Stat::make('Khóa học', number_format($metrics['total_courses'], 0, ',', '.'))
-                        ->description('Tất cả khóa học chưa xóa')
+                        ->description('Khóa học chưa xóa')
                         ->icon(Heroicon::OutlinedBookOpen),
                     Stat::make('Đơn hàng', number_format($metrics['total_orders'], 0, ',', '.'))
                         ->description('Gồm cả đơn chờ, đã hủy và hết hạn')
