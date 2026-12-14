@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\CourseGovernance;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 uses(DatabaseTransactions::class);
@@ -21,6 +22,8 @@ beforeEach(function (): void {
 
 function createSubmittableDraftCourse(?User $instructor = null): array
 {
+    Storage::fake('lesson_assets_s3');
+
     $course = Course::factory()->create([
         'instructor_id' => $instructor?->id ?? User::factory()->instructor()->create()->id,
         'title' => 'Laravel Thực Chiến Cho Người Mới',
@@ -44,16 +47,20 @@ function createSubmittableDraftCourse(?User $instructor = null): array
         'order_index' => 1,
     ]);
 
+    $videoKey = 'lesson-assets/'.$course->id.'/video/'.Str::lower(Str::random(40)).'.mp4';
+    $videoBytes = str_repeat('v', 4096);
+    Storage::disk('lesson_assets_s3')->put($videoKey, $videoBytes);
+
     $videoAsset = new LessonAsset;
     $videoAsset->forceFill([
         'lesson_id' => $videoLesson->id,
         'kind' => 'video',
         'storage_disk' => 'lesson_assets_s3',
-        'object_key' => 'lesson-assets/'.$course->id.'/video/'.Str::lower(Str::random(40)).'.mp4',
+        'object_key' => $videoKey,
         'original_name' => 'docker-setup.mp4',
         'mime_type' => 'video/mp4',
-        'size_bytes' => 4096,
-        'sha256' => str_repeat('a', 64),
+        'size_bytes' => strlen($videoBytes),
+        'sha256' => hash('sha256', $videoBytes),
         'order_index' => 1,
     ])->saveOrFail();
 
