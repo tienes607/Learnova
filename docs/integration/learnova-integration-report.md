@@ -1,9 +1,9 @@
-# Báo cáo Tích hợp Toàn hệ thống & Ổn định nhánh — Learnova (`integration/learnova-complete`)
+# Báo cáo Tích hợp Toàn hệ thống & Kiểm toán Sau Merge — Learnova (`integration/learnova-complete`)
 
-- **Ngày thực hiện / cập nhật:** 14/12/2026 (Asia/Ho_Chi_Minh)
+- **Ngày thực hiện / kiểm toán độc lập:** 14/12/2026 (Asia/Ho_Chi_Minh)
 - **Nhánh tích hợp:** `integration/learnova-complete`
 - **Nguồn căn cứ nghiệp vụ:** Yêu cầu được người dùng phê duyệt mới nhất (ưu tiên #1: điều kiện xem ≥ 90% video để ấn hoàn thành / tự động hoàn thành khi xem hết video) + [`docs/NGHIEP_VU_LEARNOVA_MVP.md`](../NGHIEP_VU_LEARNOVA_MVP.md) (APPROVED, 17/11/2026 — `OD-01` đến `OD-13`, `TD-07`, `TD-08`)
-- **Trạng thái hệ thống:** **STABILIZED & VERIFIED** (`777/777 Pest tests passed` · `16/16 Node unit tests passed` · `Pint passed` · `Composer strict validate passed` · `Vite build passed` · `Live HTTP smoke verified`)
+- **Trạng thái hệ thống sau Kiểm toán Độc lập:** **CI/CD & RELEASE VERIFIED — REQUIRES APPROVAL ON 4 BUSINESS/OWNERSHIP DECISIONS BEFORE PRODUCTION** (`778/778 Pest tests passed` · `16/16 Node unit tests passed` · `Pint passed` · `Composer strict validate passed` · `Vite build passed` · `Docker release + Newman + k6 VERIFIED`)
 
 ---
 
@@ -165,18 +165,141 @@ docker compose exec -T app php -d memory_limit=1G vendor/bin/pest --compact
 
 ---
 
-## K. Deployment Readiness
+## K. Deployment Readiness (Hiệu chỉnh sau Kiểm toán Độc lập)
 
-| Hạng mục | Trạng thái | Căn cứ đánh giá |
+| Hạng mục | Trạng thái | Căn cứ đánh giá thực tế |
 |---|---|---|
-| **Backend** | **READY** | 777/777 Pest tests pass, 0 lỗi PHP lint/Pint, Service Layer + FormRequest + Policy nhất quán |
-| **Frontend** | **READY** | `npm run build` pass, 16/16 Node JS unit tests pass, navigation & layouts đồng bộ, 90% video watch gate & auto-complete hoạt động in-place |
-| **Database** | **READY** | Migration ở trạng thái `Ran` trên cả `learnova` & `learnova_test`, 0 phá dữ liệu, constraints MySQL 8.4 pass |
-| **Business Logic** | **READY** | Khớp yêu cầu phê duyệt mới nhất (90% / auto-complete video) & `NGHIEP_VU_LEARNOVA_MVP.md` (`OD-08`, `OD-11`, `SQ-MVP-03`, `SQ-MVP-06`) |
-| **Authentication** | **READY** | Web Session Auth thống nhất tại `/login`, rate limit & `EnsureUserIsActive` kiểm chứng pass |
-| **Authorization** | **READY** | `CoursePolicy`, `EnrollmentPolicy`, `RolePermissionsTest`, `LearningAuthorizationTest` pass 100% |
-| **Security** | **READY** | 0 secret leakage, chống IDOR/XSS/CSRF/stale 409, server-side 90% gate, signed media & safe error logging pass |
-| **AWS Integration** | **READY WITH CONDITIONS** | Hoạt động với AWS SSO local & Default Credential Provider Chain (Live S3 Range `206` verified ở `2949db6`); Production cần gắn EC2/ECS IAM Role & cấu hình `AWS_BUCKET` / `AWS_LESSON_ASSETS_BUCKET` riêng |
-| **Docker** | **READY WITH CONDITIONS** | Dev Compose hoạt động ổn định (`uid=1000`, Nginx `520M`, PHP `512M`); `Dockerfile.release` đã bổ sung `uploads.ini` và cần chạy xác minh trên CI |
-| **Testing** | **READY** | 777 Pest tests + 16 Node unit tests xanh 100%, tách biệt khỏi AWS thật bằng `Storage::fake()` |
-| **CI/CD Readiness** | **READY WITH CONDITIONS** | `composer validate --strict --no-check-publish` & Pint pass; sẵn sàng mở PR để GitHub Actions chạy full pipeline (`quality`, `ci`, `test-release.sh`) |
+| **Backend** | **READY WITH CONDITIONS** | `778/778` Pest tests pass (`5,471` assertions), PHP lint/Pint/Composer strict pass; còn 2 vấn đề kiến trúc/quyền cần phê duyệt (Admin Thumbnail `public` disk & `CoursePolicy::updateAsInstructor` sau reject) |
+| **Frontend** | **READY WITH CONDITIONS** | `npm run build` pass, `16/16` Node unit tests pass, live HTTP smoke pass; chưa xác minh console/responsive trên real browser automation (`NOT VERIFIED`); trang `/orders` & `/orders/{order}/payment` vẫn là HTML độc lập |
+| **Database** | **READY** | Toàn bộ migrations ở trạng thái `Ran` trên `learnova` & `learnova_test`, 0 phá dữ liệu, constraints MySQL 8.4 pass |
+| **Business Logic** | **NOT READY (for full launch)** | 2 luồng quan trọng bị chặn hoặc chưa nối: (1) Instructor không thể sửa khóa học sau khi bị Admin từ chối v1 do `CoursePolicy::updateAsInstructor` chặn `$hasRevisions`; (2) CTA Đăng ký miễn phí / Mua khóa học trên `/courses/{slug}` chưa có endpoint tạo `Order`/free grant |
+| **Authentication** | **READY WITH CONDITIONS** | Web Session Auth & `EnsureUserIsActive` pass; `POST /login` chưa gắn `throttle:login` (chỉ có per-email limiter), `POST /register` chưa gắn `throttle`, còn `SessionController` dead code |
+| **Authorization** | **READY WITH CONDITIONS** | IDOR/Ownership/Grant checks pass; tồn tại mâu thuẫn `role_permissions` (`orders.view-own`/`orders.pay-own` chỉ cấp cho `student`) vs `PublicCourseDetailService` (`can_buy` cho cả instructor/admin) |
+| **Security** | **READY WITH CONDITIONS** | Đã loại `svg` khỏi Livewire `preview_mimes`, xử lý S3 503 an toàn, clamp `watched_seconds`; còn `GET /payments/vnpay/ipn` chưa throttle & ghi DB trước khi kiểm HMAC (thuộc module Payment của thành viên khác) và ngưỡng 90% tin payload client |
+| **AWS Integration** | **READY WITH CONDITIONS** | Xác minh live container đọc `course_thumbnails_s3` (`S3_THUMB_EXISTS=YES`) & Default Credential Provider Chain; cần xử lý tương thích Admin xem thumbnail S3 mà không làm public bucket |
+| **Docker & Release Image** | **READY** | **VERIFIED thực tế** qua `package-release.sh` (PHP 8.3) + `Dockerfile.release` + `test-release.sh` (`upload_max_filesize=512M`, `post_max_size=520M`, `/up`, CSS asset, Newman `3/3`, k6 `60/60`, `0%` fail) |
+| **Testing** | **READY WITH CONDITIONS** | `778/778` Pest + `16/16` Node + Newman + k6 đều xanh; tuy nhiên cần bổ sung browser E2E thật và test sửa nội dung thật sau reject v1 khi chốt policy |
+| **CI/CD Readiness** | **READY** | Toàn bộ hợp đồng CI (`composer validate --strict`, Pint, Vite, Pest, `package-release.sh`, `test-release.sh`) đã xác minh thực tế pass 100% |
+
+---
+
+## L. Independent Post-Integration Audit & Final Stabilization (14/12/2026)
+
+### L.1. Module Ownership Verification — **VERIFIED**
+
+- **`git diff --name-status 1ce9579..HEAD`** xác nhận **0 file** thuộc `app/Filament/`, `app/Models/`, `database/`, `resources/css/filament/`, `resources/views/filament/`, Payment (`Vnpay*`, `OrderPaymentController`, `PurchaseHistoryController`, `OrderPolicy`), Finance (`Revenue*`, `InstructorPayout*`), hay Auth/Admin tests bị ghi đè ngoài chủ đích so với `origin/AdminDashboard` (`1ce9579`).
+- **Toàn bộ 28 file mới** trong `backup/source-wip-20261214` (`4cff485^3`) được bảo toàn đầy đủ (`0` file bị bỏ sót).
+- **Kiểm tra thay đổi test (`1ce9579..HEAD`):** duy nhất `tests/Feature/LessonEditorTest.php` thay đổi assertion redirect sang `instructor.courses.curriculum` khớp với hành vi UX mới của `LessonEditor.php`; không có test nào bị xóa hoặc hạ thấp assertion để ép pass.
+- **Hai nhánh gốc giữ nguyên SHA:** `origin/AdminDashboard` = `1ce9579`, `feat/merge-student-into-admin-dashboard` = `786745a`.
+
+### L.2. Các kết luận ở báo cáo trước cần điều chỉnh (Corrections)
+
+| Kết luận cũ | Kết luận hiệu chỉnh sau kiểm toán độc lập | Trạng thái |
+|---|---|---|
+| *"Kết nối end-to-end: Giảng viên gửi duyệt v1/v2 → Admin duyệt/từ chối → PASS"* | **SAI LỆCH / BỊ TEST CHE KHUẤT.** `CoursePublicationTest.php:191-235` gửi lại v2 với nguyên `content_version = 3` mà không hề gọi màn hình chỉnh sửa. Thực tế, ngay sau khi gửi v1, `CoursePolicy::updateAsInstructor()` (`app/Policies/CoursePolicy.php:94-103`) chặn **vĩnh viễn** toàn bộ 7 route sửa/curriculum/lesson/preview của Giảng viên bằng `403 Forbidden` vì `$hasRevisions === true`, kể cả sau khi Admin từ chối v1. | **FAILED / REQUIRES APPROVAL** |
+| *"Admin vs Instructor Thumbnail Disk chỉ là Technical Debt mức Medium"* | **NGHIÊM TRỌNG HƠN MỨC MEDIUM (CRITICAL — Silent Data Loss).** (1) Xác minh live trên `http://localhost:8080/admin/courses/5` (course có thumbnail trên `course_thumbnails_s3`, `S3_THUMB_EXISTS=YES`): `ViewCourse.php:54-58` không cấu hình disk nên render thẻ hỏng `<img alt="" src="" style="height: 8rem;" />`. (2) `CourseForm.php:115` hardcode `->disk('public')`: khi Admin mở `/admin/courses/{id}/edit`, `BaseFileUpload::hydrateFiles()` kiểm `disk('public')->exists()` → `false` và xóa rỗng giá trị thumbnail trong form; nếu Admin bấm Save bất kỳ trường nào khác, **`courses.thumbnail` bị ghi đè thành `NULL` âm thầm**. | **FAILED / REQUIRES APPROVAL** |
+| *"Release Docker Image CI Script: NOT VERIFIED LOCALLY"* | Đã chạy thực tế toàn bộ `package-release.sh` (trong container PHP 8.3) + `Dockerfile.release` + `test-release.sh` (Newman + k6). | **VERIFIED** |
+| *"Backend / Business Logic / Security: READY"* | Hạ xuống **READY WITH CONDITIONS / NOT READY (full launch)** cho đến khi người dùng phê duyệt các quyết định ở mục L.9 và nhóm Payment nối hoàn chỉnh luồng tạo đơn/đăng ký miễn phí. | **ADJUSTED** |
+
+### L.3. Các lỗi mới phát hiện & Phân loại
+
+| # | Module / File | Mức độ | Mô tả lỗi có bằng chứng | Trạng thái |
+|---|---|---|---|---|
+| 1 | `app/Policies/CoursePolicy.php:94-103` | **CRITICAL** | `updateAsInstructor()` chặn `$hasRevisions` khiến Giảng viên bị khóa `403` không thể sửa khóa học sau khi Admin từ chối v1 (không thể thực hiện đúng luồng sửa → gửi v2). `CourseBasicTest.php:171-175` đang khóa cứng rule cũ này. | **FAILED / REQUIRES APPROVAL** |
+| 2 | `app/Filament/Resources/Courses/Schemas/CourseForm.php:115` & `Pages/ViewCourse.php:54-58` | **CRITICAL** | Admin không xem được thumbnail S3 của Giảng viên (`<img src="">` xác minh live tại `/admin/courses/5`); mở `/admin/courses/{id}/edit` rồi Save trường khác sẽ âm thầm xóa `courses.thumbnail = NULL`; ảnh Admin upload lên `public` không khớp `CourseThumbnailStorage::isManagedPath()` nên Instructor/Student không hiển thị được. | **FAILED / REQUIRES APPROVAL** |
+| 3 | `resources/views/student/courses/show.blade.php:215-239` | **CRITICAL (Gap)** | CTA **Đăng ký học miễn phí** (`can_enroll_free`) và **Mua khóa học** (`can_buy`) vẫn là nút `disabled`; chưa có route/controller/service tạo `Order` hoặc `EnrollmentGrant(source='free')` từ trang chi tiết khóa học. | **NOT VERIFIED / PENDING PAYMENT COORDINATION** |
+| 4 | `app/Services/PublicCourseDetailService.php:289-306` vs `OrderPolicy.php:17,28` & `role_permissions` | **HIGH** | `PublicCourseDetailService` trả `can_buy` cho cả `instructor`/`admin`, trong khi `role_permissions` chỉ cấp `orders.view-own`/`orders.pay-own` cho `student`; học viên được nâng vai trò lên `instructor` mất quyền xem `/orders` của chính mình. | **FAILED / REQUIRES APPROVAL** |
+| 5 | `routes/web.php:56-57` & `app/Services/ApplyVnpayNotification.php:36-55` | **HIGH/MEDIUM** | `GET /payments/vnpay/ipn` không có `throttle` và gọi `PaymentNotification::firstOrCreate()` **trước** khi xác thực `vnp_TmnCode`/HMAC-SHA512 → nguy cơ flood bảng `payment_notifications`. (Thuộc module Payment của thành viên khác.) | **FAILED / PENDING PAYMENT COORDINATION** |
+| 6 | `app/Services/LearningService.php:500-512` & `CompleteLessonRequest.php` | **MEDIUM** | Ngưỡng 90% & `video_ended` hiện dựa trên **vị trí phát xa nhất** (cho phép tua thẳng tới 90%) và tin payload client gửi lên (`POST /complete` giả mạo `video_ended=true` hoặc `watched_seconds=90, duration_seconds=100` có thể vượt qua nếu gọi API trực tiếp). | **VERIFIED (BY DESIGN) / REQUIRES APPROVAL IF HARDENING WANTED** |
+| 7 | `app/Services/CourseThumbnailStorage.php:78` | **MEDIUM** | Khi AWS SSO token hết hạn (`laravel.log:12449`, `Aws\Exception\CredentialsException`), `readableMime()` để lọt `UnableToCheckFileExistence` gây HTTP `500` thay vì `503` an toàn. | **FIXED & VERIFIED** |
+| 8 | `app/Services/LearningService.php:104-106` vs `LearningController.php:128-130` | **MEDIUM** | `myCourses()` fallback sang `$course->thumbnail` (bản nháp) trong khi route thumbnail chỉ đọc `$revision->thumbnail`, gây broken `<img>` 404 khi revision chưa có ảnh nhưng bản nháp đã có ảnh. | **FIXED & VERIFIED** |
+| 9 | `app/Http/Controllers/Instructor/CourseController.php:161-175` | **MEDIUM** | `previewLesson()` gọi S3 `exists()`/`temporaryUrl()` không có `try/catch`, dễ gây HTTP `500` khi AWS SSO hết hạn; `lessonAsset()` proxy video S3 qua PHP-FPM thay vì redirect presigned URL. | **FIXED (previewLesson) / DOCUMENTED (lessonAsset)** |
+| 10 | `config/livewire.php:136-140` | **MEDIUM** | `temporary_file_upload.preview_mimes` chứa `'svg'` (rủi ro inline SVG) và `rules` chưa giới hạn MIME trước khi vào component. | **PARTIALLY FIXED (`svg` removed)** |
+| 11 | `routes/auth.php:13-20` & `app/Http/Controllers/Auth/SessionController.php` | **MEDIUM** | `RateLimiter::for('login')` đã định nghĩa trong `AppServiceProvider` nhưng chưa gắn `throttle:login` lên `POST /login`; `POST /register` chưa gắn `throttle`; `SessionController` là dead code (thuộc nhánh Auth/AdminDashboard). | **DOCUMENTED (Ownership)** |
+| 12 | `resources/views/order-payment.blade.php` & `purchase-history.blade.php` & `VnpayGateway.php:12-16` | **MEDIUM** | View thanh toán/lịch sử mua là HTML độc lập (không extend `layouts.student`, thiếu link điều hướng tới `/learn/{slug}` hoặc `/my-courses` sau thanh toán); `VnpayGateway` hardcode endpoint `sandbox`; `VnpayCheckout::eligibleForCheckout()` chưa kiểm `course->blocked_at`. | **DOCUMENTED (Payment Ownership)** |
+
+### L.4. Các lỗi đã sửa trong vòng ổn định này (không vi phạm Ownership / không tự đổi Business Rules)
+
+1. **`app/Services/LearningService.php`**:
+   - Đồng bộ `myCourses()` chỉ lấy `$revision->thumbnail` (khớp `LearningController::thumbnail()` và `PublicCatalogService`).
+   - Clamp `last_position_seconds` theo `duration_seconds` trong `markLessonCompleted()` để tránh lưu giá trị phóng đại khi client gửi `watched_seconds > duration_seconds`.
+2. **`app/Services/CourseThumbnailStorage.php`**:
+   - Bắt ngoại lệ Flysystem/AWS trong `readableMime()`, ghi log cảnh báo an toàn (không lộ credential/URL) và trả HTTP `503` sạch thay vì crash `500`.
+3. **`app/Http/Controllers/Instructor/CourseController.php`**:
+   - Bọc `try/catch (Throwable)` cho S3 `exists()`/`temporaryUrl()` trong `previewLesson()` với log an toàn.
+4. **`config/livewire.php`**:
+   - Loại bỏ `'svg'` khỏi `temporary_file_upload.preview_mimes`.
+5. **Regression Tests bổ sung**:
+   - `tests/Feature/CourseThumbnailTest.php`: kiểm tra `CourseThumbnailStorage::stream()` trả `503` an toàn khi storage backend ném exception.
+   - `tests/Feature/LearningProgressAndMyCoursesTest.php`: kiểm tra `/my-courses` không render link `/learn/{slug}/thumbnail` từ thumbnail nháp khi `publishedRevision->thumbnail` là `null`.
+
+### L.5. Video Completion Integrity Audit (Section 5)
+
+| Hạng mục | Kết quả | Chi tiết xác minh |
+|---|---|---|
+| **90% Manual Unlock & Auto-complete on `ended`** | **VERIFIED** | `LearnovaVideoPlayer` mở khóa nút ở `>= 90%` (`maxWatchedSeconds / duration >= 0.9`), giữ mở khóa khi tua lùi, và tự hoàn thành 1 lần duy nhất khi `ended`. |
+| **Heartbeat Isolation** | **VERIFIED** | `POST /progress` (`saveProgress`) không bao giờ ghi `is_completed`, `completed_at`, `completion_method`. |
+| **Stale Revision (`409`)** | **VERIFIED** | Kiểm tra trong `lockAndValidateMutationContext()` dưới `sharedLock()` trước mọi ghi DB; UI hiện banner yêu cầu tải lại trang. |
+| **Idempotency & Concurrency** | **VERIFIED** | Client khóa `form.dataset.completing = 'true'`; server serialize theo `enrollments` `lockForUpdate()` trước khi đọc `lesson_progress` → an toàn trước request đồng thời và chỉ ghi 1 `AuditLog` (`idempotency_key`). |
+| **Seeking vs Actual Watched Time** | **VERIFIED (Furthest Position) / REQUIRES APPROVAL** | Hiện tính theo **vị trí phát xa nhất** (`maxWatchedSeconds`), **cho phép tua thẳng tới 90%** để mở khóa nút hoặc tua sát cuối chờ `ended`. Chưa chống tua tắt bằng theo dõi các đoạn thời gian thực xem (merged intervals). |
+| **Forged Direct API Payload** | **FAILED (Known Limitation) / REQUIRES APPROVAL** | Server không biết độ dài giây thực của file video (`lessons.duration` là số phút ước lượng do giảng viên nhập) và không lưu phiên xem phía server → người dùng kỹ thuật gửi trực tiếp `POST /complete` với `video_ended=true` hoặc `watched_seconds=90, duration_seconds=100` có thể vượt kiểm tra. |
+
+### L.6. Payment & Enrollment Integration Audit (Section 6)
+
+- **Đã triển khai & khớp nhau:** `OrderPaymentController` + `VnpayCheckout` + `ApplyVnpayNotification` (HMAC-SHA512 + `hash_equals` + idempotent `Enrollment`/`EnrollmentGrant`/`RevenueAllocation`, không có payment bypass qua return URL) ↔ `EnrollmentPolicy::learn()` ↔ `LearningService` (`/my-courses`, `/learn/{slug}`) ↔ `PurchaseHistoryController` (`/orders`).
+- **Chưa triển khai / cần phối hợp người phụ trách Payment:**
+  - Chưa có endpoint tạo `Order` (cho khóa trả phí) và tạo `EnrollmentGrant(source='free')` (cho khóa miễn phí) từ CTA trên `/courses/{slug}`.
+  - Chưa có hành động Admin thu hồi quyền học (`revoked_at`) trên UI Filament (chỉ có lớp kiểm tra chặn khi `revoked_at !== null`).
+  - Cần thống nhất `role_permissions` (`orders.view-own`/`orders.pay-own`) với `PublicCourseDetailService` và chuẩn hóa layout `order-payment.blade.php` / `purchase-history.blade.php`.
+
+### L.7. Docker Release & CI/CD Verification (Section 8) — **VERIFIED**
+
+Thực thi thực tế toàn bộ pipeline release (không thay đổi DB dev hay production):
+- **Packaging (`package-release.sh` trên PHP 8.3 trong container `app`):** **VERIFIED** — cài 119 gói `--no-dev`, `composer check-platform-reqs --no-dev` pass, `php artisan route:list` pass, tạo tarball `21.2 MB`. *(Lưu ý: máy host dùng PHP `8.5.13` nên cần chạy `package-release.sh` bằng PHP 8.3 như CI/container vì `openspout/openspout v4.28.5` yêu cầu PHP `8.2–8.4`.)*
+- **Release Image Build (`Dockerfile.release`):** **VERIFIED** — build thành công cả `learnova-app:ci` và `learnova-web:ci`, nạp đúng `opcache.ini`, `uploads.ini` (`512M`/`520M`), `app.conf` (`client_max_body_size 520M`, `fastcgi_read_timeout 300s`), `APP_ENV=production APP_DEBUG=false`.
+- **Contract & Load Testing (`test-release.sh`):** **VERIFIED**
+  - PHP ini check: `upload_max_filesize=512M`, `post_max_size=520M` → **PASS**
+  - Health check `GET /up` + asset `/build/assets/app-*.css` (`306.7 kB`) → **PASS**
+  - Newman (`postman/newman:6-alpine`, `Learnova.postman_collection.json`): **3/3 requests, 3/3 assertions, 0 failed** (`274ms`) → **PASS**
+  - k6 (`grafana/k6:0.54.0`, `tests/api/load.js`): **30/30 requests, 60/60 checks (100%), 0.00% failures, p95 = 27.29ms** → **PASS**
+- **AWS Credential Provider Chain:** **VERIFIED** — `config/filesystems.php` dùng `use_aws_shared_config_files => true` không chứa static key (tương thích AWS SSO local & EC2/ECS IAM Role). Kiểm tra thực tế trong `learnova-app-service`: `AWS_PROFILE=learnova-dev`, `Storage::disk('course_thumbnails_s3')->exists(...)` → `YES`.
+
+### L.8. Real Browser & Live HTTP Verification (Section 7)
+
+- **Automated Real Browser Testing (Console Errors, Responsive, Livewire DOM clicks):** **BLOCKED / NOT VERIFIED** — Môi trường hiện có `Mozilla Firefox 162.0` nhưng **không cài đặt** Playwright, Selenium, geckodriver hay Browser MCP tool; theo nguyên tắc trung thực, không tuyên bố PASS cho kiểm thử browser tự động.
+- **Live Authenticated Multi-Role HTTP Verification (`http://localhost:8080`):** **VERIFIED**
+  - **Admin (`admin@learnova.test`):** Login → `/admin/admin-dashboard` (`200`), `/admin` (`200`), `/admin/courses` (`200`), `/admin/courses/5` (`200` — phát hiện thực tế `<img alt="" src="" style="height: 8rem;" />` lỗi thumbnail S3), `/admin/students` (`200`), `/admin/instructors` (`200`), `/admin/orders` (`200`), `/admin/system-audit-log` (`200`).
+  - **Instructor (`minh@learnova.test`):** Login → `/instructor` (`200`), `/instructor/courses` (`200`), `/instructor/courses/4/edit` (`200`), `/instructor/courses/4/curriculum` (`200`), `/instructor/courses/4/publication` (`200`).
+  - **Student (`student1@learnova.test`):** Login → `/` (`200`), `/courses` (`200`), `/courses/demo-laravel` (`200`), `/my-courses` (`200`), `/learn/demo-laravel` (`200`), `/orders` (`200`).
+
+### L.9. Final Regression Results (Section 10)
+
+| Check | Result | Evidence |
+|---|---|---|
+| `docker compose exec -T app vendor/bin/pint --dirty --format agent` | **VERIFIED (PASS)** | `{"tool":"pint","result":"passed"}` |
+| `docker compose exec -T app composer validate --strict --no-check-publish` | **VERIFIED (PASS)** | `./composer.json is valid` |
+| `docker compose exec -T app node --test tests/Unit/PanelHistory.test.js tests/Unit/LearningVideoPlayer.test.js` | **VERIFIED (PASS)** | **16 passed, 0 failed** (`111.68ms`) |
+| `npm run build` | **VERIFIED (PASS)** | Built in `1.14s` |
+| `docker compose exec -T app php -d memory_limit=1G vendor/bin/pest --compact` | **VERIFIED (PASS)** | **778 passed, 0 failed, 0 skipped (5,471 assertions, 63.21s)** |
+| `package-release.sh` + `Dockerfile.release` + `test-release.sh` | **VERIFIED (PASS)** | `=== PACKAGE_RELEASE_OK ===`, Newman `3/3`, k6 `60/60`, `=== TEST_RELEASE_OK ===` |
+
+### L.10. Các quyết định cần Người dùng phê duyệt (`REQUIRES APPROVAL`)
+
+1. **Thumbnail Storage cho Filament Admin (`ViewCourse.php` & `CourseForm.php`):**
+   - **Đề xuất (giữ nguyên kiến trúc private `CourseThumbnailStorage` của Instructor, không mở public S3, không đổi IAM):**
+     - Thêm route stream thumbnail có phân quyền `courses.manage` cho Admin (đọc qua `CourseThumbnailStorage` nếu là managed path, fallback `public` nếu là ảnh cũ) để `ViewCourse` hiển thị đúng ảnh S3/local private.
+     - Cập nhật `CourseForm::FileUpload` lưu qua `CourseThumbnailStorage` (hoặc khóa không cho Admin ghi đè mất thumbnail Instructor khi không upload ảnh mới) để chấm dứt bug **xóa mất `courses.thumbnail = NULL` khi Save**.
+   - **Cần xác nhận:** Bạn có phê duyệt chỉnh sửa `app/Filament/Resources/Courses/{Pages/ViewCourse,Schemas/CourseForm}.php` (thuộc module Admin) theo hướng này không?
+
+2. **Course Publication Lifecycle sau khi Admin từ chối v1 (`CoursePolicy::updateAsInstructor`):**
+   - **Đề xuất:** Cho phép Giảng viên chỉnh sửa bản nháp khi `status === 'draft' && blocked_at === null && published_revision_id === null && !hasPendingSubmission` (tức cho phép sửa sau khi v1 bị từ chối để tạo v2 thực sự có nội dung mới, đồng thời vẫn khóa sửa trong lúc đang `pending` hoặc đã `published`), cập nhật `CourseBasicTest.php:171-175` và bổ sung test E2E sửa nội dung thật sau reject v1 → submit v2 → approve v2.
+   - **Cần xác nhận:** Bạn có phê duyệt mở quyền sửa sau khi bị từ chối v1 (và có cần mở quyền sửa bản nháp cho khóa đã `published` để gửi v2 hay chỉ sau khi bị `rejected`)?
+
+3. **Video Completion Integrity (90% Watch Gate):**
+   - Hiện tại hệ thống áp dụng **vị trí phát xa nhất ≥ 90%** (cho phép tua video) và kiểm tra dựa trên payload client gửi lên (đúng theo lựa chọn trước đó của bạn).
+   - **Cần xác nhận:** Bạn muốn **giữ nguyên** cơ chế hiện tại (thuận tiện demo/học linh hoạt), hay muốn nâng cấp sang **chống tua tắt (chỉ tính thời gian thực phát)** và/hoặc **xác thực thời lượng phía server** (cần lưu/kiểm tra `ffprobe` hoặc thời gian phiên phát trên server)?
+
+4. **Phối hợp với người phụ trách Payment/Admin:**
+   - Nối CTA đăng ký miễn phí & tạo `Order` trên `/courses/{slug}` (`Task 2.3` / `2.4`).
+   - Xử lý mâu thuẫn `role_permissions` (`orders.view-own` / `orders.pay-own` cho user đổi vai trò), bổ sung `throttle` + xác thực HMAC trước khi lưu `payment_notifications` tại `GET /payments/vnpay/ipn`, gắn `throttle:login` & `throttle` cho `/register`, và giới hạn `DemoWallet` về `['local', 'testing']`.
+
