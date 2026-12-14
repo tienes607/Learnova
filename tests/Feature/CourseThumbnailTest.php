@@ -189,7 +189,8 @@ test('unauthorized or out-of-scope thumbnail requests never touch thumbnail stor
     $this->actingAs($student)->get(route('instructor.courses.thumbnail', $course))->assertForbidden();
     $this->actingAs($lockedInstructor)
         ->get(route('instructor.courses.thumbnail', $course))
-        ->assertRedirect(route('filament.instructor.auth.login'));
+        ->assertRedirectToRoute('login')
+        ->assertSessionHasErrors(['email' => 'Tài khoản của bạn đã bị khóa.']);
     $this->assertGuest();
     $this->actingAs($otherInstructor)->get(route('instructor.courses.thumbnail', $course))->assertNotFound();
 

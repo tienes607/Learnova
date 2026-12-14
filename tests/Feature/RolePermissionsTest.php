@@ -37,10 +37,12 @@ test('revoking role assignment prevents an admin from changing roles or creating
 
 test('revoking the purchase history grant takes effect on the next HTTP request', function (): void {
     $student = User::factory()->create();
-    $this->actingAs($student)->get(route('orders.index'))->assertOk();
+    $this->actingAs($student)->get(route('home'))->assertOk()->assertSee('href="'.route('orders.index').'"', false);
+    $this->get(route('orders.index'))->assertOk();
 
     DB::table('role_permissions')->where('role', 'student')->where('permission', 'orders.view-own')->delete();
 
+    $this->get(route('home'))->assertOk()->assertDontSee('href="'.route('orders.index').'"', false);
     $this->get(route('orders.index'))->assertForbidden();
 });
 

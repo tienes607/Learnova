@@ -153,8 +153,8 @@ test('non instructor and locked accounts cannot create courses', function (strin
     if ($state === 'locked') {
         $this->actingAs($user)
             ->get(route('instructor.courses.create'))
-            ->assertRedirect(route('filament.instructor.auth.login'))
-            ->assertSessionHasErrors('email');
+            ->assertRedirectToRoute('login')
+            ->assertSessionHasErrors(['email' => 'Tài khoản của bạn đã bị khóa.']);
         $this->assertGuest();
 
         $this->actingAs($user)

@@ -41,6 +41,7 @@ test('placeholder instructor sections enforce rollout flag authentication and in
     $lockedInstructor = User::factory()->instructor()->locked()->create();
     $this->actingAs($lockedInstructor)
         ->get(route('instructor.dashboard'))
-        ->assertRedirect(route('filament.instructor.auth.login'));
+        ->assertRedirectToRoute('login')
+        ->assertSessionHasErrors(['email' => 'Tài khoản của bạn đã bị khóa.']);
     $this->assertGuest();
 });

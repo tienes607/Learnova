@@ -2,6 +2,7 @@
     $title = $title ?? 'Learnova';
     $activeNav = $activeNav ?? null;
     $resolvedUser = auth('web')->user();
+    $canViewPurchaseHistory = $resolvedUser?->can('viewPurchaseHistory', \App\Models\Order::class);
     $displayName = filled($resolvedUser?->name) ? trim((string) $resolvedUser->name) : null;
 
     $initials = $displayName !== null
@@ -76,6 +77,15 @@
                                     class="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                                 >
                                     Không gian giảng viên
+                                </a>
+                            @endif
+
+                            @if ($canViewPurchaseHistory)
+                                <a
+                                    href="{{ route('orders.index') }}"
+                                    class="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                >
+                                    Lịch sử mua hàng
                                 </a>
                             @endif
                         @endif
@@ -195,6 +205,15 @@
                     </a>
 
                     @if ($resolvedUser !== null)
+                        @if ($canViewPurchaseHistory)
+                            <a
+                                href="{{ route('orders.index') }}"
+                                class="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-ink hover:bg-canvas"
+                            >
+                                Lịch sử mua hàng
+                            </a>
+                        @endif
+
                         @if ($resolvedUser->role === 'instructor' && config('course-basic.enabled') === true)
                             <a
                                 href="{{ route('instructor.courses.index') }}"

@@ -71,7 +71,8 @@ test('lesson editor preview and private asset routes enforce feature flag auth o
     $this->actingAs($student)->get(route('instructor.courses.lessons.edit', [$course, $lesson]))->assertForbidden();
     $this->actingAs($lockedInstructor)
         ->get(route('instructor.courses.lessons.preview', [$course, $lesson]))
-        ->assertRedirect(route('filament.instructor.auth.login'));
+        ->assertRedirectToRoute('login')
+        ->assertSessionHasErrors(['email' => 'Tài khoản của bạn đã bị khóa.']);
     $this->assertGuest();
     $this->actingAs($otherCourse->instructor)->get(route('instructor.courses.lessons.edit', [$course, $lesson]))->assertNotFound();
     $this->actingAs($otherCourse->instructor)->get(route('instructor.courses.lessons.assets.show', [$course, $lesson, $asset]))->assertNotFound();

@@ -2,43 +2,19 @@
 
 namespace App\Http\Requests\Auth;
 
-use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Support\Str;
+use App\Http\Requests\LoginRequest as BaseLoginRequest;
 
-class LoginRequest extends FormRequest
+class LoginRequest extends BaseLoginRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
-    public function authorize(): bool
-    {
-        return true;
-    }
-
-    /**
-     * Prepare the data for validation.
-     */
-    protected function prepareForValidation(): void
-    {
-        $email = $this->input('email');
-
-        if (is_string($email)) {
-            $this->merge([
-                'email' => Str::lower(trim($email)),
-            ]);
-        }
-    }
-
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array<string, list<mixed>>
+     * @return array<string, list<string>>
      */
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
-            'password' => ['required', 'string'],
+            ...parent::rules(),
             'remember' => ['nullable', 'boolean'],
         ];
     }
@@ -51,9 +27,10 @@ class LoginRequest extends FormRequest
     public function messages(): array
     {
         return [
+            ...parent::messages(),
             'email.required' => 'Vui lòng nhập địa chỉ email.',
             'email.email' => 'Địa chỉ email không đúng định dạng.',
-            'password.required' => 'Vui lòng nhập mật khẩu.',
+            'email.max' => 'Địa chỉ email không được vượt quá 255 ký tự.',
         ];
     }
 }

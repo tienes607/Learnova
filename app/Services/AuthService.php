@@ -17,8 +17,6 @@ use Illuminate\Validation\ValidationException;
 
 class AuthService
 {
-    private const MAX_LOGIN_ATTEMPTS = 5;
-
     public function homeUrl(User $user): string
     {
         return route(match (true) {
@@ -191,7 +189,7 @@ class AuthService
      */
     private function ensureLoginIsNotRateLimited(string $throttleKey): void
     {
-        if (! RateLimiter::tooManyAttempts($throttleKey, self::MAX_LOGIN_ATTEMPTS)) {
+        if (! RateLimiter::tooManyAttempts($throttleKey, (int) config('auth.login_attempts_per_minute', 5))) {
             return;
         }
 

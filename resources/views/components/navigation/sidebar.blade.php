@@ -14,6 +14,7 @@
     $hasHomeRoute = \Illuminate\Support\Facades\Route::has('home');
     $hasLogoutRoute = \Illuminate\Support\Facades\Route::has('logout');
     $hasProfileRoute = \Illuminate\Support\Facades\Route::has('instructor.profile.edit');
+    $canViewFinances = $resolvedUser?->hasPermission('panel.instructor') && $resolvedUser->hasPermission('payouts.view-own');
 
     $navItems = [
         [
@@ -47,14 +48,14 @@
         [
             'key' => 'revenue',
             'label' => 'Báo cáo doanh thu',
-            'route' => 'instructor.revenue.index',
+            'route' => $canViewFinances ? 'filament.instructor.pages.instructor-cash-flow-history' : 'instructor.revenue.index',
             'pattern' => 'instructor.revenue.*',
             'icon' => 'revenue',
         ],
         [
             'key' => 'payouts',
             'label' => 'Số dư & chi trả',
-            'route' => 'instructor.payouts.index',
+            'route' => $canViewFinances ? 'filament.instructor.pages.instructor-revenue-overview' : 'instructor.payouts.index',
             'pattern' => 'instructor.payouts.*',
             'icon' => 'payouts',
         ],

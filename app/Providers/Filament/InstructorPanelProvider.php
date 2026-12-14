@@ -5,13 +5,16 @@ namespace App\Providers\Filament;
 use App\Filament\Instructor\Pages\InstructorCashFlowHistory;
 use App\Filament\Instructor\Pages\InstructorRevenueOverview;
 use App\Http\Middleware\EnsureUserIsActive;
+use App\Models\Course;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationItem;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -29,6 +32,7 @@ class InstructorPanelProvider extends PanelProvider
             ->id('instructor')
             ->path('instructor')
             ->spa(hasPrefetching: true)
+            ->spaUrlExceptions(fn (): array => [route('instructor.courses.index')])
             ->unsavedChangesAlerts()
             ->brandName('Learnova')
             ->login(fn (): RedirectResponse => to_route('login'))
@@ -38,6 +42,12 @@ class InstructorPanelProvider extends PanelProvider
             ->sidebarCollapsibleOnDesktop()
             ->navigationGroups([
                 'Tài chính',
+            ])
+            ->navigationItems([
+                NavigationItem::make('Khóa học của tôi')
+                    ->icon(Heroicon::OutlinedBookOpen)
+                    ->visible(fn (): bool => config('course-basic.enabled') === true && auth()->user()?->can('viewAnyAsInstructor', Course::class))
+                    ->url(fn (): string => route('instructor.courses.index')),
             ])
             ->pages([
                 InstructorRevenueOverview::class,

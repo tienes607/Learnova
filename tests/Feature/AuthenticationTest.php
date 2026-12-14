@@ -41,15 +41,33 @@ test('active non instructors log in without receiving instructor course authorin
     'admin' => ['admin', 'filament.admin.pages.admin-dashboard'],
 ]);
 
-test('login throttles repeated failed attempts for the same normalized email and ip while allowing a different identity', function (): void {
-    for ($attempt = 0; $attempt < 5; $attempt++) {
+test('the shared login rejects system-managed identity fields', function (): void {
+    $user = User::factory()->create(['password' => 'Correct-password!']);
+
+    $this->from(route('login'))->post(route('login.store'), [
+        'email' => $user->email,
+        'password' => 'Correct-password!',
+        'role' => 'instructor',
+        'status' => 'active',
+        'instructor_id' => $user->id,
+    ])->assertRedirectToRoute('login')
+        ->assertSessionHasErrors(['role', 'status', 'instructor_id'])
+        ->assertSessionMissing('_old_input.password');
+
+    $this->assertGuest();
+});
+
+test('login throttles repeated failed attempts for the same normalized email and ip while allowing a different identity', function (int $limit): void {
+    config(['auth.login_attempts_per_minute' => $limit]);
+
+    for ($attempt = 0; $attempt < $limit; $attempt++) {
         $this->from(route('login'))
             ->post(route('login.store'), [
                 'email' => $attempt % 2 === 0 ? 'Rate@example.test' : ' RATE@example.test ',
                 'password' => 'wrong-password',
             ])
             ->assertRedirect(route('login'))
-            ->assertSessionHasErrors('email');
+            ->assertSessionHasErrors(['email' => 'Email hoặc mật khẩu không đúng. Vui lòng nhập lại.']);
     }
 
     $this->followingRedirects()
@@ -63,7 +81,7 @@ test('login throttles repeated failed attempts for the same normalized email and
         ->post(route('login.store'), ['email' => 'different@example.test', 'password' => 'wrong-password'])
         ->assertOk()
         ->assertSee('Email hoặc mật khẩu không đúng.');
-});
+})->with([5, 2]);
 
 test('logout invalidates session data and csrf token and cannot be called with get', function (): void {
     $user = User::factory()->instructor()->create();
@@ -86,7 +104,7 @@ test('an instructor locked after login cannot use their existing course session'
 
     $this->actingAs($user)
         ->get(route('instructor.courses.create'))
-        ->assertRedirect(route('filament.instructor.auth.login'))
-        ->assertSessionHasErrors('email');
+        ->assertRedirectToRoute('login')
+        ->assertSessionHasErrors(['email' => 'Tài khoản của bạn đã bị khóa.']);
     $this->assertGuest();
 });

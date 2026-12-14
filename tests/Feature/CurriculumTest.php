@@ -37,7 +37,8 @@ test('curriculum page enforces feature flag authentication ownership and draft s
     $this->actingAs($admin)->get(route('instructor.courses.curriculum', $course))->assertForbidden();
     $this->actingAs($lockedInstructor)
         ->get(route('instructor.courses.curriculum', $course))
-        ->assertRedirect(route('filament.instructor.auth.login'));
+        ->assertRedirectToRoute('login')
+        ->assertSessionHasErrors(['email' => 'Tài khoản của bạn đã bị khóa.']);
     $this->assertGuest();
     $this->actingAs($otherInstructor)->get(route('instructor.courses.curriculum', $course))->assertNotFound();
 

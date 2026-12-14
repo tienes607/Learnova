@@ -38,8 +38,41 @@ test('course list enforces feature flag authentication and active instructor acc
     $lockedInstructor = User::factory()->instructor()->locked()->create();
     $this->actingAs($lockedInstructor)
         ->get(route('instructor.courses.index'))
-        ->assertRedirect(route('filament.instructor.auth.login'));
+        ->assertRedirectToRoute('login')
+        ->assertSessionHasErrors(['email' => 'Tài khoản của bạn đã bị khóa.']);
     $this->assertGuest();
+});
+
+test('instructors can switch between their finance panel and course studio when course management is enabled', function (): void {
+    $instructor = User::factory()->instructor()->create();
+    $overview = route('filament.instructor.pages.instructor-revenue-overview');
+    $courses = route('instructor.courses.index');
+
+    $this->actingAs($instructor)->get($overview)->assertOk()->assertSee('href="'.$courses.'"', false);
+    $this->get($courses)->assertOk()
+        ->assertSee('href="'.$overview.'"', false)
+        ->assertSee('href="'.route('filament.instructor.pages.instructor-cash-flow-history').'"', false);
+});
+
+test('the finance panel hides the course studio when course management is disabled', function (): void {
+    config(['course-basic.enabled' => false]);
+
+    $this->actingAs(User::factory()->instructor()->create())
+        ->get(route('filament.instructor.pages.instructor-revenue-overview'))
+        ->assertOk()
+        ->assertDontSee('href="'.route('instructor.courses.index').'"', false);
+});
+
+test('the course studio keeps its own section links when finance access is revoked', function (): void {
+    $instructor = User::factory()->instructor()->create();
+    DB::table('role_permissions')->where('role', 'instructor')->where('permission', 'payouts.view-own')->delete();
+
+    $this->actingAs($instructor)->get(route('instructor.courses.index'))
+        ->assertOk()
+        ->assertSee('href="'.route('instructor.revenue.index').'"', false)
+        ->assertSee('href="'.route('instructor.payouts.index').'"', false)
+        ->assertDontSee('href="'.route('filament.instructor.pages.instructor-revenue-overview').'"', false)
+        ->assertDontSee('href="'.route('filament.instructor.pages.instructor-cash-flow-history').'"', false);
 });
 
 test('instructor only sees their own non-deleted courses with correct edit link permissions', function (): void {
