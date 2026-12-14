@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /var/www
 COPY opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+COPY uploads.ini /usr/local/etc/php/conf.d/uploads.ini
 ADD release.tar.gz ./
 RUN chown -R www-data:www-data storage bootstrap/cache
 ENV APP_ENV=production APP_DEBUG=false

@@ -10,7 +10,7 @@ cleanup() {
 }
 trap cleanup EXIT
 cp "$1" "$context/release.tar.gz"
-cp docker/php/opcache.ini docker/nginx/conf.d/app.conf "$context/"
+cp docker/php/opcache.ini docker/php/uploads.ini docker/nginx/conf.d/app.conf "$context/"
 for component in app web; do
     docker build --file docker/Dockerfile.release --target "$component" --tag "learnova-$component:ci" "$context"
 done
@@ -19,6 +19,14 @@ docker network create "$network" >/dev/null
 docker run -d --name "$network-app" --network "$network" --network-alias app \
     -e "APP_KEY=base64:$(openssl rand -base64 32)" -e SESSION_DRIVER=array -e CACHE_STORE=array \
     learnova-app:ci >/dev/null
+docker exec "$network-app" php -r '
+    foreach (["upload_max_filesize" => "512M", "post_max_size" => "520M"] as $setting => $expected) {
+        if (ini_get($setting) !== $expected) {
+            fwrite(STDERR, "$setting must be $expected in the release image.\n");
+            exit(1);
+        }
+    }
+'
 docker run -d --name "$network-web" --network "$network" --network-alias web \
     -p 127.0.0.1::80 learnova-web:ci >/dev/null
 port=$(docker port "$network-web" 80/tcp | cut -d: -f2)

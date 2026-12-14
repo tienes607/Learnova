@@ -22,7 +22,7 @@ class CourseThumbnailStorage
             throw new InvalidArgumentException('Invalid instructor identity.');
         }
 
-        $path = Storage::disk($this->diskName())->putFile('course-thumbnails/'.$instructorId, $file);
+        $path = $this->disk()->putFile('course-thumbnails/'.$instructorId, $file);
 
         if (! is_string($path) || ! self::isManagedPath($path)) {
             throw new RuntimeException('Không thể lưu thumbnail với key hợp lệ.');
@@ -35,7 +35,7 @@ class CourseThumbnailStorage
     {
         $mime = $this->readableMime($path);
 
-        return Storage::disk($this->diskName())->response($path, null, [
+        return $this->disk()->response($path, null, [
             'Content-Type' => $mime,
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
@@ -50,7 +50,7 @@ class CourseThumbnailStorage
 
         $mime = $this->readableMime($path);
 
-        return Storage::disk($this->diskName())->temporaryUrl(
+        return $this->disk()->temporaryUrl(
             $path,
             now()->addSeconds($ttlSeconds),
             [
@@ -74,7 +74,7 @@ class CourseThumbnailStorage
     private function readableMime(string $path): string
     {
         abort_unless(self::isManagedPath($path), 404);
-        $disk = Storage::disk($this->diskName());
+        $disk = $this->disk();
         abort_unless($disk->exists($path), 404);
         $mime = $disk->mimeType($path);
         abort_unless(in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true), 404);
@@ -89,6 +89,18 @@ class CourseThumbnailStorage
 
     private function disk(): Filesystem
     {
-        return Storage::disk($this->diskName());
+        $diskName = $this->diskName();
+        $diskConfig = config('filesystems.disks.'.$diskName);
+
+        if (is_array($diskConfig) && ($diskConfig['driver'] ?? null) === 's3') {
+            $bucket = $diskConfig['bucket'] ?? null;
+            if (! is_string($bucket) || trim($bucket) === '') {
+                throw new RuntimeException(
+                    sprintf('Chưa cấu hình S3 bucket cho disk [%s]. Hãy thiết lập biến môi trường AWS_BUCKET.', $diskName)
+                );
+            }
+        }
+
+        return Storage::disk($diskName);
     }
 }

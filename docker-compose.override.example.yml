@@ -1,0 +1,21 @@
+# Copy to docker-compose.override.yml (gitignored) to authenticate local S3
+# via AWS IAM Identity Center (SSO) Profile without writing temporary keys to .env.
+#
+# Prerequisites on host:
+#   1. Configure profile [profile learnova-dev] in ~/.aws/config
+#   2. Run: aws sso login --profile learnova-dev
+#   3. Run: docker compose up -d app
+services:
+    app:
+        user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+        environment:
+            HOME: /home/aws-dev
+            COMPOSER_HOME: /tmp/composer
+            XDG_CONFIG_HOME: /tmp/config
+            XDG_CACHE_HOME: /tmp/cache
+            AWS_PROFILE: ${AWS_PROFILE:-learnova-dev}
+            AWS_CONFIG_FILE: /home/aws-dev/.aws/config
+            AWS_SDK_LOAD_CONFIG: "1"
+        volumes:
+            - ${HOME}/.aws/config:/home/aws-dev/.aws/config:ro
+            - ${HOME}/.aws/sso/cache:/home/aws-dev/.aws/sso/cache:ro

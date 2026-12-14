@@ -32,3 +32,4 @@ yarn-error.log
 /.php-cs-fixer.php
 .agents/AGENT_GUIDE.md
 .agents/rules/project-docs.md
+/docker-compose.override.yml

@@ -10,6 +10,7 @@ services:
         volumes:
             - .:/var/www
             - vendor_data:/var/www/vendor
+            - ./docker/php/uploads.ini:/usr/local/etc/php/conf.d/uploads.ini:ro
         networks:
             - learnova-network
 

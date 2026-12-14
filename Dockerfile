@@ -19,6 +19,7 @@ RUN apt-get update && apt-get install -y \
 RUN docker-php-ext-install pdo_mysql mbstring exif pcntl bcmath zip gd xml opcache intl
 
 COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
 
 # Trust only the bind-mounted Learnova repository
 RUN git config --system --add safe.directory /var/www
