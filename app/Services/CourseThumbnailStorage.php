@@ -4,10 +4,13 @@ namespace App\Services;
 
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Throwable;
 
 class CourseThumbnailStorage
 {
@@ -75,8 +78,21 @@ class CourseThumbnailStorage
     {
         abort_unless(self::isManagedPath($path), 404);
         $disk = $this->disk();
-        abort_unless($disk->exists($path), 404);
-        $mime = $disk->mimeType($path);
+
+        try {
+            abort_unless($disk->exists($path), 404);
+            $mime = $disk->mimeType($path);
+        } catch (HttpExceptionInterface $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            Log::warning('Course thumbnail storage read failed.', [
+                'disk' => $this->diskName(),
+                'exception' => $exception::class,
+            ]);
+
+            abort(503, 'Không thể tải ảnh đại diện khóa học lúc này.');
+        }
+
         abort_unless(in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true), 404);
 
         return $mime;

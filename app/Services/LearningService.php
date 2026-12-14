@@ -103,7 +103,7 @@ class LearningService
 
             $thumbnail = is_string($revision->thumbnail) && $revision->thumbnail !== ''
                 ? $revision->thumbnail
-                : $course->thumbnail;
+                : null;
 
             $items[] = [
                 'course' => $course,
@@ -530,7 +530,10 @@ class LearningService
                 if ($videoEnded && $durationSeconds !== null && $durationSeconds > 0) {
                     $recordedPosition = max($recordedPosition, min(86400, (int) floor($durationSeconds)));
                 } elseif ($watchedSeconds !== null && $watchedSeconds > 0) {
-                    $recordedPosition = max($recordedPosition, min(86400, (int) floor($watchedSeconds)));
+                    $boundedWatched = ($durationSeconds !== null && $durationSeconds > 0)
+                        ? min($watchedSeconds, $durationSeconds)
+                        : $watchedSeconds;
+                    $recordedPosition = max($recordedPosition, min(86400, (int) floor($boundedWatched)));
                 }
 
                 $progress->forceFill([

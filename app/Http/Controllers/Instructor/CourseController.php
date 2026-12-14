@@ -21,7 +21,9 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class CourseController extends Controller
 {
@@ -159,17 +161,29 @@ class CourseController extends Controller
 
         if ($videoAsset !== null) {
             if ($this->lessonAssets->isS3Disk($videoAsset->storage_disk)
-                && LessonAssetStorage::isManagedPath($videoAsset->object_key)
-                && $this->lessonAssets->exists($videoAsset->storage_disk, $videoAsset->object_key)) {
-                $videoPreviewUrl = $this->lessonAssets->temporaryUrl(
-                    $videoAsset->storage_disk,
-                    $videoAsset->object_key,
-                    $videoAsset->kind,
-                    $videoAsset->mime_type,
-                    $videoAsset->original_name,
-                    $videoAsset->object_version,
-                    download: false,
-                )['url'];
+                && LessonAssetStorage::isManagedPath($videoAsset->object_key)) {
+                try {
+                    if ($this->lessonAssets->exists($videoAsset->storage_disk, $videoAsset->object_key)) {
+                        $videoPreviewUrl = $this->lessonAssets->temporaryUrl(
+                            $videoAsset->storage_disk,
+                            $videoAsset->object_key,
+                            $videoAsset->kind,
+                            $videoAsset->mime_type,
+                            $videoAsset->original_name,
+                            $videoAsset->object_version,
+                            download: false,
+                        )['url'];
+                    }
+                } catch (Throwable $exception) {
+                    Log::warning('Instructor lesson preview S3 URL failed.', [
+                        'course_id' => $course->id,
+                        'lesson_id' => $lesson->id,
+                        'asset_id' => $videoAsset->id,
+                        'disk' => $videoAsset->storage_disk,
+                        'exception' => $exception::class,
+                    ]);
+                    $videoPreviewUrl = null;
+                }
             } else {
                 $videoPreviewUrl = route('instructor.courses.lessons.assets.show', [$course, $lesson, $videoAsset]);
             }

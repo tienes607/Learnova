@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 uses(DatabaseTransactions::class);
@@ -252,4 +253,21 @@ test('thumbnail storage validates managed keys mime types instructor identity an
         ->andReturn($mockDisk);
 
     expect($storage->temporaryUrl($validPath, 60))->toBe('https://s3.example.test/signed');
+});
+
+test('thumbnail storage returns 503 and logs safely when storage backend throws during read', function (): void {
+    $validPath = 'course-thumbnails/12/'.str_repeat('e', 40).'.png';
+    $mockDisk = Mockery::mock(FilesystemAdapter::class);
+    $mockDisk->shouldReceive('exists')->once()->with($validPath)->andThrow(new RuntimeException('Simulated S3 credential error'));
+
+    Storage::shouldReceive('disk')
+        ->with('course_thumbnails_s3')
+        ->andReturn($mockDisk);
+
+    try {
+        app(CourseThumbnailStorage::class)->stream($validPath);
+        $this->fail('Expected 503 HttpException was not thrown.');
+    } catch (HttpException $exception) {
+        expect($exception->getStatusCode())->toBe(503);
+    }
 });

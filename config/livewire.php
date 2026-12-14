@@ -134,7 +134,7 @@ return [
         'directory' => null,                                  // Example: 'tmp'                     | Default: 'livewire-tmp'
         'middleware' => null,                                 // Example: 'throttle:5,1'            | Default: 'throttle:60,1'
         'preview_mimes' => [                                  // Supported file types for temporary pre-signed file URLs...
-            'png', 'gif', 'bmp', 'svg', 'wav', 'mp4', 'webm',
+            'png', 'gif', 'bmp', 'wav', 'mp4', 'webm',
             'mov', 'avi', 'wmv', 'mp3', 'm4a', 'pdf',
             'jpg', 'jpeg', 'mpga', 'webp', 'wma',
         ],

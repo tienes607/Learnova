@@ -255,6 +255,16 @@ test('video lesson completion requires watching at least 90% or reaching video e
 
     expect($videoProgress->is_completed)->toBeTrue()
         ->and($videoProgress->last_position_seconds)->toBe(600);
+
+    // Draft course thumbnail must not produce a broken /learn/{slug}/thumbnail link on My Courses when revision thumbnail is null
+    $fx['course']->forceFill([
+        'thumbnail' => 'course-thumbnails/1/'.str_repeat('a', 40).'.png',
+    ])->saveOrFail();
+
+    $this->actingAs($student)
+        ->get(route('learning.index'))
+        ->assertOk()
+        ->assertDontSee(route('learning.courses.thumbnail', $fx['course']), false);
 });
 
 test('stale revision_id is rejected with 409 on both progress and complete without modifying DB', function (): void {
