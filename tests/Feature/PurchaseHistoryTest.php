@@ -33,11 +33,13 @@ test('students see their own order snapshots newest first with links to the corr
 
     $this->actingAs($student)->get(route('orders.index', ['user_id' => $other->user_id]))
         ->assertOk()
+        ->assertSee('data-theme="learnova"', false)
+        ->assertSee('<h1 id="purchase-history-title"', false)
         ->assertSeeInOrder([
             $newer->order_number, 'Chờ thanh toán', route('orders.payment.show', $newer->order_number),
             $older->order_number, $older->created_at->format('d/m/Y H:i'), 'Đã hết hạn', route('orders.payment.show', $older->order_number),
         ])
-        ->assertSee('Laravel <cơ bản>')->assertSee('379.000 ₫')
+        ->assertSee('Laravel <cơ bản>')->assertSee('379.000 ₫')->assertSeeText('Xem chi tiết')
         ->assertDontSee('Tên khóa học mới')->assertDontSee('650.000 ₫')->assertDontSee($other->order_number);
 
     $this->get(route('orders.payment.show', $older->order_number))->assertSee('Đã hết hạn')->assertSee($older->order_number);
@@ -77,11 +79,13 @@ test('students can reach older purchases on the following page', function (): vo
         ->assertSee($orders->last()->order_number)->assertDontSee($orders->first()->order_number);
     $this->get(route('orders.index', ['page' => 2]))->assertSee('Trang trước')
         ->assertSee($orders->first()->order_number)->assertDontSee($orders->last()->order_number);
+    $this->get(route('orders.index', ['page' => 3]))
+        ->assertSeeTextInOrder(['Trang này không có đơn hàng.', 'Về trang đầu']);
 });
 
 test('a student without purchases sees the empty history', function (): void {
     $this->actingAs(User::factory()->create())->get(route('orders.index'))
-        ->assertOk()->assertSee('Bạn chưa có đơn hàng nào.');
+        ->assertOk()->assertSeeTextInOrder(['Bạn chưa có đơn hàng nào.', 'Khám phá khóa học']);
 });
 
 test('guests must sign in to view purchase history', function (): void {

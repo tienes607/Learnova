@@ -119,6 +119,11 @@ jobs:
       - name: Install PHP dependencies
         run: |
           cp .env.example .env
+          # Placeholder bucket names only: tests fake the S3 disks, but storage services reject an empty bucket.
+          sed -i \
+            -e 's/^AWS_BUCKET=.*/AWS_BUCKET=learnova-ci-thumbnails/' \
+            -e 's/^AWS_LESSON_ASSETS_BUCKET=.*/AWS_LESSON_ASSETS_BUCKET=learnova-ci-lesson-assets/' \
+            .env
           composer install --prefer-dist --no-interaction --no-progress
           php artisan key:generate --no-interaction
 

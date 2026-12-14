@@ -50,7 +50,9 @@ test('the documented application tables and foreign keys are created', function 
         ->first(fn (array $foreignKey): bool => $foreignKey['columns'] === ['id', 'published_revision_id']);
 
     expect($foreignKeys)->toHaveCount(77)
-        ->and($columnCount)->toBe(348)
+        ->and($columnCount)->toBe(351)
+        ->and(Schema::hasColumns('revenue_allocations', ['disputed_at', 'fee_before_split']))->toBeTrue()
+        ->and(Schema::hasColumn('revenue_policies', 'gateway_fee_rate'))->toBeTrue()
         ->and(collect(Schema::getForeignKeys('payment_notifications'))->firstWhere('columns', ['payout_id'])['foreign_table'])->toBe('payouts')
         ->and(Schema::hasColumns('courses', ['published_revision_id', 'content_version']))->toBeTrue()
         ->and($publishedRevisionForeignKey)->not->toBeNull()

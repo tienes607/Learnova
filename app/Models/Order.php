@@ -70,13 +70,30 @@ class Order extends Model
         return $this->status === 'pending' && $this->expires_at <= $at;
     }
 
+    public function effectiveStatus(): string
+    {
+        return $this->isPastPaymentDeadline(now()) ? 'expired' : $this->status;
+    }
+
+    public function scopeWithEffectiveStatus(Builder $query, string $status): Builder
+    {
+        $at = now()->format($this->getDateFormat());
+
+        return match ($status) {
+            'pending' => $query->where('status', 'pending')->where('expires_at', '>', $at),
+            'expired' => $query->where(fn (Builder $orders): Builder => $orders->where('status', 'expired')
+                ->orWhere(fn (Builder $pending): Builder => $pending->where('status', 'pending')->where('expires_at', '<=', $at))),
+            default => $query->where('status', $status),
+        };
+    }
+
     public function statusLabel(): string
     {
-        return match ($this->status) {
+        return match ($this->effectiveStatus()) {
             'paid' => 'Đã thanh toán',
             'expired' => 'Đã hết hạn',
             'cancelled' => 'Đã hủy',
-            default => $this->isPastPaymentDeadline(now()) ? 'Đã hết hạn' : 'Chờ thanh toán',
+            default => 'Chờ thanh toán',
         };
     }
 

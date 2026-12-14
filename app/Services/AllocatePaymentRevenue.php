@@ -42,7 +42,7 @@ class AllocatePaymentRevenue
             'policy_id' => $policy->getKey(),
             'basis_amount' => $payment->amount,
             'instructor_rate' => $policy->instructor_rate,
-            ...RevenueSplit::calculate($payment->amount, $policy->instructor_rate),
+            ...RevenueSplit::forPolicy($payment->amount, $policy),
             'currency' => $payment->currency,
             'recognized_at' => $payment->verified_at,
             'eligible_at' => $payment->verified_at->addDays($policy->waiting_period_days),

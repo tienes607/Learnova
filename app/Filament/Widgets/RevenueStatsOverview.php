@@ -66,6 +66,10 @@ class RevenueStatsOverview extends StatsOverviewWidget
                 ->description('Số khóa học có ít nhất một giao dịch'),
             Stat::make('Giảng viên có doanh số', number_format($totals['instructor_count'], 0, ',', '.'))
                 ->description('Số giảng viên có khóa học bán được'),
+            Stat::make('Hoàn tiền ngoài hệ thống', $this->formatMoney($totals['external_refund_total']))
+                ->url(RevenueReportDetails::getUrl([...$period, 'type' => 'refunds'], panel: 'admin'))
+                ->description('Theo ngày đối soát. Các khoản này chưa từng được tính vào doanh thu.')
+                ->color('warning'),
         ];
     }
 

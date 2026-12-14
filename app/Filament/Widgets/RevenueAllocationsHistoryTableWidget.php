@@ -6,7 +6,14 @@ use App\Filament\Support\CashFlowHistoryFilters;
 use App\Models\Payment;
 use App\Models\Payout;
 use App\Models\RevenueAllocation;
+use App\Models\RevenuePolicy;
+use App\Services\ManageRevenueDisputes;
+use Brick\Math\BigDecimal;
 use Closure;
+use DomainException;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Textarea;
+use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
@@ -32,7 +39,8 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
                 ->withSum(['payoutItems as pending_amount' => $this->payoutItemsWithStatuses(Payout::OPEN_STATUSES)], 'amount')
                 ->withSum(['payoutItems as paid_amount' => $this->payoutItemsWithStatuses(['succeeded'])], 'amount')
                 ->with([
-                    'payment:id,order_id,provider_transaction_id',
+                    'policy:id,fee_rule',
+                    'payment:id,order_id,provider_transaction_id,environment',
                     'payment.order:id,course_title,order_number',
                 ])
                 ->when($instructorId === null, fn (Builder $query): Builder => $query->with([
@@ -53,9 +61,23 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
                     ->label('Khóa học')
                     ->wrap(),
                 TextColumn::make('basis_amount')
-                    ->label('Căn cứ tính')
+                    ->label('Thanh toán')
                     ->money('VND')
                     ->sortable(),
+                TextColumn::make('gateway_fee_amount')
+                    ->label('Phí cổng')
+                    ->money('VND')->placeholder('—')
+                    ->description(fn (RevenueAllocation $record): string => RevenuePolicy::FEE_RULES[$record->policy->fee_rule]),
+                TextColumn::make('split_base')
+                    ->label('Căn cứ tính')
+                    ->state(fn (RevenueAllocation $record): string => (string) BigDecimal::of($record->basis_amount)->minus($record->fee_before_split))
+                    ->money('VND'),
+                TextColumn::make('platform_net')
+                    ->label('Nền tảng sau phí')
+                    ->visible($instructorId === null)
+                    ->state(fn (RevenueAllocation $record): string => (string) BigDecimal::of($record->platform_amount)
+                        ->plus($record->fee_before_split)->minus($record->gateway_fee_amount ?? 0))
+                    ->money('VND'),
                 TextColumn::make('instructor_rate')
                     ->label('Tỷ lệ chia')
                     ->formatStateUsing(fn (string $state): string => rtrim(rtrim(number_format((float) $state * 100, 4, ',', '.'), '0'), ',').' %'),
@@ -74,8 +96,16 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
                 TextColumn::make('availability_status')
                     ->label('Thời gian chờ')
                     ->badge()
-                    ->state(fn (RevenueAllocation $record): string => $record->eligible_at->lte(now()) ? 'eligible' : 'held')
-                    ->formatStateUsing(fn (string $state): string => $state === 'eligible' ? 'Qua thời gian chờ' : 'Chưa đến hạn')
+                    ->state(fn (RevenueAllocation $record): string => match (true) {
+                        $record->disputed_at !== null => 'disputed',
+                        $record->eligible_at->lte(now()) => 'eligible',
+                        default => 'held',
+                    })
+                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                        'disputed' => 'Đang tranh chấp',
+                        'eligible' => 'Qua thời gian chờ',
+                        default => 'Chưa đến hạn',
+                    })
                     ->color(fn (string $state): string => $state === 'eligible' ? 'success' : 'warning'),
                 TextColumn::make('eligible_at')
                     ->label('Đủ điều kiện từ')
@@ -86,6 +116,7 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
                     ->dateTime('d/m/Y H:i', CashFlowHistoryFilters::TIMEZONE)
                     ->sortable(),
             ])
+            ->recordActions($instructorId === null ? [$this->disputeAction(true), $this->disputeAction(false)] : [])
             ->filters([
                 SelectFilter::make('payout_amount')
                     ->label('Tình hình chi trả')
@@ -93,10 +124,12 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
                     ->options([
                         'pending' => 'Có tiền chờ chi',
                         'paid' => 'Có tiền đã chi',
+                        'disputed' => 'Đang tranh chấp',
                     ])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                         'pending' => $query->whereHas('payoutItems', $this->payoutItemsWithStatuses(Payout::OPEN_STATUSES)),
                         'paid' => $query->whereHas('payoutItems', $this->payoutItemsWithStatuses(['succeeded'])),
+                        'disputed' => $query->whereNotNull('disputed_at'),
                         default => $query,
                     }),
             ], layout: FiltersLayout::AboveContent)
@@ -104,6 +137,26 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
             ->defaultSort('recognized_at', 'desc')
             ->paginated([10, 25, 50])
             ->emptyStateHeading('Chưa có khoản doanh thu được chia.');
+    }
+
+    private function disputeAction(bool $hold): Action
+    {
+        return Action::make($hold ? 'dispute' : 'resolveDispute')
+            ->label($hold ? 'Tạm giữ do tranh chấp' : 'Giải quyết tranh chấp')
+            ->color($hold ? 'warning' : 'success')
+            ->visible(fn (RevenueAllocation $record): bool => ($record->disputed_at === null) === $hold
+                && $record->payment->environment === Payment::revenueEnvironment())
+            ->modalDescription($hold ? 'Tạm ngừng chi trả khoản thu này, kể cả xác nhận lệnh đang chờ.'
+                : 'Tính lại số dư theo thời hạn và các điều chỉnh hiện có.')
+            ->schema([Textarea::make('reason')->label($hold ? 'Lý do tạm giữ' : 'Kết quả xử lý')->required()->trim()->maxLength(1000)])
+            ->action(function (RevenueAllocation $record, array $data, ManageRevenueDisputes $disputes) use ($hold): void {
+                try {
+                    $disputes->change(auth()->user(), $record, $hold, $data['reason']);
+                    Notification::make()->success()->title($hold ? 'Đã tạm giữ khoản thu.' : 'Đã giải quyết tranh chấp.')->send();
+                } catch (DomainException $exception) {
+                    Notification::make()->danger()->title($exception->getMessage())->send();
+                }
+            });
     }
 
     /** @param  list<string>  $statuses */

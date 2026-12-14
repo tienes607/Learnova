@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CourseRevisionController;
 use App\Http\Controllers\Instructor\CourseController;
 use App\Http\Controllers\Instructor\PlaceholderSectionController;
 use App\Http\Controllers\OrderController;
@@ -20,6 +21,11 @@ Route::get('/courses', [CatalogController::class, 'index'])->name('catalog.index
 Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumbnail'])->name('catalog.courses.thumbnail');
 Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->withTrashed()->name('catalog.courses.show');
 Route::post('/courses/{course:slug}/orders', [OrderController::class, 'store'])->withTrashed()->name('orders.store');
+
+Route::middleware('auth')->controller(CourseRevisionController::class)->group(function (): void {
+    Route::get('/revisions/{revision}/preview', 'preview')->name('revisions.preview');
+    Route::get('/revisions/{revision}/assets/{asset}', 'asset')->whereNumber('asset')->name('revisions.asset');
+});
 
 Route::post('/reviews/{review}/reports', [ReviewReportController::class, 'store'])
     ->middleware('auth')->name('reviews.reports.store');

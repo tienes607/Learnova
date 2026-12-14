@@ -1,9 +1,14 @@
 <?php
 
+use App\Filament\Pages\RevenueReportDetails;
 use App\Filament\Pages\VnpayPayments;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Filament\Support\PaymentDisplayStatus;
+use App\Filament\Support\RevenueReportMetrics;
+use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
+use App\Models\RevenuePolicy;
 use App\Models\User;
+use App\Services\AdminSystemStatsMetrics;
 use App\Services\AllocatePaymentRevenue;
 use App\Services\InstructorRevenueSummary;
 use App\Services\PublishRevenuePolicy;
@@ -22,6 +27,33 @@ beforeEach(function (): void {
     config(['services.vnpay.tmn_code' => 'TESTLN01', 'services.vnpay.hash_secret' => 'test-secret-key']);
     $this->travelTo('2050-03-01 01:00:00');
 });
+
+test('a verified sale stores the fee and rounds the split once per payment', function (string $rule, string $rate, int $fee, int $deduction, int $share, int $platform, string $net): void {
+    $admin = User::factory()->admin()->create();
+    app(PublishRevenuePolicy::class)->publish($admin, [
+        'effective_from' => '2050-03-01 00:00:00', 'instructor_share_pct' => 70, 'waiting_period_days' => 0,
+        'fee_rule' => $rule, 'gateway_fee_pct' => $rate,
+    ]);
+    $payment = vnpayAttempt(vnpayOrder());
+    $url = route('payments.vnpay.ipn', vnpayIpn($payment));
+    $this->getJson($url)->assertJsonPath('RspCode', '00');
+    $this->getJson($url)->assertJsonPath('RspCode', '02');
+    $allocation = $payment->allocation()->sole();
+    expect($allocation->basis_amount)->toBe('499005.00')
+        ->and((int) $allocation->gateway_fee_amount)->toBe($fee)
+        ->and((int) $allocation->fee_before_split)->toBe($deduction)
+        ->and((int) $allocation->instructor_amount)->toBe($share)
+        ->and((int) $allocation->platform_amount)->toBe($platform)
+        ->and(app(InstructorRevenueSummary::class)->calculate($allocation->instructor)['available'])->toBe((string) $share);
+
+    Livewire::actingAs($admin)->withoutLazyLoading()->test(RevenueAllocationsHistoryTableWidget::class)
+        ->assertSee(RevenuePolicy::FEE_RULES[$rule])
+        ->assertTableColumnStateSet('platform_net', $net, $allocation);
+})->with([
+    [RevenuePolicy::PLATFORM_FEE, '2', 9980, 0, 349304, 149701, '139721.00'],
+    [RevenuePolicy::SHARED_FEE, '2', 9980, 9980, 342318, 146707, '146707.00'],
+    [RevenuePolicy::SHARED_FEE, '0.0001', 0, 0, 349304, 149701, '149701.00'],
+]);
 
 test('an admin can allocate a settled payment once after filling a policy gap', function (bool $legacy): void {
     $admin = User::factory()->admin()->create();
@@ -181,6 +213,17 @@ test('an external refund requires a reference and releases checkout without gran
         ->assertActionHidden(TestAction::make('settle_late_payment')->table($payment))
         ->assertTableColumnStateSet('status', PaymentDisplayStatus::Refunded, $payment->refresh());
     Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertSee('RF-123');
+    $report = app(RevenueReportMetrics::class);
+    $from = now()->startOfDay();
+    $until = now()->endOfDay();
+    expect($report->summary($from, $until))->toMatchArray([
+        'payment_total' => 0.0, 'adjusted_total' => 0.0, 'external_refund_total' => 499005.0,
+    ]);
+    expect($report->trend($from, $until, 'day')['refunds'])->toBe([499005.0])
+        ->and($report->summary($from->copy()->subDay(), $from)['external_refund_total'])->toBe(0.0)
+        ->and(app(AdminSystemStatsMetrics::class)->getMetrics())->toMatchArray(['external_refund_count' => 1, 'external_refund_total' => '499005.00']);
+    $this->get(RevenueReportDetails::getUrl(['type' => 'refunds', 'from' => $from->toDateString(),
+        'until' => $until->format('Y-m-d H:i:s.u')], panel: 'admin'))->assertOk()->assertSee('RF-123')->assertSee($order->order_number);
     $this->getJson($request)->assertJsonPath('RspCode', '02');
     expect(fn () => $purchases->settleLatePayment($admin, $payment))->toThrow(DomainException::class)
         ->and(fn () => $purchases->recordExternalRefund($admin, $payment, 'RF-456'))->toThrow(DomainException::class)

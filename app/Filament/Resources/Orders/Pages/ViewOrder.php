@@ -32,6 +32,7 @@ class ViewOrder extends ViewRecord
             throw new HttpResponseException(redirect(OrderResource::getUrl('index')));
         }
 
+        $this->getRecord()->expireIfDue(now());
         $this->getRecord()->load([
             'buyer',
             'instructor',

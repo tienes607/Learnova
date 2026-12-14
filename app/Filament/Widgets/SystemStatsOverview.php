@@ -66,6 +66,10 @@ class SystemStatsOverview extends StatsOverviewWidget
                         'count' => $metrics['verified_payment_count'],
                         'amount' => $this->formatVnd($metrics['verified_payment_total']),
                     ],
+                    'Hoàn tiền ngoài hệ thống' => [
+                        'count' => $metrics['external_refund_count'],
+                        'amount' => $this->formatVnd($metrics['external_refund_total']),
+                    ],
                     'Điều chỉnh thủ công' => [
                         'count' => $metrics['manual_adjustment_count'],
                         'amount' => $this->formatVnd($metrics['manual_adjustment_total']),

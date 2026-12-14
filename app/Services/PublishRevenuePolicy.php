@@ -10,16 +10,24 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class PublishRevenuePolicy
 {
     /**
-     * @param  array{instructor_share_pct: string|int|float, waiting_period_days: string|int, effective_from: string, effective_to?: string|null}  $data
+     * @param  array{fee_rule?: string, gateway_fee_pct?: string|int|float, instructor_share_pct: string|int|float, waiting_period_days: string|int, effective_from: string, effective_to?: string|null}  $data
      */
     public function publish(User $approver, array $data): RevenuePolicy
     {
         Gate::forUser($approver)->authorize('create', RevenuePolicy::class);
+
+        $data += ['fee_rule' => RevenuePolicy::PLATFORM_FEE, 'gateway_fee_pct' => 0];
+        Validator::make($data, [
+            'fee_rule' => ['required', Rule::in(array_keys(RevenuePolicy::FEE_RULES))],
+            'gateway_fee_pct' => ['required', 'numeric', 'between:0,100', 'regex:'.RevenuePolicy::PERCENT_PATTERN],
+        ])->validate();
 
         $effectiveFrom = CarbonImmutable::parse($data['effective_from']);
         $effectiveTo = isset($data['effective_to']) ? CarbonImmutable::parse($data['effective_to']) : null;
@@ -57,13 +65,15 @@ class PublishRevenuePolicy
                 $previousPolicy->forceFill(['effective_to' => $effectiveFrom])->save();
             }
 
+            $shared = $data['fee_rule'] === RevenuePolicy::SHARED_FEE;
             $policy = new RevenuePolicy;
             $policy->forceFill([
                 'version' => ($latestVersion?->version ?? 0) + 1,
                 'instructor_rate' => $instructorRate,
-                'basis_rule' => 'net_paid_before_gateway_fee',
-                'fee_bearer' => 'platform',
-                'fee_rule' => 'platform_absorbs_gateway_fee',
+                'basis_rule' => $shared ? 'net_paid_after_gateway_fee' : 'net_paid_before_gateway_fee',
+                'fee_bearer' => $shared ? 'shared' : 'platform',
+                'fee_rule' => $data['fee_rule'],
+                'gateway_fee_rate' => (string) BigDecimal::of($data['gateway_fee_pct'])->dividedBy(100, 6),
                 'rounding_rule' => 'half_up_instructor_remainder_platform',
                 'waiting_period_days' => $data['waiting_period_days'],
                 'eligibility_basis' => 'payment_verified_at',

@@ -47,7 +47,7 @@ class RevenueReportDetails extends Page implements HasTable
         abort_if(Validator::make($filters, [
             'from' => ['required', 'date_format:Y-m-d'],
             'until' => ['required', 'date_format:Y-m-d H:i:s.u', 'after_or_equal:from'],
-            'type' => ['sometimes', 'required', 'in:all,payments,adjustments'],
+            'type' => ['sometimes', 'required', 'in:all,payments,adjustments,refunds'],
         ])->fails(), 404);
 
         $this->from = $filters['from'];
@@ -76,6 +76,7 @@ class RevenueReportDetails extends Page implements HasTable
             ->heading(match ($this->type) {
                 'payments' => 'Giao dịch thành công đã xác minh',
                 'adjustments' => 'Hoàn tiền và điều chỉnh',
+                'refunds' => 'Hoàn tiền ngoài hệ thống',
                 default => 'Thanh toán và điều chỉnh trong kỳ',
             })
             ->records(fn (int $page, int $recordsPerPage): LengthAwarePaginator => app(RevenueReportMetrics::class)
@@ -87,6 +88,7 @@ class RevenueReportDetails extends Page implements HasTable
                 TextColumn::make('occurred_at')->label('Thời điểm ghi nhận')->dateTime('d/m/Y H:i'),
                 TextColumn::make('kind')->label('Loại')->badge()->formatStateUsing(fn (string $state): string => match ($state) {
                     'payment' => 'Thanh toán',
+                    'external_refund' => 'Hoàn tiền ngoài hệ thống',
                     'reversal' => 'Đảo điều chỉnh',
                     default => 'Điều chỉnh thủ công',
                 }),
@@ -96,7 +98,7 @@ class RevenueReportDetails extends Page implements HasTable
                 TextColumn::make('course_title')->label('Khóa học')->wrap(),
                 TextColumn::make('provider_transaction_id')->label('Mã giao dịch')->placeholder('—'),
                 TextColumn::make('amount')->label('Số tiền')->money('VND'),
-                TextColumn::make('reason')->label('Lý do điều chỉnh')->wrap()->placeholder('—')->hidden($this->type === 'payments'),
+                TextColumn::make('reason')->label('Lý do điều chỉnh / Mã hoàn tiền')->wrap()->placeholder('—')->hidden($this->type === 'payments'),
             ])
             ->paginated([10, 25, 50])
             ->emptyStateHeading('Không có giao dịch hoặc điều chỉnh phù hợp trong kỳ này.');

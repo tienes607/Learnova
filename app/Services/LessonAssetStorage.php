@@ -6,6 +6,7 @@ use App\Models\LessonAsset;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Filesystem\LocalFilesystemAdapter;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LessonAssetStorage
@@ -175,6 +177,34 @@ class LessonAssetStorage
             'url' => $url,
             'expires_at' => $expiresAt,
         ];
+    }
+
+    /** @param array<string, mixed> $file */
+    public function streamRevisionFile(int $courseId, array $file): StreamedResponse|BinaryFileResponse|Response
+    {
+        $path = $file['object_key'] ?? '';
+        if (($file['kind'] ?? '') === 'document' && ($file['storage_disk'] ?? '') === 'local'
+            && preg_match('/\Ademo\/learnova-v2\/([a-f0-9]{64})\.txt\z/', $path, $matches)
+            && $matches[1] === ($file['sha256'] ?? null)) {
+            $disk = Storage::disk('local');
+            abort_unless($disk->exists($path), 404);
+
+            return $disk->response($path, 'bai-tap.txt', [
+                'Content-Type' => 'text/plain; charset=utf-8',
+                'Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        abort_unless(str_starts_with($path, 'lesson-assets/'.$courseId.'/'), 404);
+        $asset = (new LessonAsset)->forceFill($file + ['mime_type' => '', 'original_name' => basename($path)]);
+        $response = $this->stream($asset);
+        $disk = Storage::disk($asset->storage_disk);
+        if ($asset->kind === 'video' && $disk instanceof LocalFilesystemAdapter) {
+            return new BinaryFileResponse($disk->path($path), headers: $response->headers->all(), public: false);
+        }
+
+        return $response;
     }
 
     public function stream(LessonAsset $asset, ?Request $request = null): StreamedResponse|Response

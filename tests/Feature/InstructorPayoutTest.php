@@ -8,6 +8,7 @@ use App\Filament\Resources\Revenue\Pages\ViewInstructorBalance;
 use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Filament\Resources\Revenue\PayoutResource;
 use App\Filament\Widgets\PayoutHistoryTableWidget;
+use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
 use App\Models\DemoWallet;
 use App\Models\Payout;
 use App\Models\User;
@@ -15,6 +16,7 @@ use App\Notifications\PayoutConfirmationCode;
 use App\Services\InstructorPayoutAccount;
 use App\Services\InstructorRevenueSummary;
 use App\Services\ManageInstructorPayouts;
+use App\Services\ManageRevenueDisputes;
 use App\Services\UserAccountGovernance;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Select;
@@ -540,6 +542,40 @@ test('inconsistent settlement amounts hide the balance and prevent new reservati
     'payment differs from order' => ['Payment', ['amount' => 6]],
     'order differs from payment and allocation' => ['Order', ['list_price' => 6, 'amount' => 6]],
 ]);
+
+test('only admins can hold and release an allocation and an open transfer cannot settle during a dispute', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $admin = $fixture['Admin'];
+    $instructor = $fixture['Instructor'];
+    $allocation = $fixture['RevenueAllocation'];
+    $service = app(ManageInstructorPayouts::class);
+    $summary = app(InstructorRevenueSummary::class);
+    $payout = $service->create($admin, $instructor, instructorPayoutData());
+    $service->sendConfirmationCode($admin, $payout);
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+    expect(fn () => app(ManageRevenueDisputes::class)->change($instructor, $allocation, true, 'Test'))
+        ->toThrow(AuthorizationException::class);
+
+    $page = Livewire::actingAs($admin)->withoutLazyLoading()->test(RevenueAllocationsHistoryTableWidget::class)
+        ->callAction(TestAction::make('dispute')->table($allocation), ['reason' => 'Đang kiểm tra'])
+        ->assertHasNoActionErrors()->assertTableColumnStateSet('availability_status', 'disputed', $allocation->refresh());
+    expect($summary->calculate($instructor))->toMatchArray(['earned' => '4', 'available' => '0', 'pending_payout' => '2']);
+    expect(fn () => $service->create($admin, $instructor, instructorPayoutData('1')))->toThrow(DomainException::class)
+        ->and(fn () => $service->confirm($admin, $payout, 'HOLD', instructorPayoutReceipt(), $code))->toThrow(DomainException::class, 'đủ điều kiện');
+
+    $second = instructorPayoutFixture();
+    foreach (['Course', 'Order', 'RevenueAllocation'] as $model) {
+        $second[$model]->forceFill(['instructor_id' => $instructor->id])->saveOrFail();
+    }
+    expect($summary->calculate($instructor)['available'])->toBe('4');
+
+    $page->callAction(TestAction::make('resolveDispute')->table($allocation), ['reason' => 'Đã kiểm tra'])
+        ->assertHasNoActionErrors();
+    expect($summary->calculate($instructor)['available'])->toBe('6');
+    $this->assertDatabaseHas('audit_logs', ['allocation_id' => $allocation->id, 'actor_id' => $admin->id, 'action' => 'revenue.disputed']);
+    $this->assertDatabaseHas('audit_logs', ['allocation_id' => $allocation->id, 'reason' => 'Đã kiểm tra', 'action' => 'revenue.dispute_resolved']);
+});
 
 test('an open transfer cannot be confirmed after the original payment amount changes', function (): void {
     Notification::fake();

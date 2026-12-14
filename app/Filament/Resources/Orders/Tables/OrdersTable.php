@@ -45,6 +45,7 @@ class OrdersTable
                     ->sortable(),
 
                 TextColumn::make('status')
+                    ->state(fn (Order $record): string => $record->effectiveStatus())
                     ->label('Trạng thái đơn hàng')
                     ->badge()
                     ->color(fn (string $state): string => match ($state) {
@@ -90,6 +91,8 @@ class OrdersTable
             ])
             ->filters([
                 SelectFilter::make('status')
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                        ? $query->withEffectiveStatus($data['value']) : $query)
                     ->label('Trạng thái đơn hàng')
                     ->options([
                         'pending' => 'Chờ thanh toán',

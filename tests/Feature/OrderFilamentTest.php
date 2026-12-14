@@ -272,3 +272,24 @@ test('orders are read only for an admin in Filament', function () {
         ->and(OrderResource::canDelete($order))->toBeFalse()
         ->and(OrderResource::canDeleteAny())->toBeFalse();
 });
+
+test('overdue orders appear as expired before the scheduled update without failing a payment', function (): void {
+    $this->freezeSecond();
+    $course = publishedCourseForOrder('Lịch sử');
+    $order = Order::factory()->forCourse($course, User::factory()->create())->create();
+    $payment = Payment::factory()->forOrder($order)->create(['status' => 'processing']);
+    $this->travel(60)->minutes();
+    $current = Order::factory()->forCourse($course, User::factory()->create())->create();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ListOrders::class)
+        ->assertTableColumnStateSet('status', 'expired', $order)
+        ->set('activeTab', 'pending')->assertCanNotSeeTableRecords([$order])
+        ->set('activeTab', 'expired')->assertCanSeeTableRecords([$order])
+        ->set('activeTab', 'all')->filterTable('status', 'expired')
+        ->assertCanSeeTableRecords([$order])->assertCanNotSeeTableRecords([$current]);
+
+    $this->artisan('orders:expire')->assertSuccessful();
+    expect($order->refresh()->status)->toBe('expired')
+        ->and($payment->refresh()->status)->toBe('processing')
+        ->and($current->refresh()->status)->toBe('pending');
+});
