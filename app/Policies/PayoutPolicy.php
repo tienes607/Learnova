@@ -32,11 +32,13 @@ class PayoutPolicy
 
     public function confirm(User $user, Payout $payout): bool
     {
-        return $this->cancel($user, $payout) && $user->id === $payout->created_by;
+        return $this->viewAny($user) && $payout->environment === $this->summary->environment()
+            && $user->id === $payout->created_by;
     }
 
     public function cancel(User $user, Payout $payout): bool
     {
-        return $this->viewAny($user) && $payout->environment === $this->summary->environment();
+        return $this->viewAny($user) && $payout->environment === $this->summary->environment()
+            && $payout->paysDemoWallet();
     }
 }

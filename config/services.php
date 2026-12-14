@@ -32,6 +32,7 @@ return [
         'tmn_code' => env('VNPAY_TMN_CODE'),
         'hash_secret' => env('VNPAY_HASH_SECRET'),
         'callback_base_url' => env('VNPAY_CALLBACK_BASE_URL'),
+        'query_ip_address' => env('VNPAY_QUERY_IP_ADDRESS', '127.0.0.1'),
     ],
 
     'payouts' => [

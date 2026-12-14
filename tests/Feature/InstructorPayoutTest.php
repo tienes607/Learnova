@@ -378,13 +378,14 @@ test('a legacy transfer can be settled only when its recorded recipient matches 
     unset($legacy['registration_id']);
     $payout->forceFill(['destination_snapshot' => $legacy])->saveOrFail();
 
+    $service->requestBankReconciliation($admin, $payout);
     $service->sendConfirmationCode($admin, $payout);
     $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
     $registered = $instructor->payout_account;
     $instructor->forceFill(['payout_account' => [...$registered, 'account_number' => '0099']])->saveOrFail();
     expect(fn () => $service->confirm($admin, $payout, 'LEGACY-01', instructorPayoutReceipt(), $code))
         ->toThrow(DomainException::class, 'Cần đối soát');
-    expect($payout->refresh()->status)->toBe('requested');
+    expect($payout->refresh()->status)->toBe('unknown');
 
     $instructor->forceFill(['payout_account' => $registered])->saveOrFail();
     $service->confirm($admin, $payout, 'LEGACY-01', instructorPayoutReceipt(), $code);
@@ -405,6 +406,7 @@ test('the source account dropdown includes accounts from successful payouts in t
 
     $openForm()->assertMountedActionModalDontSee('SOURCE-01')
         ->assertMountedActionModalSee('Chưa có tài khoản chuyển tiền.');
+    $service->startBankTransfer($admin, $payout);
     $service->sendConfirmationCode($admin, $payout);
     $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
     $service->confirm($admin, $payout, 'BANK-SOURCE', instructorPayoutReceipt(), $code);
@@ -552,6 +554,7 @@ test('only admins can hold and release an allocation and an open transfer cannot
     $service = app(ManageInstructorPayouts::class);
     $summary = app(InstructorRevenueSummary::class);
     $payout = $service->create($admin, $instructor, instructorPayoutData());
+    $service->startBankTransfer($admin, $payout);
     $service->sendConfirmationCode($admin, $payout);
     $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
     expect(fn () => app(ManageRevenueDisputes::class)->change($instructor, $allocation, true, 'Test'))
@@ -583,13 +586,14 @@ test('an open transfer cannot be confirmed after the original payment amount cha
     $admin = $fixture['Admin'];
     $service = app(ManageInstructorPayouts::class);
     $payout = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $service->startBankTransfer($admin, $payout);
     $service->sendConfirmationCode($admin, $payout);
     $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
     $fixture['Payment']->forceFill(['amount' => 6])->saveOrFail();
 
     expect(fn () => $service->confirm($admin, $payout, 'INVALID-AMOUNT', instructorPayoutReceipt(), $code))
         ->toThrow(DomainException::class, 'đủ điều kiện');
-    $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'requested', 'paid_at' => null]);
+    $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'processing', 'paid_at' => null]);
     $this->assertDatabaseMissing('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.confirmed']);
 });
 
@@ -603,6 +607,11 @@ test('the creator confirms a transfer with an emailed code and receipt and the l
     $payout = $service->create($admin, $instructor, instructorPayoutData());
 
     $page = Livewire::test(ViewPayout::class, ['record' => $payout->id])
+        ->assertActionHidden('send_confirmation_code')
+        ->assertActionHidden('confirm_payout')
+        ->assertActionHidden('cancel_payout')
+        ->callAction('start_bank_transfer')
+        ->assertActionHidden('start_bank_transfer')
         ->callAction('send_confirmation_code')
         ->assertNotified('Đã gửi mã xác nhận qua email.');
 
@@ -615,7 +624,7 @@ test('the creator confirms a transfer with an emailed code and receipt and the l
         ->callMountedAction()
         ->assertNotified('Mã xác nhận sai hoặc đã hết hạn.');
 
-    expect($payout->refresh()->status)->toBe('requested');
+    expect($payout->refresh()->status)->toBe('processing');
 
     $page->set('mountedActions.0.data.code', $notice->code)
         ->callMountedAction()
@@ -647,10 +656,90 @@ test('the creator confirms a transfer with an emailed code and receipt and the l
         ->and($balance['available'])->toBe('2');
 
     expect(fn () => $service->cancel($admin, $payout, 'Ngân hàng báo lỗi'))
-        ->toThrow(DomainException::class, 'đã được xử lý');
+        ->toThrow(AuthorizationException::class);
+});
+
+test('an interrupted bank transfer stays reserved across sessions and cannot be restarted or cancelled by another admin', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $admin = $fixture['Admin'];
+    $other = User::factory()->admin()->create();
+    $instructor = $fixture['Instructor'];
+    $service = app(ManageInstructorPayouts::class);
+    $payout = $service->create($admin, $instructor, instructorPayoutData('4'));
+
+    expect(fn () => $service->cancel($other, $payout, 'Chưa chuyển'))->toThrow(AuthorizationException::class)
+        ->and(fn () => $service->startBankTransfer($other, $payout))->toThrow(AuthorizationException::class)
+        ->and(fn () => $service->sendConfirmationCode($admin, $payout))->toThrow(DomainException::class, 'bắt đầu chuyển khoản');
+    $service->startBankTransfer($admin, $payout);
+    $this->assertDatabaseHas('audit_logs', [
+        'payout_id' => $payout->id, 'actor_id' => $admin->id, 'action' => 'payout.approved',
+        'from_status' => 'requested', 'to_status' => 'processing',
+    ]);
+    $this->travel(2)->days();
+    Livewire::actingAs($other)->test(ViewPayout::class, ['record' => $payout->id])
+        ->assertSeeText('Không chuyển tiền lần nữa')
+        ->assertActionHidden('start_bank_transfer')
+        ->assertActionHidden('request_bank_reconciliation')
+        ->assertActionHidden('cancel_payout')
+        ->assertActionHidden('cancel_after_bank_review');
+
+    expect(fn () => $service->startBankTransfer($admin, $payout))->toThrow(DomainException::class)
+        ->and(fn () => $service->cancel($other, $payout, 'Chưa chuyển'))->toThrow(AuthorizationException::class)
+        ->and(fn () => $service->cancel($admin, $payout, 'Chưa chuyển'))->toThrow(AuthorizationException::class)
+        ->and(fn () => $service->sendConfirmationCode($admin, $payout, forCancellation: true))->toThrow(DomainException::class)
+        ->and(fn () => $service->create($other, $instructor, instructorPayoutData('4')))->toThrow(DomainException::class, 'vượt số dư');
+    Notification::assertNothingSent();
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor))
+        ->toMatchArray(['pending_payout' => '4', 'available' => '0', 'paid' => '0']);
+
+    Livewire::actingAs($admin)->test(ViewPayout::class, ['record' => $payout->id])
+        ->callAction('request_bank_reconciliation')
+        ->assertSeeText('Nếu ngân hàng chưa xác nhận kết quả cuối cùng, giữ nguyên lệnh.')
+        ->assertActionHidden('start_bank_transfer');
+    $this->assertDatabaseHas('audit_logs', [
+        'payout_id' => $payout->id, 'action' => 'payout.reconciliation_requested',
+        'from_status' => 'processing', 'to_status' => 'unknown',
+    ]);
+    expect(fn () => $service->cancelAfterBankReview($other, $payout, 'Sai lệnh', true, '123456'))->toThrow(AuthorizationException::class);
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor)['available'])->toBe('0');
+
+    $service->sendConfirmationCode($admin, $payout);
+    $confirmation = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+    expect(fn () => $service->cancelAfterBankReview($admin, $payout, 'Sai mã', true, $confirmation))
+        ->toThrow(DomainException::class, 'Mã xác nhận sai');
+    $service->sendConfirmationCode($admin, $payout, forCancellation: true);
+    $cancellation = Notification::sent($admin, PayoutConfirmationCode::class)->last()->code;
+    $service->confirm($admin, $payout, 'BANK-RECOVERED', instructorPayoutReceipt(), $confirmation);
+    expect(fn () => $service->cancelAfterBankReview($admin, $payout, 'Tab cũ', true, $cancellation))
+        ->toThrow(DomainException::class, 'đang đối soát');
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor))
+        ->toMatchArray(['pending_payout' => '0', 'available' => '0', 'paid' => '4']);
+    $this->assertDatabaseMissing('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.cancelled']);
+});
+
+test('a bank review requires explicit verification and cannot release a transfer with a recorded reference', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $admin = $fixture['Admin'];
+    $service = app(ManageInstructorPayouts::class);
+    $payout = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $service->requestBankReconciliation($admin, $payout);
+    Livewire::actingAs($admin)->test(ViewPayout::class, ['record' => $payout->id])
+        ->callAction('cancel_after_bank_review', data: [])
+        ->assertHasActionErrors(['verified_unpaid', 'reason', 'code']);
+    $service->sendConfirmationCode($admin, $payout, forCancellation: true);
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+    expect(fn () => $service->cancelAfterBankReview($admin, $payout, 'Chưa rõ', false, $code))->toThrow(DomainException::class)
+        ->and(fn () => $service->cancelAfterBankReview($admin, $payout, ' ', true, $code))->toThrow(DomainException::class);
+
+    $payout->fresh()->forceFill(['external_reference' => 'RECORDED'])->saveOrFail();
+    expect(fn () => $service->cancelAfterBankReview($admin, $payout, 'Chưa chi', true, $code))->toThrow(DomainException::class);
+    $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'unknown']);
 });
 
 test('cancelling a failed bank transfer makes the reserved amount available again', function (): void {
+    Notification::fake();
     $fixture = instructorPayoutFixture();
     $admin = $fixture['Admin'];
     $instructor = $fixture['Instructor'];
@@ -663,10 +752,26 @@ test('cancelling a failed bank transfer makes the reserved amount available agai
         ->assertSee('Đang chờ số dư khả dụng')
         ->assertActionHidden('create_payout');
 
-    Livewire::test(ViewPayout::class, ['record' => $payout->id])
-        ->callAction('cancel_payout', data: ['reason' => 'Ngân hàng từ chối giao dịch.'])
+    $page = Livewire::test(ViewPayout::class, ['record' => $payout->id])
+        ->callAction('start_bank_transfer')
+        ->callAction('request_bank_reconciliation')
+        ->assertActionHidden('cancel_payout')
+        ->mountAction('cancel_after_bank_review')
+        ->assertMountedActionModalSee($payout->payout_number)
+        ->assertMountedActionModalSee('SOURCE-01')
+        ->callAction(TestAction::make('send_cancellation_code')->schemaComponent('code'))
+        ->assertNotified('Đã gửi mã hủy lệnh qua email.');
+    $notice = Notification::sent($admin, PayoutConfirmationCode::class)->sole();
+    expect($notice->forCancellation)->toBeTrue();
+    expect($notice->toMail($admin)->subject)->toBe('Mã hủy lệnh chi trả '.$payout->payout_number);
+    $page->setActionData(['reason' => 'Ngân hàng từ chối giao dịch.', 'verified_unpaid' => true, 'code' => $notice->code])
+        ->callMountedAction()
         ->assertHasNoActionErrors()
         ->assertNotified('Đã hủy lệnh và giải phóng số dư đang giữ.');
+    $this->assertDatabaseHas('audit_logs', [
+        'payout_id' => $payout->id, 'actor_id' => $admin->id, 'action' => 'payout.cancelled',
+        'from_status' => 'unknown', 'to_status' => 'cancelled', 'reason' => 'Ngân hàng từ chối giao dịch.',
+    ]);
 
     expect($payout->refresh()->status)->toBe('cancelled')
         ->and($payout->failure_reason)->toBe('Ngân hàng từ chối giao dịch.')
@@ -689,6 +794,8 @@ test('the same bank reference cannot complete two payouts for the same source ac
     $first = $service->create($admin, $instructor, instructorPayoutData());
     $second = $service->create($admin, $instructor, instructorPayoutData());
 
+    $service->startBankTransfer($admin, $first);
+    $service->startBankTransfer($admin, $second);
     $service->sendConfirmationCode($admin, $first);
     $firstCode = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
     $service->confirm($admin, $first, 'SAME-BANK-REFERENCE', instructorPayoutReceipt(), $firstCode);
@@ -698,7 +805,7 @@ test('the same bank reference cannot complete two payouts for the same source ac
     expect(fn () => $service->confirm($admin, $second, 'SAME-BANK-REFERENCE', instructorPayoutReceipt(), $secondCode))
         ->toThrow(DomainException::class, 'Mã giao dịch đã được ghi nhận');
 
-    expect($second->refresh()->status)->toBe('requested')
+    expect($second->refresh()->status)->toBe('processing')
         ->and(Storage::disk('local')->allFiles('payout-evidence/'.$second->id))->toBe([]);
     Storage::disk('local')->assertExists($first->refresh()->evidence_key);
     $this->assertDatabaseMissing('audit_logs', ['payout_id' => $second->id, 'action' => 'payout.confirmed']);
@@ -722,6 +829,7 @@ test('a confirmation code expires after ten minutes and a newly issued code can 
     $admin = $fixture['Admin'];
     $service = app(ManageInstructorPayouts::class);
     $payout = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $service->startBankTransfer($admin, $payout);
     $service->sendConfirmationCode($admin, $payout);
     $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
 
@@ -729,7 +837,7 @@ test('a confirmation code expires after ten minutes and a newly issued code can 
     expect(fn () => $service->confirm($admin, $payout, 'BANK-001', instructorPayoutReceipt(), $code))
         ->toThrow(DomainException::class, 'Mã xác nhận sai hoặc đã hết hạn.');
 
-    $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'requested', 'evidence_key' => null, 'paid_at' => null]);
+    $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'processing', 'evidence_key' => null, 'paid_at' => null]);
     $this->assertDatabaseMissing('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.confirmed']);
     expect(Storage::disk('local')->allFiles('payout-evidence/'.$payout->id))->toBe([]);
 
@@ -746,6 +854,8 @@ test('requests for payout codes are limited per admin and resume after one minut
     $service = app(ManageInstructorPayouts::class);
     $first = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
     $second = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $service->startBankTransfer($admin, $first);
+    $service->startBankTransfer($admin, $second);
     for ($attempt = 0; $attempt < 3; $attempt++) {
         $service->sendConfirmationCode($admin, $first);
     }
@@ -766,13 +876,15 @@ test('a code issued for one payout cannot confirm another reservation by the sam
     $service = app(ManageInstructorPayouts::class);
     $first = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
     $second = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $service->startBankTransfer($admin, $first);
+    $service->startBankTransfer($admin, $second);
     $service->sendConfirmationCode($admin, $first);
     $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
 
     expect(fn () => $service->confirm($admin, $second, 'BANK-002', instructorPayoutReceipt(), $code))
         ->toThrow(DomainException::class, 'Mã xác nhận sai hoặc đã hết hạn.');
 
-    $this->assertDatabaseHas('payouts', ['id' => $second->id, 'status' => 'requested', 'external_reference' => null]);
+    $this->assertDatabaseHas('payouts', ['id' => $second->id, 'status' => 'processing', 'external_reference' => null]);
     $this->assertDatabaseMissing('audit_logs', ['payout_id' => $second->id, 'action' => 'payout.confirmed']);
     expect(Storage::disk('local')->allFiles('payout-evidence/'.$second->id))->toBe([]);
 });

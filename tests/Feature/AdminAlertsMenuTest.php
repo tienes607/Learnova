@@ -1,5 +1,6 @@
 <?php
 
+use App\Filament\Widgets\AlertsGovernanceWidget;
 use App\Models\User;
 use App\Services\AdminDashboardNavigationMetrics;
 use Filament\Support\Colors\Color;
@@ -82,6 +83,16 @@ test('pending alerts are grouped by type with the latest first and show the loca
             ->and($summary->parentNode->hasAttribute('open'))->toBeFalse()
             ->and($xpath->query('.//*[contains(@class, "fi-color-notification")]', $summary)->length)->toBe(1);
     }
+});
+
+test('a bank transfer in progress remains visible with a duplicate transfer warning', function (): void {
+    $payout = modelFixture('Payout')['root'];
+    $payout->forceFill(['status' => 'processing', 'approved_at' => now()])->saveOrFail();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test('admin-alert-list')
+        ->assertSeeText($payout->payout_number)->assertSeeText('Không chuyển tiền lần nữa.');
+    Livewire::test(AlertsGovernanceWidget::class)
+        ->assertSeeText($payout->payout_number)->assertSeeText('Cần đối soát, không chuyển lại');
 });
 
 test('each group keeps its full count and other groups stay visible when paging', function () {

@@ -59,11 +59,11 @@ class AllocatePaymentRevenue
             $payment = Payment::query()->lockForUpdate()->findOrFail($payment->getKey());
 
             if ($payment->environment !== Payment::revenueEnvironment() || $payment->reconciliation_status !== 'required'
-                || $payment->verification_source !== 'ipn' || $payment->allocation()->lockForUpdate()->first(['id']) !== null) {
+                || ! $payment->hasVerifiedGatewayResult() || $payment->allocation()->lockForUpdate()->first(['id']) !== null) {
                 throw new DomainException('Giao dịch không đủ điều kiện phân bổ doanh thu.');
             }
 
-            $payment->provider_paid_at ??= $this->verifiedIpnDate($payment);
+            $payment->provider_paid_at ??= $this->verifiedPaymentDate($payment);
             $allocation = $this->record($order, $payment);
             if ($allocation === null) {
                 throw new DomainException('Chưa có chính sách hiệu lực tại thời điểm thanh toán.');
@@ -95,12 +95,13 @@ class AllocatePaymentRevenue
         }, attempts: 3);
     }
 
-    public function verifiedIpnDate(Payment $payment): CarbonImmutable
+    public function verifiedPaymentDate(Payment $payment): CarbonImmutable
     {
+        $source = $payment->verification_source === 'query' ? 'Truy vấn VNPAY' : 'IPN VNPAY';
         $notification = $payment->notifications()
             ->where('provider', 'vnpay')->where('environment', $payment->environment)
             ->where('merchant_account', $payment->merchant_account)
-            ->where('source', 'ipn')->where('verification_status', 'valid')->where('processing_status', 'applied')
+            ->where('source', $payment->verification_source)->where('verification_status', 'valid')->where('processing_status', 'applied')
             ->where('payload->vnp_ResponseCode', '00')->where('payload->vnp_TransactionStatus', '00')
             ->oldest('processed_at')->oldest('id')->first();
         $fields = $notification?->payload ?? [];
@@ -110,10 +111,10 @@ class AllocatePaymentRevenue
             || ($fields['vnp_CurrCode'] ?? 'VND') !== $payment->currency
             || ltrim($fields['vnp_TransactionNo'] ?? '', '0') !== $payment->provider_transaction_id
             || ($fields['vnp_Amount'] ?? null) !== str_replace('.', '', $payment->amount)) {
-            throw new DomainException('IPN VNPAY đã lưu không khớp với giao dịch.');
+            throw new DomainException($source.' đã lưu không khớp với giao dịch.');
         }
 
         return $this->gateway->paymentDate($fields['vnp_PayDate'] ?? null)
-            ?? throw new DomainException('Không xác định được thời điểm thanh toán từ IPN VNPAY đã xác minh.');
+            ?? throw new DomainException('Không xác định được thời điểm thanh toán từ '.$source.' đã xác minh.');
     }
 }
