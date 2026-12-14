@@ -57,6 +57,23 @@ class Course extends Model
         );
     }
 
+    public static function formatVnd(?string $amount): string
+    {
+        if ($amount === null) {
+            return '';
+        }
+
+        $integerPart = explode('.', trim($amount))[0];
+
+        if ($integerPart === '' || $integerPart === '0') {
+            return 'Miễn phí';
+        }
+
+        $formatted = (string) preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $integerPart);
+
+        return $formatted.' ₫';
+    }
+
     public function instructor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'instructor_id', 'id');

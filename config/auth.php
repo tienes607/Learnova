@@ -3,6 +3,8 @@
 use App\Models\User;
 
 return [
+    'login_attempts_per_minute' => 5,
+
     'defaults' => [
         'guard' => env('AUTH_GUARD', 'web'),
         'passwords' => env('AUTH_PASSWORD_BROKER', 'users'),
