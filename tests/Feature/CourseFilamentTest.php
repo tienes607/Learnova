@@ -4,6 +4,7 @@ use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\Pages\ListCourses;
 use App\Filament\Resources\Courses\Pages\ViewCourse;
+use App\Livewire\Instructor\Curriculum;
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Course;
@@ -18,9 +19,11 @@ use App\Notifications\CourseApprovedNotification;
 use App\Notifications\CourseRejectedNotification;
 use App\Policies\CoursePolicy;
 use App\Services\CourseGovernance;
+use App\Services\CoursePublicationValidator;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 uses(DatabaseTransactions::class);
@@ -335,7 +338,10 @@ test('admin approving pending submission auto-publishes course and records audit
         'status' => 'draft',
         'price' => 500000,
     ]);
-    $revision = CourseRevision::factory()->for($course)->create();
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $revision = CourseRevision::factory()->for($course)->create([
+        'content_snapshot' => app(CourseGovernance::class)->buildContentSnapshot($course),
+    ]);
     $submission = new CourseSubmission;
     $submission->forceFill([
         'course_id' => $course->id,
@@ -433,6 +439,15 @@ test('approve and reject fail cleanly when course or pending submission no longe
         ->toThrow(InvalidArgumentException::class, 'Khóa học không còn tồn tại hoặc đã thay đổi.')
         ->and(fn () => $governance->reject($admin, $course, 'Ly do'))
         ->toThrow(InvalidArgumentException::class, 'Khóa học không còn tồn tại hoặc đã thay đổi.');
+
+    $pending = $course->submissions()->forceCreate([
+        'revision_id' => CourseRevision::factory()->for($course)->create()->id,
+        'submitted_by' => $course->instructor_id, 'status' => 'pending', 'submitted_at' => now(),
+    ]);
+    $course->delete();
+    expect(fn () => $governance->approve($admin, $course, $pending))
+        ->toThrow(InvalidArgumentException::class, 'Khóa học không còn tồn tại hoặc đã thay đổi.');
+    $this->assertDatabaseHas('course_submissions', ['id' => $pending->id, 'status' => 'pending']);
 });
 
 test('a stale approval cannot publish a rejected submission or approve the replacement submission', function (): void {
@@ -473,27 +488,20 @@ test('invalid course prices leave both the previous price and audit trail intact
     'sale at list price' => ['sale_price', '1000', 'lt'],
 ]);
 
-test('publish validates curriculum content and creates revision snapshot when ready', function () {
+test('only a complete instructor submission can be approved and republished', function (): void {
+    config(['course-basic.enabled' => true]);
+    Storage::fake('local');
     $admin = User::factory()->admin()->create();
     $course = Course::factory()->create(['status' => 'draft', 'price' => 200000]);
+    $service = app(CourseGovernance::class);
 
-    // Missing sections
-    Livewire::actingAs($admin)
-        ->test(ListCourses::class)
-        ->callTableAction('publish', $course);
+    Livewire::actingAs($course->instructor)->test(Curriculum::class, ['course' => $course])
+        ->call('submitForReview')->assertHasErrors('submission');
 
-    expect($course->fresh()->status)->toBe('draft');
-
-    // Section without lessons
     $section = Section::factory()->for($course)->create(['order_index' => 1]);
+    Livewire::test(Curriculum::class, ['course' => $course])
+        ->call('submitForReview')->assertHasErrors('submission');
 
-    Livewire::actingAs($admin)
-        ->test(ListCourses::class)
-        ->callTableAction('publish', $course);
-
-    expect($course->fresh()->status)->toBe('draft');
-
-    // Video lesson without video asset
     $videoLesson = Lesson::factory()->for($section)->create([
         'course_id' => $course->id,
         'media_type' => 'video',
@@ -501,19 +509,20 @@ test('publish validates curriculum content and creates revision snapshot when re
         'order_index' => 1,
     ]);
 
-    Livewire::actingAs($admin)
-        ->test(ListCourses::class)
-        ->callTableAction('publish', $course);
+    Livewire::test(Curriculum::class, ['course' => $course])
+        ->call('submitForReview')->assertHasErrors('submission')
+        ->assertSee('Khóa học chưa đủ điều kiện xuất bản do thiếu nội dung bài học.');
+    $this->assertDatabaseMissing('course_revisions', ['course_id' => $course->id]);
+    $this->assertDatabaseMissing('audit_logs', ['course_id' => $course->id]);
 
-    expect($course->fresh()->status)->toBe('draft');
-
-    // Attach valid video asset
+    $path = 'lesson-assets/'.$course->id.'/video/'.str_repeat('a', 40).'.mp4';
+    Storage::disk('local')->put($path, str_repeat('v', 1024));
     $asset = new LessonAsset;
     $asset->forceFill([
         'lesson_id' => $videoLesson->id,
         'kind' => 'video',
         'storage_disk' => 'local',
-        'object_key' => 'videos/lesson-1.mp4',
+        'object_key' => $path,
         'original_name' => 'lesson-1.mp4',
         'mime_type' => 'video/mp4',
         'size_bytes' => 1024,
@@ -521,16 +530,168 @@ test('publish validates curriculum content and creates revision snapshot when re
         'order_index' => 1,
     ])->save();
 
-    Livewire::actingAs($admin)
-        ->test(ListCourses::class)
-        ->callTableAction('publish', $course)
-        ->assertHasNoTableActionErrors();
+    Livewire::actingAs($admin)->test(ListCourses::class)->assertTableActionHidden('publish', $course);
+    expect(fn () => $service->publish($admin, $course))->toThrow(InvalidArgumentException::class);
 
-    $published = $course->fresh();
+    Livewire::actingAs($course->instructor)->test(Curriculum::class, ['course' => $course])
+        ->assertSee('Gửi duyệt')->call('submitForReview')->assertRedirectToRoute('instructor.courses.index');
+    $submission = $course->submissions()->sole();
+    $this->assertDatabaseHas('course_submissions', ['id' => $submission->id, 'status' => 'pending', 'submitted_by' => $course->instructor_id]);
+    $this->assertDatabaseHas('audit_logs', ['course_id' => $course->id, 'action' => 'course.submitted', 'submission_id' => $submission->id]);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'draft', 'published_revision_id' => null]);
+    expect(fn () => $service->publish($admin, $course))->toThrow(InvalidArgumentException::class);
 
+    Livewire::actingAs($admin)->test(ListCourses::class)
+        ->assertTableActionHidden('publish', $course)
+        ->callTableAction('approve', $course)->assertNotified('Đã duyệt khóa học.');
+    $published = $course->refresh();
     expect($published->status)->toBe('published')
-        ->and($published->published_revision_id)->not->toBeNull()
+        ->and($published->published_revision_id)->toBe($submission->revision_id)
         ->and($published->published_at)->not->toBeNull();
+
+    $service->unpublish($admin, $course);
+    $course->update(['title' => 'Tên nháp chưa duyệt']);
+    $section->update(['title' => 'Chương nháp chưa duyệt']);
+    Livewire::test(ViewCourse::class, ['record' => $course->id])
+        ->assertSee($submission->revision->title)
+        ->assertDontSee('Chương nháp chưa duyệt')
+        ->callAction('publishCourse')->assertNotified('Xuất bản khóa học thành công.');
+
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'published', 'published_revision_id' => $submission->revision_id]);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'course.published', 'from_status' => 'unpublished', 'submission_id' => $submission->id]);
+    expect($course->revisions()->count())->toBe(1);
+
+    $unpublished = $service->unpublish($admin, $course);
+    Storage::disk('local')->delete($path);
+    Livewire::test(ListCourses::class)->callTableAction('publish', $unpublished)
+        ->assertNotified('Khóa học chưa đủ điều kiện xuất bản do thiếu nội dung bài học.');
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'unpublished', 'published_revision_id' => $submission->revision_id]);
+    expect($course->auditLogs()->where('action', 'course.published')->count())->toBe(2);
+});
+
+test('publication checks whole VND prices without rounding large discounts', function (): void {
+    $validator = app(CoursePublicationValidator::class);
+    $course = Course::factory()->make(['currency' => 'VND', 'price' => '99999999999999999', 'sale_price' => '99999999999999998']);
+    $validator->assertValidPricing($course);
+
+    $course->sale_price = $course->price;
+    expect(fn () => $validator->assertValidPricing($course))->toThrow(InvalidArgumentException::class, 'Giá khuyến mãi khóa học không hợp lệ.');
+    $course->price = '200000.50';
+    expect(fn () => $validator->assertValidPricing($course))->toThrow(InvalidArgumentException::class, 'Giá khóa học không hợp lệ.');
+});
+
+test('an invalid submitted revision never replaces the public course even if the draft is ready', function (array $sections): void {
+    Storage::fake('local');
+    Notification::fake();
+    $course = Course::factory()->create();
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $public = CourseRevision::factory()->for($course)->create();
+    $course->forceFill(['published_revision_id' => $public->id, 'status' => 'published'])->save();
+    $revision = CourseRevision::factory()->for($course)->create(['content_snapshot' => ['sections' => $sections]]);
+    $submission = $course->submissions()->forceCreate([
+        'revision_id' => $revision->id, 'submitted_by' => $course->instructor_id,
+        'status' => 'pending', 'submitted_at' => now(),
+    ]);
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ListCourses::class)
+        ->callTableAction('approve', $course)
+        ->assertNotified('Khóa học chưa đủ điều kiện xuất bản do thiếu nội dung bài học.');
+
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'published', 'published_revision_id' => $public->id]);
+    $this->assertDatabaseHas('course_submissions', ['id' => $submission->id, 'status' => 'pending', 'reviewed_by' => null, 'reviewed_at' => null]);
+    $this->assertDatabaseMissing('audit_logs', ['submission_id' => $submission->id]);
+    Notification::assertNothingSent();
+})->with([
+    'empty course' => [[]],
+    'empty section' => [[['lessons' => []]]],
+    'malformed lessons' => [[['lessons' => 'invalid']]],
+    'empty lesson after valid lesson' => [[['lessons' => [['media_type' => 'text', 'content' => 'Học PHP'], []]]]],
+    'empty HTML' => [[['lessons' => [['media_type' => 'text', 'content' => '<p>&nbsp;<br></p>']]]]],
+    'unknown media' => [[['lessons' => [['media_type' => 'audio', 'content' => 'test']]]]],
+    'document only' => [[['lessons' => [['media_type' => 'video', 'assets' => [['kind' => 'document']]]]]]],
+    'missing video file' => [[['lessons' => [['media_type' => 'video', 'assets' => [
+        ['kind' => 'video', 'storage_disk' => 'local', 'object_key' => 'missing.mp4', 'size_bytes' => 1024],
+    ]]]]]],
+]);
+
+test('a reviewer locked after opening the course cannot approve or reject it', function (): void {
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create();
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $service = app(CourseGovernance::class);
+    $pending = $service->submit($course->instructor, $course, 1);
+    User::query()->whereKey($admin->id)->update(['status' => 'locked']);
+    Notification::fake();
+
+    expect(fn () => $service->approve($admin, $course, $pending))
+        ->toThrow(InvalidArgumentException::class, 'Chỉ quản trị viên đang hoạt động mới được phép thực thi.')
+        ->and(fn () => $service->reject($admin, $course, 'Cần sửa lại.', $pending))
+        ->toThrow(InvalidArgumentException::class, 'Chỉ quản trị viên đang hoạt động mới được phép thực thi.');
+
+    $this->assertDatabaseHas('course_submissions', ['id' => $pending->id, 'status' => 'pending', 'reviewed_by' => null]);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'draft', 'published_revision_id' => null]);
+    $this->assertDatabaseMissing('audit_logs', ['submission_id' => $pending->id, 'actor_id' => $admin->id]);
+    Notification::assertNothingSent();
+});
+
+test('a stale list confirmation cannot review a replacement submission', function (string $action): void {
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create();
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $service = app(CourseGovernance::class);
+    $original = $service->submit($course->instructor, $course, 1);
+    $page = Livewire::actingAs($admin)->test(ListCourses::class)->mountTableAction($action, $course);
+    $service->reject($admin, $course, 'Chỉnh lại tiêu đề.', $original);
+    $course->update(['title' => 'Tiêu đề mới']);
+    $replacement = $service->submit($course->instructor, $course, 1);
+    Notification::fake();
+
+    if ($action === 'reject') {
+        $page->setTableActionData(['reason' => 'Lý do cho bản cũ']);
+    }
+    $page->callMountedTableAction()->assertNotified('Khóa học không còn tồn tại hoặc đã thay đổi.');
+
+    $this->assertDatabaseHas('course_submissions', ['id' => $replacement->id, 'status' => 'pending', 'reviewed_by' => null]);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'draft']);
+    Notification::assertNothingSent();
+})->with(['approve', 'reject']);
+
+test('an old republish confirmation cannot publish a different approved version', function (): void {
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create();
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $service = app(CourseGovernance::class);
+    $service->approve($admin, $course, $service->submit($course->instructor, $course, 1));
+    $course = $service->unpublish($admin, $course);
+    $page = Livewire::actingAs($admin)->test(ListCourses::class)->mountTableAction('publish', $course);
+    $course->update(['title' => 'Nội dung phiên bản 2']);
+    $next = $service->submit($course->instructor, $course, 1);
+    $service->approve($admin, $course, $next);
+    $service->unpublish($admin, $course);
+
+    $page->callMountedTableAction()->assertNotified('Khóa học không còn tồn tại hoặc đã thay đổi.');
+
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'unpublished', 'published_revision_id' => $next->revision_id]);
+});
+
+test('republication requires approval of the exact stored revision and never removes a block', function (): void {
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create();
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $service = app(CourseGovernance::class);
+    $submission = $service->submit($course->instructor, $course, 1);
+    $service->reject($admin, $course, 'Bổ sung bài tập.', $submission);
+    $course->forceFill(['status' => 'unpublished', 'published_revision_id' => $submission->revision_id])->save();
+
+    Livewire::actingAs($admin)->test(ListCourses::class)->assertTableActionHidden('publish', $course);
+    expect(fn () => $service->publish($admin, $course))->toThrow(InvalidArgumentException::class);
+    $course->update(['title' => 'Bản cập nhật']);
+    $next = $service->submit($course->instructor, $course, 1);
+    $course->forceFill(['blocked_at' => now(), 'blocked_by' => $admin->id, 'block_reason' => 'Vi phạm'])->save();
+    expect(fn () => $service->approve($admin, $course, $next))->toThrow(InvalidArgumentException::class);
+    $this->assertDatabaseHas('course_submissions', ['id' => $next->id, 'status' => 'pending']);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'unpublished', 'blocked_by' => $admin->id]);
+    $this->assertDatabaseMissing('audit_logs', ['course_id' => $course->id, 'action' => 'course.published']);
 });
 
 test('admin can unpublish a published course with reason while preserving student enrollments', function () {
@@ -664,7 +825,11 @@ test('approving pending course notifies instructor via database and mail channel
         'status' => 'draft',
         'price' => 450000,
     ]);
-    $revision = CourseRevision::factory()->for($course)->create();
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $revision = CourseRevision::factory()->for($course)->create([
+        'title' => 'Tên phiên bản được duyệt',
+        'content_snapshot' => app(CourseGovernance::class)->buildContentSnapshot($course),
+    ]);
     $submission = new CourseSubmission;
     $submission->forceFill([
         'course_id' => $course->id,
@@ -681,9 +846,11 @@ test('approving pending course notifies instructor via database and mail channel
     Notification::assertSentTo(
         $instructor,
         CourseApprovedNotification::class,
-        function (CourseApprovedNotification $notification, array $channels) use ($course, $submission): bool {
+        function (CourseApprovedNotification $notification, array $channels) use ($course, $submission, $instructor): bool {
             return $channels === ['database', 'mail']
                 && $notification->course->id === $course->id
+                && $notification->toMail($instructor)->subject === 'Khóa học đã được duyệt: Tên phiên bản được duyệt'
+                && $notification->toArray($instructor)['course_title'] === 'Tên phiên bản được duyệt'
                 && $notification->submission->id === $submission->id;
         },
     );
@@ -696,7 +863,7 @@ test('rejecting pending course persists feedback notification and notifies instr
         'title' => 'Rejected Notification Course',
         'status' => 'draft',
     ]);
-    $revision = CourseRevision::factory()->for($course)->create();
+    $revision = CourseRevision::factory()->for($course)->create(['title' => 'Tên phiên bản bị từ chối']);
     $submission = new CourseSubmission;
     $submission->forceFill([
         'course_id' => $course->id,
@@ -713,6 +880,7 @@ test('rejecting pending course persists feedback notification and notifies instr
     expect($dbNotification)->not->toBeNull()
         ->and($dbNotification->type)->toBe(CourseRejectedNotification::class)
         ->and($dbNotification->data['course_id'])->toBe($course->id)
+        ->and($dbNotification->data['course_title'])->toBe('Tên phiên bản bị từ chối')
         ->and($dbNotification->data['status'])->toBe('rejected')
         ->and($dbNotification->data['reason'])->toBe('Can bo sung bai tap thuc hanh');
 });
@@ -726,6 +894,10 @@ test('the admin previews and approves the submitted revision even after the draf
     ]]];
     $revision = CourseRevision::factory()->for($course)->create(['title' => 'Phiên bản đã gửi', 'content_snapshot' => $snapshot]);
     $submitted = $course->submissions()->forceCreate(['revision_id' => $revision->id, 'submitted_by' => $course->instructor_id, 'status' => 'pending', 'submitted_at' => now()]);
+    Livewire::actingAs(User::factory()->admin()->create())->test(ListCourses::class)
+        ->mountTableAction('approve', $course)
+        ->assertMountedActionModalSee(['Phiên bản đã gửi', 'Chương đã gửi', 'Nội dung đã gửi'])
+        ->assertMountedActionModalDontSee($section->title);
     $page = Livewire::actingAs(User::factory()->admin()->create())->test(ViewCourse::class, ['record' => $course->id])
         ->assertSee('Phiên bản đã gửi')->assertSee('Chương đã gửi')->assertSee('Nội dung đã gửi')->assertDontSee($section->title);
 

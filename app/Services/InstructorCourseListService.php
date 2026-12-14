@@ -22,6 +22,7 @@ class InstructorCourseListService
             ->with([
                 'category:id,name',
                 'latestSubmission:course_submissions.id,course_submissions.course_id,course_submissions.status,course_submissions.reason,course_submissions.submitted_at',
+                'pendingSubmission:course_submissions.id,course_submissions.course_id',
             ])
             ->withCount([
                 'revisions',

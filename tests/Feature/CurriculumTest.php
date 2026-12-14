@@ -7,7 +7,9 @@ use App\Models\Lesson;
 use App\Models\LessonAsset;
 use App\Models\Section;
 use App\Models\User;
+use App\Services\CourseGovernance;
 use App\Services\CourseSectionService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -69,6 +71,78 @@ test('curriculum page enforces feature flag authentication ownership and draft s
     $this->actingAs($course->instructor)
         ->get(route('instructor.courses.curriculum', $course))
         ->assertForbidden();
+});
+
+test('instructors can correct a rejected submission and send a new revision without losing feedback', function (): void {
+    $course = Course::factory()->free()->create();
+    $section = Section::factory()->for($course)->create(['title' => 'Chương cũ']);
+    Lesson::factory()->for($section)->create();
+    Section::factory()->for($course)->create(['order_index' => 2, 'archived_at' => now()]);
+    $service = app(CourseGovernance::class);
+    $original = $service->submit($course->instructor, $course, 1);
+    $this->actingAs($course->instructor)->get(route('instructor.courses.edit', $course))->assertForbidden();
+    $service->reject(User::factory()->admin()->create(), $course, '  Sửa tên chương.  ', $original);
+    $this->get(route('instructor.courses.edit', $course))->assertSee('Sửa tên chương.');
+
+    Livewire::test(Curriculum::class, ['course' => $course])
+        ->assertSee('Sửa tên chương.')
+        ->call('submitForReview')->assertHasErrors('submission')
+        ->call('openEditSectionModal', $section->id)->set('sectionTitle', 'Chương đã chỉnh sửa')
+        ->call('saveSection')->call('submitForReview')->assertRedirectToRoute('instructor.courses.index');
+
+    $next = $course->pendingSubmission()->firstOrFail();
+    expect($next->revision->version_no)->toBe(2)
+        ->and($next->revision->source_edit_version)->toBe(2)
+        ->and($next->revision->content_snapshot['sections'])->toHaveCount(1)
+        ->and($next->revision->content_snapshot['sections'][0]['title'])->toBe('Chương đã chỉnh sửa');
+    expect($original->revision->content_snapshot['sections'][0]['title'])->toBe('Chương cũ');
+    $this->assertDatabaseHas('course_submissions', ['id' => $original->id, 'status' => 'rejected', 'reason' => 'Sửa tên chương.']);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'course.rejected', 'submission_id' => $original->id, 'reason' => 'Sửa tên chương.']);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'draft', 'published_revision_id' => null]);
+});
+
+test('edits and a rejected update leave the approved course available to students', function (): void {
+    $course = Course::factory()->create(['title' => 'Phiên bản công khai']);
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $admin = User::factory()->admin()->create();
+    $service = app(CourseGovernance::class);
+    $original = $service->submit($course->instructor, $course, 1);
+    $service->approve($admin, $course, $original);
+
+    $this->actingAs($course->instructor)->get(route('instructor.courses.index'))
+        ->assertSee(route('instructor.courses.edit', $course));
+    $this->put(route('instructor.courses.update', $course), [
+        'title' => 'Bản chỉnh sửa chưa công khai', 'category_id' => $course->category_id,
+        'price' => '499000', 'content_version' => 1,
+    ])->assertRedirectToRoute('instructor.courses.edit', $course);
+    Livewire::test(Curriculum::class, ['course' => $course])
+        ->call('submitForReview')->assertRedirectToRoute('instructor.courses.index');
+    $update = $course->pendingSubmission()->firstOrFail();
+    $this->get(route('catalog.courses.show', $course->slug))
+        ->assertSee('Phiên bản công khai')->assertDontSee('Bản chỉnh sửa chưa công khai');
+
+    $service->reject($admin, $course, 'Cần sửa mô tả.', $update);
+
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'published', 'published_revision_id' => $original->revision_id]);
+    $this->get(route('instructor.courses.curriculum', $course))->assertSee('Cần sửa mô tả.');
+});
+
+test('submission rejects stale edits, unsaved ordering and attempts by another instructor', function (): void {
+    $course = Course::factory()->create();
+    $first = Section::factory()->for($course)->create(['order_index' => 1]);
+    Lesson::factory()->for($first)->create();
+    Lesson::factory()->for(Section::factory()->for($course)->state(['order_index' => 2]))->create();
+    $component = Livewire::actingAs($course->instructor)->test(Curriculum::class, ['course' => $course]);
+
+    $component->call('moveSection', $first->id, 'down')->call('submitForReview')->assertHasErrors('submission');
+    $stale = Livewire::test(Curriculum::class, ['course' => $course]);
+    $course->forceFill(['content_version' => 2])->save();
+    $stale->call('submitForReview')->assertHasErrors('submission');
+    expect(fn () => app(CourseGovernance::class)->submit(User::factory()->instructor()->create(), $course, 2))
+        ->toThrow(AuthorizationException::class);
+    $this->assertDatabaseMissing('course_revisions', ['course_id' => $course->id]);
+    $this->assertDatabaseMissing('course_submissions', ['course_id' => $course->id]);
+    $this->assertDatabaseMissing('audit_logs', ['course_id' => $course->id]);
 });
 
 test('instructor can create and rename sections without colliding with archived order indexes', function (): void {

@@ -14,6 +14,8 @@ use App\Models\CourseRevision;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\User;
+use App\Services\AdminDashboardMetrics;
+use App\Services\AdminSystemStatsMetrics;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -188,6 +190,40 @@ test('revenue report counts settled verified payments once and separates approve
     expect($data['datasets'][2]['data'])->toBe([0.0, 3.0]);
     $this->get($data['detailsUrl'].'?'.http_build_query($data['periods'][0]))
         ->assertSee('Không có giao dịch hoặc điều chỉnh phù hợp trong kỳ này.');
+});
+
+test('revenue and adjustments include only VNPAY settlements in the current environment', function (): void {
+    travelTo('2026-11-20 12:00:00');
+    $orders = [];
+    foreach ([['vnpay', 'sandbox', 1], ['vnpay', 'production', 2], ['momo', 'sandbox', 3], ['momo', 'production', 4]] as [$provider, $environment, $refund]) {
+        $models = modelFixture('FinancialAdjustment')['models'];
+        $models['Payment']->forceFill(compact('provider', 'environment'))->saveOrFail();
+        $models['FinancialAdjustment']->forceFill([
+            'kind' => 'manual', 'instructor_delta' => -$refund, 'basis_delta' => -$refund,
+        ])->saveOrFail();
+        $orders[$provider][$environment] = $models['Order']->id;
+    }
+
+    $mismatched = modelFixture('FinancialAdjustment')['models'];
+    $mismatched['Payment']->forceFill(['amount' => 6])->saveOrFail();
+    $mismatched['FinancialAdjustment']->forceFill(['kind' => 'manual', 'instructor_delta' => -1, 'basis_delta' => -1])->saveOrFail();
+
+    $report = app(RevenueReportMetrics::class);
+    $filters = ['startDate' => '2026-11-18', 'endDate' => '2026-11-18'];
+    [$start, $end] = RevenueReportDateRange::fromFilters($filters);
+    foreach (['testing' => ['sandbox', -1], 'production' => ['production', -2]] as $appEnvironment => [$environment, $adjustment]) {
+        $this->app->detectEnvironment(fn (): string => $appEnvironment);
+        expect($report->summary($start, $end))->toMatchArray([
+            'payment_count' => 1, 'payment_total' => 5.0, 'adjustment_total' => (float) $adjustment,
+        ]);
+        expect($report->trend($start, $end, 'day'))->toMatchArray(['payments' => [5.0], 'adjustments' => [(float) $adjustment]]);
+        expect($report->detailRows($start, $end, 'all')->get()->pluck('order_id')->all())
+            ->toBe([$orders['vnpay'][$environment], $orders['vnpay'][$environment]]);
+        expect(app(AdminDashboardMetrics::class)->summary($filters))->toMatchArray(['verifiedRevenue' => 5, 'adjustments' => $adjustment]);
+        expect(app(AdminSystemStatsMetrics::class)->getMetrics())->toMatchArray([
+            'verified_payment_count' => 1, 'manual_adjustment_total' => $adjustment.'.00',
+        ]);
+    }
 });
 
 test('admins can regroup revenue while refunds stay in their effective period', function (): void {

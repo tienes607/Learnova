@@ -19,7 +19,7 @@ test('active instructor logs in with a normalized email and accesses instructor 
     $this->post(route('login.store'), [
         'email' => '  '.mb_strtoupper($user->email).'  ',
         'password' => '  Exact password!  ',
-    ])->assertRedirect(route('filament.instructor.pages.instructor-revenue-overview'));
+    ])->assertRedirectToRoute('instructor.courses.index');
 
     $this->assertAuthenticatedAs($user, 'web');
     expect(session()->getId())->not->toBe($oldSessionId);

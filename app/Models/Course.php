@@ -57,6 +57,14 @@ class Course extends Model
         );
     }
 
+    public function isPubliclyAvailable(): bool
+    {
+        return ! $this->trashed()
+            && $this->status === 'published'
+            && $this->published_revision_id !== null
+            && $this->blocked_at === null;
+    }
+
     public static function formatVnd(?string $amount): string
     {
         if ($amount === null) {

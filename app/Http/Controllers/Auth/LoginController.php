@@ -43,7 +43,10 @@ class LoginController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended($this->authService->homeUrl($user));
+        return redirect()->to($this->authService->loginDestination(
+            $user,
+            $request->session()->pull('url.intended'),
+        ));
     }
 
     public function destroy(Request $request): RedirectResponse

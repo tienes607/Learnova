@@ -6,11 +6,13 @@ use App\Models\Course;
 use App\Models\Lesson;
 use App\Models\Section;
 use App\Models\User;
+use App\Services\CourseGovernance;
 use App\Services\CourseLessonService;
 use App\Services\CourseSectionService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
+use InvalidArgumentException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -20,6 +22,7 @@ class Curriculum extends Component
     #[Locked]
     public int $courseId;
 
+    #[Locked]
     public int $contentVersion;
 
     /** @var list<int> */
@@ -339,6 +342,30 @@ class Curriculum extends Component
         }
     }
 
+    public function submitForReview(CourseGovernance $governance): void
+    {
+        [$actor, $course] = $this->authorizeInstructorCourse();
+        $this->resetValidation('submission');
+        $this->statusMessage = null;
+
+        if ($this->orderDirty) {
+            $this->addError('submission', 'Hãy lưu thứ tự chương và bài học trước khi gửi duyệt.');
+
+            return;
+        }
+
+        try {
+            $governance->submit($actor, $course, $this->contentVersion);
+        } catch (InvalidArgumentException $exception) {
+            $this->addError('submission', $exception->getMessage());
+
+            return;
+        }
+
+        session()->flash('status', 'Đã gửi khóa học để quản trị viên kiểm duyệt.');
+        $this->redirectRoute('instructor.courses.index');
+    }
+
     public function render(CourseSectionService $service): View
     {
         [, $course] = $this->authorizeInstructorCourse();
@@ -440,7 +467,7 @@ class Curriculum extends Component
         $actor = auth('web')->user();
         abort_if($actor === null, 401, 'Bạn cần đăng nhập.');
 
-        $course = Course::query()->findOrFail($this->courseId);
+        $course = Course::query()->with('latestSubmission')->findOrFail($this->courseId);
         Gate::forUser($actor)->authorize('updateAsInstructor', $course);
 
         $this->authorizedActor = $actor;

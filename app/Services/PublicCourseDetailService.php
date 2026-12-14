@@ -51,13 +51,7 @@ class PublicCourseDetailService
      */
     public function buildPublicDetail(Course $course, ?User $viewer = null): array
     {
-        abort_if(
-            $course->trashed()
-            || $course->status !== 'published'
-            || $course->published_revision_id === null
-            || $course->blocked_at !== null,
-            404
-        );
+        abort_unless($course->isPubliclyAvailable(), 404);
 
         $course->load([
             'instructor:id,name,bio,experience',
@@ -129,8 +123,7 @@ class PublicCourseDetailService
             ->whereNull('c.deleted_at')
             ->count();
 
-        $effectivePriceInteger = explode('.', trim((string) ($course->sale_price ?? $course->price)))[0];
-        $isFree = $effectivePriceInteger === '' || $effectivePriceInteger === '0';
+        $isFree = (int) $course->effective_price === 0;
 
         $ctaState = $this->resolveCtaState($course, $viewer, $isFree);
 
@@ -278,8 +271,9 @@ class PublicCourseDetailService
 
     private function resolveCtaState(Course $course, ?User $viewer, bool $isFree): string
     {
+        $payable = $course->currency === 'VND' && VnpayGateway::supportsAmount($course->effective_price);
         if ($viewer === null) {
-            return 'guest';
+            return $isFree || $payable ? 'guest' : 'unavailable';
         }
 
         if ($viewer->status !== 'active' || $viewer->trashed()) {
@@ -302,7 +296,15 @@ class PublicCourseDetailService
             return 'owner';
         }
 
-        return $isFree ? 'can_enroll_free' : 'can_buy';
+        if ($isFree) {
+            return 'can_enroll_free';
+        }
+
+        if (! $payable) {
+            return 'unavailable';
+        }
+
+        return $viewer->can('purchase', $course) ? 'can_buy' : 'account_restricted';
     }
 
     private function normalizeOptionalText(mixed $value): ?string

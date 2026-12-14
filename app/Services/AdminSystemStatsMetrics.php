@@ -27,7 +27,7 @@ class AdminSystemStatsMetrics
      */
     public function getMetrics(): array
     {
-        return Cache::remember('admin.system-stats.metrics.v2', now()->addMinutes(5), function (): array {
+        return Cache::remember('admin.system-stats.metrics.v3.'.Payment::revenueEnvironment(), now()->addMinutes(5), function (): array {
             $payments = Payment::query()
                 ->verifiedSettlement()
                 ->toBase()
@@ -35,7 +35,7 @@ class AdminSystemStatsMetrics
                 ->first();
 
             $adjustments = FinancialAdjustment::query()
-                ->whereIn('kind', ['manual', 'reversal'])
+                ->revenueAdjustments()
                 ->toBase()
                 ->select('kind')
                 ->selectRaw('COUNT(*) AS entries, SUM(basis_delta) AS total')

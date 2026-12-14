@@ -519,6 +519,44 @@ test('a mislinked allocation hides the balance and blocks new payouts for both i
     Livewire::test(ViewInstructorBalance::class, ['record' => $instructor->id])->assertActionHidden('create_payout');
 });
 
+test('inconsistent settlement amounts hide the balance and prevent new reservations', function (string $model, array $changes): void {
+    $fixture = instructorPayoutFixture();
+    $instructor = $fixture['Instructor'];
+    $fixture[$model]->forceFill($changes)->saveOrFail();
+    $summary = app(InstructorRevenueSummary::class);
+
+    expect($summary->calculate($instructor))->toMatchArray([
+        'requires_review' => true, 'earned' => null, 'available' => null, 'paid' => null, 'pending_payout' => null,
+    ]);
+    expect($summary->withPayoutStatus(User::query())->findOrFail($instructor->id)->payout_status)->toBe('requires_review');
+    expect($summary->eligibleAllocations()->whereKey($fixture['RevenueAllocation']->id)->exists())->toBeFalse();
+    expect(fn () => app(ManageInstructorPayouts::class)->create($fixture['Admin'], $instructor, instructorPayoutData()))
+        ->toThrow(DomainException::class, 'Dữ liệu số dư cần được kiểm tra');
+    $this->assertDatabaseMissing('payouts', ['instructor_id' => $instructor->id]);
+})->with([
+    'inflated allocation' => ['RevenueAllocation', [
+        'basis_amount' => 1000000, 'instructor_amount' => 700000, 'platform_amount' => 300000, 'rounding_delta' => 0,
+    ]],
+    'payment differs from order' => ['Payment', ['amount' => 6]],
+    'order differs from payment and allocation' => ['Order', ['list_price' => 6, 'amount' => 6]],
+]);
+
+test('an open transfer cannot be confirmed after the original payment amount changes', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $admin = $fixture['Admin'];
+    $service = app(ManageInstructorPayouts::class);
+    $payout = $service->create($admin, $fixture['Instructor'], instructorPayoutData());
+    $service->sendConfirmationCode($admin, $payout);
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+    $fixture['Payment']->forceFill(['amount' => 6])->saveOrFail();
+
+    expect(fn () => $service->confirm($admin, $payout, 'INVALID-AMOUNT', instructorPayoutReceipt(), $code))
+        ->toThrow(DomainException::class, 'đủ điều kiện');
+    $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'requested', 'paid_at' => null]);
+    $this->assertDatabaseMissing('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.confirmed']);
+});
+
 test('the creator confirms a transfer with an emailed code and receipt and the ledger records it once', function (): void {
     Notification::fake();
     $fixture = instructorPayoutFixture();
@@ -713,6 +751,27 @@ test('held revenue first becomes available at the eligibility timestamp', functi
 
     $this->travelTo($eligibleAt);
     expect($summary->calculate($fixture['Instructor'])['available'])->toBe('4');
+});
+
+test('a payout reserves the full amount when an adjustment takes effect exactly at eligibility', function (): void {
+    $fixture = modelFixture('FinancialAdjustment')['models'];
+    $instructor = $fixture['Instructor'];
+    app(InstructorPayoutAccount::class)->activateDemoWallet($instructor);
+    $this->travelTo('2026-11-25 00:00:00.123456');
+    $fixture['RevenueAllocation']->forceFill(['eligible_at' => now()])->save();
+    $fixture['FinancialAdjustment']->forceFill([
+        'kind' => 'manual', 'instructor_delta' => 1, 'basis_delta' => 1, 'effective_at' => now(),
+    ])->save();
+
+    $payout = app(ManageInstructorPayouts::class)->create($fixture['Admin'], $instructor, [
+        'request_key' => (string) Str::uuid(), 'amount' => '5', 'channel_account' => DemoWallet::PLATFORM,
+    ]);
+
+    $this->assertDatabaseHas('payout_items', [
+        'payout_id' => $payout->id, 'allocation_id' => $fixture['RevenueAllocation']->id, 'amount' => '5.00',
+    ]);
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor))
+        ->toMatchArray(['earned' => '5', 'available' => '0', 'pending_payout' => '5']);
 });
 
 test('only an active admin can manage payouts and only the creator can request a confirmation code', function (): void {

@@ -7,8 +7,13 @@ use App\Filament\Support\HasTableWidthToggle;
 use App\Filament\Support\PaymentDisplayStatus;
 use App\Models\DemoWallet;
 use App\Models\Payment;
+use App\Models\RevenuePolicy;
+use App\Services\AllocatePaymentRevenue;
 use App\Services\InstructorRevenueSummary;
 use BackedEnum;
+use DomainException;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -18,6 +23,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
 use UnitEnum;
 
 class VnpayPayments extends Page implements HasTable
@@ -60,7 +66,7 @@ class VnpayPayments extends Page implements HasTable
         return $table
             ->stackedOnMobile()
             ->extraAttributes(['class' => 'responsive-record-table'])
-            ->query(Payment::query()->where('provider', 'vnpay'))
+            ->query(Payment::query()->where('provider', 'vnpay')->withExists(['settledOrder', 'allocation']))
             ->columns([
                 TextColumn::make('order.order_number')
                     ->label('Mã đơn hàng')
@@ -110,6 +116,28 @@ class VnpayPayments extends Page implements HasTable
                 Filter::make('needs_reconciliation')
                     ->label(PaymentDisplayStatus::reconciliationStatusLabel('required'))
                     ->query(fn (Builder $query): Builder => $query->where('reconciliation_status', 'required')),
+            ])
+            ->recordActions([
+                Action::make('allocate_revenue')
+                    ->label('Phân bổ doanh thu')
+                    ->authorize(Gate::allows('create', RevenuePolicy::class))
+                    ->visible(fn (Payment $record): bool => $record->environment === Payment::revenueEnvironment()
+                        && $record->status === 'succeeded' && $record->verification_source === 'ipn'
+                        && $record->reconciliation_status === 'required' && $record->settled_order_exists && ! $record->allocation_exists)
+                    ->requiresConfirmation()
+                    ->modalDescription('Áp dụng chính sách tại thời điểm VNPAY ghi nhận thanh toán và hoàn tất đối soát giao dịch này.')
+                    ->modalSubmitActionLabel('Phân bổ')
+                    ->action(function (Payment $record, AllocatePaymentRevenue $revenue): void {
+                        try {
+                            $revenue->reconcile(auth()->user(), $record);
+                        } catch (DomainException $exception) {
+                            Notification::make()->title($exception->getMessage())->danger()->send();
+
+                            return;
+                        }
+
+                        Notification::make()->title('Đã phân bổ doanh thu.')->success()->send();
+                    }),
             ])
             ->defaultSort('created_at', 'desc')
             ->emptyStateHeading('Chưa có giao dịch VNPAY.')

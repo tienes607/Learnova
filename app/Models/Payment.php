@@ -36,11 +36,27 @@ class Payment extends Model
     }
 
     /** @param Builder<Payment> $query */
-    public function scopeVerifiedSettlement(Builder $query): Builder
+    public function scopeBlockingRetry(Builder $query): Builder
     {
-        return $query->where('payments.status', 'succeeded')
+        return $query->where('status', '!=', 'failed')
+            ->orWhereNull('verified_at')
+            ->orWhere('reconciliation_status', 'required');
+    }
+
+    public static function revenueEnvironment(): string
+    {
+        return app()->isProduction() ? 'production' : 'sandbox';
+    }
+
+    /** @param Builder<Payment> $query */
+    public function scopeVerifiedSettlement(Builder $query, ?string $environment = null): Builder
+    {
+        return $query->where('payments.provider', 'vnpay')
+            ->where('payments.environment', $environment ?? self::revenueEnvironment())
+            ->where('payments.status', 'succeeded')
             ->whereNotNull('payments.verified_at')
-            ->whereHas('settledOrder');
+            ->whereHas('settledOrder', fn (Builder $orders): Builder => $orders
+                ->whereColumn('orders.amount', 'payments.amount'));
     }
 
     public function settledOrder(): HasOne

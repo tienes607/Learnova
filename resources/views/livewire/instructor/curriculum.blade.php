@@ -49,6 +49,12 @@
     {{-- Thanh 3 bước xây dựng khóa học --}}
     <x-course.editor-tabs :course="$course" active="curriculum" />
 
+    @error('submission')
+        <div role="alert" class="alert mb-6 rounded-[10px] border-0 bg-danger-bg px-4 py-3.5 text-sm text-danger shadow-none">
+            <span>{{ $message }}</span>
+        </div>
+    @enderror
+
     {{-- Cảnh báo xung đột phiên bản (409) --}}
     @if ($conflictMessage)
         <div role="alert" class="alert mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border-0 bg-danger-bg px-4 py-3.5 text-xs leading-5 text-danger shadow-none">

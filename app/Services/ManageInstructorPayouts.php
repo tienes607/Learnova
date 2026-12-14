@@ -190,7 +190,7 @@ class ManageInstructorPayouts
                 if ($payout->method !== 'manual_bank_transfer') {
                     throw new DomainException('Lệnh ví demo cần được xác nhận bằng thao tác chuyển ví.');
                 }
-                $this->ensureRegisteredDestination($payout);
+                $this->ensurePayoutIsPayable($payout);
                 $payout->forceFill([
                     'evidence_key' => $key,
                     'evidence_hash' => $hash,
@@ -228,7 +228,7 @@ class ManageInstructorPayouts
                 throw new DomainException('Lệnh này không dùng ví demo.');
             }
 
-            $this->ensureWalletIsPayable($payout);
+            $this->ensurePayoutIsPayable($payout);
             if (BigInteger::of($payout->amount)->isGreaterThan($source->balance())) {
                 throw new DomainException('Ví demo Learnova không đủ số dư để chuyển.');
             }
@@ -252,7 +252,7 @@ class ManageInstructorPayouts
             if (! in_array($payout->status, ['requested', 'processing'], true)) {
                 throw new DomainException('Kiểm tra kết quả của lệnh trước khi tiếp tục.');
             }
-            $this->ensureWalletIsPayable($payout);
+            $this->ensurePayoutIsPayable($payout);
             if ($payout->approved_at !== null) {
                 if ($payout->approved_at->addHour()->isPast() || ! $this->gateway->isHostedPaymentUrl((string) $payout->vnpay_checkout_url)) {
                     throw new DomainException('Phiên thanh toán đã đóng. Hãy đối chiếu giao dịch trên VNPAY.');
@@ -274,12 +274,12 @@ class ManageInstructorPayouts
     /** Called inside the verified IPN transaction, with the payout locked. */
     public function settleVnpay(Payout $payout, string $transactionId): void
     {
-        $this->ensureWalletIsPayable($payout);
+        $this->ensurePayoutIsPayable($payout);
         $payout->failure_reason = null;
         $this->complete($payout->creator()->withTrashed()->firstOrFail(), $payout, $transactionId);
     }
 
-    private function ensureWalletIsPayable(Payout $payout): void
+    private function ensurePayoutIsPayable(Payout $payout): void
     {
         $instructor = $payout->instructor()->lockForUpdate()->firstOrFail();
         if ($instructor->trashed() || ! $instructor->canReceivePayouts()) {
@@ -332,7 +332,7 @@ class ManageInstructorPayouts
     {
         return $this->summary->eligibleAllocations()
             ->where('instructor_id', $payout->instructor_id)
-            ->withSum(['adjustments as effective_delta' => fn (Builder $query): Builder => $query->where('effective_at', '<=', now())], 'instructor_delta')
+            ->withSum(['adjustments as effective_delta' => fn (Builder $query): Builder => $query->where('effective_at', '<=', now()->format('Y-m-d H:i:s.u'))], 'instructor_delta')
             ->withSum(['payoutItems as reserved_amount' => fn (Builder $query): Builder => $query
                 ->whereHas('payout', fn (Builder $payouts): Builder => $payouts
                     ->where('environment', $payout->environment)

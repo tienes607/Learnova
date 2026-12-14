@@ -2,7 +2,10 @@
 
 namespace App\Filament\Support;
 
+use App\Filament\Resources\Courses\Pages\ListCourses;
+use App\Filament\Resources\Courses\Pages\ViewCourse;
 use App\Models\Course;
+use App\Models\CourseSubmission;
 use App\Models\User;
 use App\Services\CourseGovernance;
 use Closure;
@@ -10,26 +13,58 @@ use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Schema;
+use Illuminate\Contracts\View\View;
 use InvalidArgumentException;
 
 class CourseManagementActions
 {
+    private static function mountReview(Course $record, ListCourses|ViewCourse $livewire, ?Schema $schema): void
+    {
+        if ($livewire instanceof ListCourses) {
+            $livewire->previewSubmission = $record->pendingSubmission ?? $record->publishedRevision?->submission;
+        }
+
+        $schema?->fill();
+    }
+
+    private static function reviewSubmission(ListCourses|ViewCourse $livewire): CourseSubmission
+    {
+        return $livewire->previewSubmission ?? throw new InvalidArgumentException('Khóa học không còn tồn tại hoặc đã thay đổi.');
+    }
+
+    private static function reviewPreview(ListCourses|ViewCourse $livewire): ?View
+    {
+        if ($livewire instanceof ViewCourse || ! $livewire->previewSubmission) {
+            return null;
+        }
+
+        $revision = $livewire->previewSubmission->revision;
+
+        return view('filament.components.course-submission-preview', [
+            'version' => $revision->version_no,
+            'sections' => CourseCurriculumPreview::sections($revision->content_snapshot),
+        ]);
+    }
+
     public static function approveAction(
         string $name = 'approve',
         ?Closure $afterAction = null,
-        ?Closure $previewSubmission = null,
     ): Action {
         return Action::make($name)
             ->label($name === 'approve' ? 'Duyệt' : 'Duyệt khóa học')
             ->icon('heroicon-o-check-circle')
             ->color('success')
             ->requiresConfirmation()
-            ->modalHeading('Duyệt khóa học')
+            ->mountUsing(self::mountReview(...))
+            ->modalHeading(fn (ListCourses|ViewCourse $livewire): string => 'Duyệt khóa học · '.$livewire->previewSubmission?->revision->title)
+            ->modalContent(self::reviewPreview(...))
             ->modalDescription('Khóa học sẽ được duyệt và tự động xuất bản công khai cho học viên.')
             ->modalSubmitActionLabel('Xác nhận duyệt')
             ->authorize('approve')
-            ->visible(fn (Course $record): bool => $previewSubmission ? $previewSubmission()?->status === 'pending' : $record->hasPendingSubmission())
-            ->action(function (Course $record) use ($afterAction, $previewSubmission): void {
+            ->visible(fn (Course $record, ListCourses|ViewCourse $livewire): bool => $record->blocked_at === null
+                && ($livewire instanceof ListCourses ? $record->hasPendingSubmission() : $livewire->previewSubmission?->status === 'pending'))
+            ->action(function (Course $record, ListCourses|ViewCourse $livewire) use ($afterAction): void {
                 $actor = auth()->user();
 
                 if (! $actor instanceof User) {
@@ -37,7 +72,7 @@ class CourseManagementActions
                 }
 
                 try {
-                    app(CourseGovernance::class)->approve($actor, $record, $previewSubmission ? $previewSubmission() : $record->pendingSubmission);
+                    app(CourseGovernance::class)->approve($actor, $record, self::reviewSubmission($livewire));
                 } catch (InvalidArgumentException $exception) {
                     Notification::make()
                         ->title($exception->getMessage())
@@ -62,16 +97,17 @@ class CourseManagementActions
     public static function rejectAction(
         string $name = 'reject',
         ?Closure $afterAction = null,
-        ?Closure $previewSubmission = null,
     ): Action {
         return Action::make($name)
             ->label('Từ chối')
             ->icon('heroicon-o-x-circle')
             ->color('danger')
-            ->modalHeading('Từ chối khóa học')
+            ->mountUsing(self::mountReview(...))
+            ->modalHeading(fn (ListCourses|ViewCourse $livewire): string => 'Từ chối khóa học · '.$livewire->previewSubmission?->revision->title)
+            ->modalContent(self::reviewPreview(...))
             ->modalDescription('Nhập lý do từ chối để giảng viên chỉnh sửa và gửi duyệt lại.')
             ->modalSubmitActionLabel('Xác nhận từ chối')
-            ->form([
+            ->schema([
                 Textarea::make('reason')
                     ->label('Lý do từ chối')
                     ->required()
@@ -83,8 +119,9 @@ class CourseManagementActions
                     ]),
             ])
             ->authorize('reject')
-            ->visible(fn (Course $record): bool => $previewSubmission ? $previewSubmission()?->status === 'pending' : $record->hasPendingSubmission())
-            ->action(function (Course $record, array $data) use ($afterAction, $previewSubmission): void {
+            ->visible(fn (Course $record, ListCourses|ViewCourse $livewire): bool => $livewire instanceof ListCourses
+                ? $record->hasPendingSubmission() : $livewire->previewSubmission?->status === 'pending')
+            ->action(function (Course $record, array $data, ListCourses|ViewCourse $livewire) use ($afterAction): void {
                 $actor = auth()->user();
 
                 if (! $actor instanceof User) {
@@ -92,7 +129,7 @@ class CourseManagementActions
                 }
 
                 try {
-                    app(CourseGovernance::class)->reject($actor, $record, (string) ($data['reason'] ?? ''), $previewSubmission ? $previewSubmission() : $record->pendingSubmission);
+                    app(CourseGovernance::class)->reject($actor, $record, (string) ($data['reason'] ?? ''), self::reviewSubmission($livewire));
                 } catch (InvalidArgumentException $exception) {
                     Notification::make()
                         ->title($exception->getMessage())
@@ -118,15 +155,20 @@ class CourseManagementActions
         ?Closure $afterAction = null,
     ): Action {
         return Action::make($name)
-            ->label('Xuất bản')
+            ->label('Xuất bản lại')
             ->icon('heroicon-o-globe-alt')
             ->color('success')
             ->requiresConfirmation()
-            ->modalHeading('Xuất bản khóa học')
-            ->modalDescription('Khóa học sẽ hiển thị công khai và học viên có thể tìm kiếm và mua.')
+            ->mountUsing(self::mountReview(...))
+            ->modalHeading(fn (ListCourses|ViewCourse $livewire): string => 'Xuất bản lại · '.$livewire->previewSubmission?->revision->title)
+            ->modalDescription(fn (ListCourses|ViewCourse $livewire): string => 'Khóa học sẽ hiển thị lại phiên bản v'.$livewire->previewSubmission?->revision->version_no.' đã duyệt. Các thay đổi trong bản nháp sẽ không được công khai.')
             ->modalSubmitActionLabel('Xuất bản')
-            ->visible(fn (Course $record): bool => in_array($record->status, ['draft', 'unpublished'], true) && ! $record->hasPendingSubmission())
-            ->action(function (Course $record) use ($afterAction): void {
+            ->authorize('publish')
+            ->visible(fn (Course $record): bool => $record->status === 'unpublished'
+                && $record->blocked_at === null
+                && ! $record->hasPendingSubmission()
+                && $record->publishedRevision?->submission?->status === 'approved')
+            ->action(function (Course $record, ListCourses|ViewCourse $livewire) use ($afterAction): void {
                 $actor = auth()->user();
 
                 if (! $actor instanceof User) {
@@ -134,7 +176,7 @@ class CourseManagementActions
                 }
 
                 try {
-                    app(CourseGovernance::class)->publish($actor, $record);
+                    app(CourseGovernance::class)->publish($actor, $record, self::reviewSubmission($livewire));
                 } catch (InvalidArgumentException $exception) {
                     Notification::make()
                         ->title($exception->getMessage())

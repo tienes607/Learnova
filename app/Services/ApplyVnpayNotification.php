@@ -7,17 +7,18 @@ use App\Models\EnrollmentGrant;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\PaymentNotification;
-use App\Models\RevenueAllocation;
-use App\Models\RevenuePolicy;
 use App\Models\User;
 use App\VnpayAcknowledgement;
 use Carbon\CarbonInterface;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class ApplyVnpayNotification
 {
-    public function __construct(private VnpayGateway $gateway, private ApplyVnpayPayout $payouts) {}
+    public function __construct(
+        private VnpayGateway $gateway,
+        private ApplyVnpayPayout $payouts,
+        private AllocatePaymentRevenue $revenue,
+    ) {}
 
     /** @param array<string, string> $fields */
     public function handle(array $fields, string $rawQuery): VnpayAcknowledgement
@@ -26,7 +27,6 @@ class ApplyVnpayNotification
             return VnpayAcknowledgement::InvalidRequest;
         }
 
-        ksort($fields, SORT_STRING);
         $account = [
             'provider' => 'vnpay',
             'environment' => VnpayGateway::ENVIRONMENT,
@@ -35,7 +35,7 @@ class ApplyVnpayNotification
 
         $notification = PaymentNotification::unguarded(fn (): PaymentNotification => PaymentNotification::query()->firstOrCreate([
             ...$account,
-            'delivery_key' => hash('sha256', json_encode($fields, JSON_THROW_ON_ERROR)),
+            'delivery_key' => $this->gateway->deliveryKey($fields),
         ], [
             'source' => 'ipn',
             'payload' => $fields,
@@ -99,6 +99,15 @@ class ApplyVnpayNotification
             $alreadyConfirmed = $payment->status === 'succeeded'
                 || ($payment->status === 'failed' && $payment->verified_at !== null && $status !== 'succeeded');
             if (! $alreadyConfirmed) {
+                if ($status === 'succeeded') {
+                    $paidAt = $this->gateway->paymentDate($fields['vnp_PayDate'] ?? null);
+                    if ($paidAt === null) {
+                        return $this->reject($notification, VnpayAcknowledgement::InvalidRequest, 'Missing or invalid payment date.');
+                    }
+
+                    $payment->provider_paid_at = $paidAt;
+                }
+
                 $this->applyResult($order, $payment, $status, $code, $transactionId, $notification->received_at);
             }
 
@@ -196,33 +205,8 @@ class ApplyVnpayNotification
             'paid_at' => $verifiedAt,
         ])->save();
 
-        $this->allocateRevenue($order, $payment, $verifiedAt);
-    }
-
-    private function allocateRevenue(Order $order, Payment $payment, CarbonInterface $verifiedAt): void
-    {
-        $timestamp = $verifiedAt->format('Y-m-d H:i:s.u');
-        $policy = RevenuePolicy::query()
-            ->where('effective_from', '<=', $timestamp)
-            ->where(fn (Builder $query): Builder => $query->whereNull('effective_to')->orWhere('effective_to', '>', $timestamp))
-            ->latest('effective_from')->latest('version')->sharedLock()->first();
-
-        if ($policy === null) {
+        if ($this->revenue->record($order, $payment) === null) {
             $payment->forceFill(['reconciliation_status' => 'required'])->save();
-
-            return;
         }
-
-        (new RevenueAllocation)->forceFill([
-            'payment_id' => $payment->getKey(),
-            'instructor_id' => $order->instructor_id,
-            'policy_id' => $policy->getKey(),
-            'basis_amount' => $payment->amount,
-            'instructor_rate' => $policy->instructor_rate,
-            ...RevenueSplit::calculate($payment->amount, $policy->instructor_rate),
-            'currency' => $payment->currency,
-            'recognized_at' => $verifiedAt,
-            'eligible_at' => $verifiedAt->toImmutable()->addDays($policy->waiting_period_days),
-        ])->save();
     }
 }

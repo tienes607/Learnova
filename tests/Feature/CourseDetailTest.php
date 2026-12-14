@@ -5,11 +5,13 @@ use App\Models\Course;
 use App\Models\CourseRevision;
 use App\Models\Enrollment;
 use App\Models\EnrollmentGrant;
+use App\Models\Order;
 use App\Models\Review;
 use App\Models\User;
 use App\Services\PublicCourseDetailService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 uses(DatabaseTransactions::class);
 
@@ -418,6 +420,18 @@ test('course detail computes CTA state from server entitlement and ownership rul
         ->assertSessionHasErrors('email');
     $this->assertGuest();
 });
+
+test('an existing grant prevents a second purchase even after revocation', function (bool $revoked): void {
+    $student = User::factory()->create();
+    $course = createDetailPublishedCourse();
+    grantDetailCourseAccess($course, $student, $revoked);
+
+    $this->actingAs($student)->post(route('orders.store', $course), ['checkout_key' => (string) Str::uuid()])
+        ->assertRedirectToRoute('catalog.courses.show', $course)
+        ->assertSessionHasErrors('order');
+
+    $this->assertDatabaseMissing(Order::class, ['user_id' => $student->id, 'course_id' => $course->id]);
+})->with(['active' => false, 'revoked' => true]);
 
 test('home and catalog course cards link to the public course detail page', function (): void {
     $course = createDetailPublishedCourse([], ['title' => 'Khóa học liên kết từ thẻ']);

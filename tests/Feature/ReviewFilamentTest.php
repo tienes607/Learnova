@@ -14,6 +14,7 @@ use App\Models\ReviewReport;
 use App\Models\User;
 use App\Services\ResolveReviewReport;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -101,9 +102,10 @@ test('admins can switch between review status tabs including removed reviews', f
     $hidden = modelFixture('Review')['root'];
     $hidden->forceFill(['status' => 'hidden'])->saveOrFail();
     $removed = modelFixture('Review')['root'];
-    $removed->removeForViolation();
+    $admin = User::factory()->admin()->create();
+    $removed->removeForViolation($admin);
 
-    Livewire::actingAs(User::factory()->admin()->create())->test(ListReviews::class)
+    Livewire::actingAs($admin)->test(ListReviews::class)
         ->assertSet('activeTab', 'all')
         ->assertSeeTextInOrder(['Tất cả', 'Hiển thị', 'Đã ẩn', 'Đã gỡ'])
         ->set('activeTab', 'hidden')
@@ -157,6 +159,7 @@ test('bookmarked review status filters open the corresponding tab', function (st
 test('removing a reported review from the list records the decision and preserves its content for inspection', function (): void {
     $admin = User::factory()->admin()->create();
     $report = modelFixture('ReviewReport')['root'];
+    $other = $report->review->reports()->forceCreate(['user_id' => $admin->id, 'reason' => 'Spam']);
     $action = TestAction::make('resolve_remove')->table($report);
 
     Livewire::actingAs($admin)->test(ListReviewReports::class)
@@ -174,6 +177,14 @@ test('removing a reported review from the list records the decision and preserve
         ->and($report->resolved_at)->not->toBeNull()
         ->and($report->review->trashed())->toBeTrue();
 
+    $this->assertDatabaseHas('review_reports', [
+        'id' => $other->id, 'status' => 'resolved', 'resolved_by' => $admin->id,
+        'resolution' => 'Tự động đóng vì quản trị viên đã gỡ đánh giá.',
+    ]);
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'review.report.resolved', 'report_id' => $report->id, 'actor_id' => $admin->id,
+    ]);
+
     $this->get(route('filament.admin.resources.review-reports.view', $report))
         ->assertSeeText('Đã xác minh nội dung vi phạm.')
         ->assertSeeText('PHP căn bản')
@@ -183,6 +194,7 @@ test('removing a reported review from the list records the decision and preserve
 test('dismissing a report on its details page records the decision and keeps the review', function (): void {
     $admin = User::factory()->admin()->create();
     $report = modelFixture('ReviewReport')['root'];
+    $other = $report->review->reports()->forceCreate(['user_id' => $admin->id, 'reason' => 'Spam']);
 
     Livewire::actingAs($admin)->test(ViewReviewReport::class, ['record' => $report->id])
         ->callAction('dismiss')
@@ -194,6 +206,8 @@ test('dismissing a report on its details page records the decision and keeps the
         ->and($report->resolved_at)->not->toBeNull()
         ->and($report->resolution)->toBe('Bỏ qua báo cáo.')
         ->and($report->review->status)->toBe('published');
+
+    expect($other->refresh()->status)->toBe('pending');
 });
 
 test('a stale moderation decision cannot replace the first decision or change review visibility', function (bool $removed): void {
@@ -215,6 +229,36 @@ test('a stale moderation decision cannot replace the first decision or change re
     ]);
     expect($report->fresh()->review->trashed())->toBe($removed);
 })->with(['removal first' => true, 'dismissal first' => false]);
+
+test('reporting a review does not grant moderation rights', function (): void {
+    $report = modelFixture('ReviewReport')['root'];
+    $reporter = $report->reporter;
+
+    expect(fn () => app(ResolveReviewReport::class)->handle($report, $reporter, 'Bỏ qua.', false))
+        ->toThrow(AuthorizationException::class);
+    expect(fn () => $report->review->removeForViolation($reporter))
+        ->toThrow(AuthorizationException::class);
+
+    expect($report->refresh()->status)->toBe('pending');
+    $this->assertNotSoftDeleted($report->review);
+});
+
+test('admins can verify an automatic closure after the reporter and author leave', function (): void {
+    $review = modelFixture('Review')['root'];
+    $author = $review->enrollment->learner;
+    $reporter = User::factory()->create();
+    $report = $review->reports()->forceCreate(['user_id' => $reporter->id, 'reason' => 'Spam']);
+    $review->removeByAuthor($author);
+    $author->delete();
+    $reporter->delete();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ViewReviewReport::class, ['record' => $report->id])
+        ->assertSeeText('Tự động đóng vì tác giả đã xóa đánh giá.')
+        ->assertSeeText($reporter->email)
+        ->assertSeeText($author->email)
+        ->assertActionHidden('resolve_remove')
+        ->assertActionHidden('dismiss');
+});
 
 test('alerts widget and review filament pages resolve enrollment learner relationship', function () {
     $admin = User::factory()->admin()->create();
@@ -342,8 +386,11 @@ test('reviews use a configured page size or fall back to the default', function 
 ]);
 
 test('removing a violation from the reviews page preserves history and excludes the review from public results', function (bool $details): void {
-    $review = modelFixture('Review')['root'];
-    Livewire::actingAs(User::factory()->admin()->create());
+    $this->freezeSecond();
+    $report = modelFixture('ReviewReport')['root'];
+    $review = $report->review;
+    $admin = User::factory()->admin()->create();
+    Livewire::actingAs($admin);
     if ($details) {
         Livewire::test(ViewReview::class, ['record' => $review->id])->callAction('delete_review');
     } else {
@@ -353,4 +400,8 @@ test('removing a violation from the reviews page preserves history and excludes 
     expect($review->fresh()->status)->toBe('deleted')
         ->and($review->fresh()->deleted_at)->not->toBeNull()
         ->and(Review::published()->whereKey($review)->exists())->toBeFalse();
+    $this->assertDatabaseHas('review_reports', [
+        'id' => $report->id, 'status' => 'resolved', 'resolved_by' => $admin->id, 'resolved_at' => now(),
+        'resolution' => 'Tự động đóng vì quản trị viên đã gỡ đánh giá.',
+    ]);
 })->with([true, false]);

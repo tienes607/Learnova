@@ -199,12 +199,7 @@ class RevenueReportMetrics
     private function verifiedAdjustments(Carbon $start, Carbon $end): Builder
     {
         return FinancialAdjustment::query()
-            ->whereIn('financial_adjustments.kind', ['manual', 'reversal'])
-            ->whereBetween('financial_adjustments.effective_at', [$start->format('Y-m-d H:i:s.u'), $end->format('Y-m-d H:i:s.u')])
-            ->whereHas('allocation.payment', function (Builder $query): void {
-                $query
-                    ->verifiedSettlement()
-                    ->whereNotNull('payments.succeeded_at');
-            });
+            ->revenueAdjustments()
+            ->whereBetween('financial_adjustments.effective_at', [$start->format('Y-m-d H:i:s.u'), $end->format('Y-m-d H:i:s.u')]);
     }
 }

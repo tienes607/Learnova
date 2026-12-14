@@ -16,7 +16,6 @@ use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Gate;
 
 class ReviewsTable
 {
@@ -139,8 +138,7 @@ class ReviewsTable
                         ->modalSubmitActionLabel('Xóa')
                         ->visible(fn (Review $record): bool => $record->deleted_at === null)
                         ->action(function (Review $record): void {
-                            Gate::authorize('delete', $record);
-                            $record->removeForViolation();
+                            $record->removeForViolation(auth()->user());
                             Notification::make()
                                 ->title('Đã xóa review vi phạm thành công.')
                                 ->success()

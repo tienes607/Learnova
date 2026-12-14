@@ -24,7 +24,9 @@
     ];
 
     $hasManagedThumbnail = is_string($detail['thumbnail']) && CourseThumbnailStorage::isManagedPath($detail['thumbnail']);
-    $effectivePriceText = Course::formatVnd($course->sale_price ?? $course->price);
+    $effectivePriceText = Course::formatVnd($course->effective_price);
+    $showPurchase = $ctaState === 'can_buy' || ($ctaState === 'guest' && ! $isFree);
+    $purchaseLabel = $confirmPurchase ? 'Xác nhận mua khóa học' : 'Mua khóa học ngay';
 
     $durationMinutes = (int) $totals['duration_minutes'];
     $durationText = match (true) {
@@ -42,6 +44,19 @@
 
 @section('content')
     <div class="pb-24 lg:pb-0">
+        @if ($showPurchase)
+            <form id="course-order" method="post" action="{{ route('orders.store', $course) }}">
+                @csrf
+                @if ($checkoutKey !== null)
+                    <input type="hidden" name="checkout_key" value="{{ $checkoutKey }}">
+                @endif
+            </form>
+        @endif
+        @if ($errors->hasAny(['order', 'checkout_key']))
+            <p role="alert" class="mx-auto max-w-[1280px] bg-danger-bg px-4 py-3 text-sm font-medium text-danger sm:px-6 lg:px-8">
+                {{ $errors->first('order') ?: $errors->first('checkout_key') }}
+            </p>
+        @endif
         {{-- 1. Hero Section + Sticky Purchase Card (Figma student-03-chi-tiet) --}}
         <section class="border-b border-line bg-surface">
             <div class="mx-auto grid w-full max-w-[1280px] items-start gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12 lg:px-8 lg:py-12">
@@ -210,12 +225,20 @@
                                     Về không gian giảng viên
                                 </a>
                             @endif
+                        @elseif ($showPurchase)
+                            <button
+                                type="submit" form="course-order"
+                                class="btn btn-primary min-h-[46px] w-full rounded-xl border-0 bg-brand text-sm font-semibold text-white shadow-none hover:bg-brand-hover"
+                            >
+                                {{ $ctaState === 'guest' ? 'Đăng nhập để mua khóa học' : $purchaseLabel }}
+                            </button>
+                            <p class="mt-2 text-center text-xs text-muted">Thanh toán qua VNPAY trong 60 phút kể từ khi tạo đơn.</p>
                         @elseif ($ctaState === 'guest')
                             <a
                                 href="{{ route('login') }}"
                                 class="btn btn-primary min-h-[46px] w-full rounded-xl border-0 bg-brand text-sm font-semibold text-white shadow-none hover:bg-brand-hover"
                             >
-                                {{ $isFree ? 'Đăng nhập để đăng ký miễn phí' : 'Đăng nhập để mua khóa học' }}
+                                Đăng nhập để đăng ký miễn phí
                             </a>
                         @elseif ($ctaState === 'can_enroll_free')
                             <button
@@ -230,19 +253,8 @@
                             <p class="mt-2 text-center text-[11px] text-muted">
                                 Chức năng đăng ký miễn phí đang được hoàn thiện.
                             </p>
-                        @elseif ($ctaState === 'can_buy')
-                            <button
-                                type="button"
-                                disabled
-                                aria-disabled="true"
-                                title="Chức năng thanh toán đơn hàng đang được hoàn thiện"
-                                class="btn btn-primary min-h-[46px] w-full cursor-not-allowed rounded-xl border-0 bg-brand/70 text-sm font-semibold text-white shadow-none"
-                            >
-                                Mua khóa học ngay
-                            </button>
-                            <p class="mt-2 text-center text-[11px] text-muted">
-                                Chức năng thanh toán đơn hàng đang được hoàn thiện.
-                            </p>
+                        @elseif ($ctaState === 'unavailable')
+                            <p class="rounded-xl bg-warning-bg px-4 py-3 text-xs text-warning">VNPAY chưa hỗ trợ thanh toán số tiền này.</p>
                         @else
                             <div role="alert" class="rounded-xl bg-danger-bg px-4 py-3 text-xs leading-5 font-medium text-danger">
                                 Tài khoản hiện không thể thực hiện đăng ký khóa học.
@@ -481,9 +493,13 @@
                     </div>
 
                     {{-- Tab 4: Đánh giá --}}
-                    <div id="panel-reviews" role="tabpanel" aria-labelledby="tab-reviews" data-tab-panel="reviews" class="mt-8 hidden">
+                    <div id="panel-reviews" role="tabpanel" aria-labelledby="tab-reviews" data-tab-panel="reviews" class="mt-8 hidden scroll-mt-24">
                         <div class="rounded-2xl border border-line bg-surface p-6 sm:p-7">
                             <h2 class="font-heading text-2xl font-bold text-ink">Đánh giá từ học viên</h2>
+
+                            @if (session('review_deleted'))
+                                <p role="status" class="mt-3 text-sm font-medium text-success">Đã xóa đánh giá.</p>
+                            @endif
 
                             @if ($reviewSummary['total'] === 0)
                                 <p class="mt-3 text-sm text-muted">
@@ -517,7 +533,7 @@
 
                                 <ul class="mt-6 divide-y divide-line">
                                     @foreach ($reviews as $review)
-                                        <li class="py-5 first:pt-0 last:pb-0">
+                                        <li id="review-{{ $review->id }}" class="scroll-mt-24 py-5 first:pt-0 last:pb-0">
                                             <div class="flex flex-wrap items-center justify-between gap-2">
                                                 <p class="text-sm font-semibold text-ink">
                                                     {{ $review->enrollment?->learner?->name ?? 'Học viên Learnova' }}
@@ -533,6 +549,9 @@
                                                     {{ $review->comment }}
                                                 </p>
                                             @endif
+                                            @auth
+                                                @include('student.courses.review-actions', ['review' => $review])
+                                            @endauth
                                         </li>
                                     @endforeach
                                 </ul>
@@ -580,12 +599,19 @@
                     @endif
                 </div>
 
-                @if ($ctaState === 'guest')
+                @if ($showPurchase)
+                    <button
+                        type="submit" form="course-order"
+                        class="btn btn-primary min-h-11 rounded-xl border-0 bg-brand px-4 text-xs font-semibold text-white shadow-none hover:bg-brand-hover"
+                    >
+                        {{ $ctaState === 'guest' ? 'Đăng nhập để mua' : $purchaseLabel }}
+                    </button>
+                @elseif ($ctaState === 'guest')
                     <a
                         href="{{ route('login') }}"
                         class="btn btn-primary min-h-11 rounded-xl border-0 bg-brand px-5 text-xs font-semibold text-white shadow-none hover:bg-brand-hover"
                     >
-                        {{ $isFree ? 'Đăng nhập để đăng ký' : 'Đăng nhập để mua' }}
+                        Đăng nhập để đăng ký
                     </a>
                 @elseif ($ctaState === 'enrolled')
                     <span class="rounded-full bg-success-bg px-3.5 py-2 text-xs font-semibold text-success">
@@ -599,15 +625,17 @@
                     <span class="rounded-full bg-danger-bg px-3.5 py-2 text-xs font-semibold text-danger">
                         Quyền học bị thu hồi
                     </span>
-                @elseif ($ctaState === 'can_enroll_free' || $ctaState === 'can_buy')
+                @elseif ($ctaState === 'can_enroll_free')
                     <button
                         type="button"
                         disabled
                         aria-disabled="true"
                         class="btn btn-primary min-h-11 cursor-not-allowed rounded-xl border-0 bg-brand/70 px-5 text-xs font-semibold text-white shadow-none"
                     >
-                        {{ $ctaState === 'can_enroll_free' ? 'Đăng ký học miễn phí' : 'Mua khóa học ngay' }}
+                        Đăng ký học miễn phí
                     </button>
+                @elseif ($ctaState === 'unavailable')
+                    <span class="text-xs text-warning">VNPAY chưa hỗ trợ số tiền này.</span>
                 @else
                     <span class="rounded-full bg-danger-bg px-3.5 py-2 text-xs font-semibold text-danger">
                         Tài khoản bị hạn chế
@@ -644,6 +672,12 @@
                 tabs.forEach((tab) => {
                     tab.addEventListener('click', () => activateTab(tab.dataset.tabTarget));
                 });
+
+                if (/^#(panel-reviews|review-\d+)$/.test(window.location.hash)) {
+                    activateTab('reviews');
+                    const target = document.getElementById(window.location.hash.slice(1)) ?? document.getElementById('panel-reviews');
+                    target.scrollIntoView({ block: 'start' });
+                }
             }
 
             document.querySelectorAll('[data-curriculum-root]').forEach((root) => {
