@@ -76,3 +76,10 @@
         </li>
     </ol>
 </nav>
+
+@if ($course->exists && $course->latestSubmission?->status === 'rejected')
+    <div role="note" class="mb-6 rounded-xl bg-warning-bg px-5 py-4 text-sm text-warning">
+        <p class="font-semibold">Cần chỉnh sửa trước khi gửi duyệt lại</p>
+        <p class="mt-1 whitespace-pre-line wrap-anywhere">{{ $course->latestSubmission->reason }}</p>
+    </div>
+@endif

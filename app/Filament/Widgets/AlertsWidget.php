@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Resources\ReviewReports\ReviewReportResource;
+use App\Filament\Support\HandlesTableLoadFailures;
 use App\Models\ReviewReport;
 use Carbon\Carbon;
 use Filament\Support\Enums\FontWeight;
@@ -20,6 +21,7 @@ use Filament\Widgets\TableWidget as BaseWidget;
  */
 class AlertsWidget extends BaseWidget
 {
+    use HandlesTableLoadFailures;
     use InteractsWithPageFilters;
 
     protected static ?string $heading = 'Cảnh báo cần xử lý gấp';

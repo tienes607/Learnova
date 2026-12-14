@@ -22,6 +22,7 @@ class InstructorCourseListService
             ->with([
                 'category:id,name',
                 'latestSubmission:course_submissions.id,course_submissions.course_id,course_submissions.status,course_submissions.reason,course_submissions.submitted_at',
+                'pendingSubmission:course_submissions.id,course_submissions.course_id',
             ])
             ->withCount([
                 'revisions',
@@ -53,10 +54,7 @@ class InstructorCourseListService
                 $submissionQuery->where('status', 'pending');
             });
         } elseif ($filters['review_status'] === 'rejected') {
-            $query->whereRaw(
-                '(SELECT cs.status FROM course_submissions cs WHERE cs.course_id = courses.id ORDER BY cs.id DESC LIMIT 1) = ?',
-                ['rejected']
-            );
+            $query->whereHas('latestSubmission', fn (Builder $submission): Builder => $submission->where('status', 'rejected'));
         }
 
         if ($filters['category_id'] !== null) {
@@ -93,7 +91,7 @@ class InstructorCourseListService
             ->selectRaw(
                 "SUM(CASE WHEN (
                     SELECT cs.status FROM course_submissions cs
-                    WHERE cs.course_id = courses.id
+                    WHERE cs.course_id = courses.id AND cs.submitted_by = courses.instructor_id
                     ORDER BY cs.id DESC
                     LIMIT 1
                 ) = 'rejected' THEN 1 ELSE 0 END) as rejected"

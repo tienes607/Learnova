@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Courses\Schemas;
 
 use App\Models\Category;
+use App\Models\Course;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -16,7 +17,7 @@ class CourseForm
     {
         return $schema->components([
             Section::make('Thông tin cơ bản')
-                ->description('Quản trị viên có thể chỉnh sửa thông tin và phân loại khóa học.')
+                ->description('Các thay đổi trên khóa học đang xuất bản sẽ hiển thị ngay. Nội dung bài học vẫn giữ theo phiên bản đã duyệt.')
                 ->columns(2)
                 ->schema([
                     TextInput::make('title')
@@ -78,7 +79,9 @@ class CourseForm
                         ->numeric()
                         ->integer()
                         ->minValue(0)
+                        ->maxValue(99_999_999_999_999_999)
                         ->prefix('₫')
+                        ->helperText('Giá thực trả khi xuất bản phải bằng 0 hoặc từ 5.000 đến 1.000.000.000 đồng.')
                         ->required()
                         ->validationMessages([
                             'min' => 'Giá khóa học không được nhỏ hơn 0.',
@@ -112,8 +115,11 @@ class CourseForm
                     FileUpload::make('thumbnail')
                         ->label('Ảnh bìa khóa học')
                         ->image()
-                        ->disk('public')
-                        ->directory('course-thumbnails')
+                        ->disk(config('course-basic.thumbnail_disk'))
+                        ->visibility('private')
+                        ->fetchFileInformation(false)
+                        ->preventFilePathTampering(allowFilePathUsing: fn (Course $record, string $file): bool => $record->publishedRevision()->value('thumbnail') === $file)
+                        ->storeFiles(false)
                         ->maxSize(2048)
                         ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                         ->nullable()

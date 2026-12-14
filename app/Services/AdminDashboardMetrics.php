@@ -44,9 +44,9 @@ class AdminDashboardMetrics
 
         // FR-69 BR01: Tính riêng hoàn tiền / điều chỉnh để hiển thị rõ ràng
         $totalAdjustments = FinancialAdjustment::query()
-            ->whereIn('kind', ['manual', 'reversal'])
-            ->when($start, fn ($query) => $query->where('effective_at', '>=', $start))
-            ->when($end, fn ($query) => $query->where('effective_at', '<=', $end))
+            ->revenueAdjustments()
+            ->when($start, fn ($query) => $query->where('effective_at', '>=', $start->format('Y-m-d H:i:s.u')))
+            ->when($end, fn ($query) => $query->where('effective_at', '<=', $end->format('Y-m-d H:i:s.u')))
             ->when(filled($orderStatus) || filled($categoryId), fn ($query) => $query->whereHas(
                 'allocation.payment.order',
                 function ($orderQuery) use ($orderStatus, $categoryId): void {

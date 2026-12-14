@@ -17,10 +17,27 @@ use Illuminate\Validation\ValidationException;
 
 class AuthService
 {
+    public function loginDestination(User $user, ?string $intendedUrl): string
+    {
+        if (! $intendedUrl) {
+            return $this->homeUrl($user);
+        }
+
+        $path = trim((string) parse_url($intendedUrl, PHP_URL_PATH), '/');
+        $panel = Str::before($path, '/');
+
+        if (in_array($panel, ['admin', 'instructor'], true) && ! $user->hasPermission("panel.{$panel}")) {
+            return $this->homeUrl($user);
+        }
+
+        return $intendedUrl;
+    }
+
     public function homeUrl(User $user): string
     {
         return route(match (true) {
             $user->hasPermission('panel.admin') => 'filament.admin.pages.admin-dashboard',
+            $user->role === 'instructor' && config('course-basic.enabled') === true => 'instructor.courses.index',
             $user->hasPermission('panel.instructor') => 'filament.instructor.pages.instructor-revenue-overview',
             default => 'home',
         });

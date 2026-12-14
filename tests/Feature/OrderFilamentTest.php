@@ -169,6 +169,17 @@ test('admin can search saved VNPAY payments by transaction code and follow the o
         ->assertCanNotSeeTableRecords([$otherPayment]);
 });
 
+test('VNPAY results from a query alone still show as processing until the IPN arrives', function (): void {
+    $order = Order::factory()->forCourse(publishedCourseForOrder('Đang xác minh'), User::factory()->create())->create();
+    $payment = Payment::factory()->forOrder($order)->failed()->create([
+        'verification_source' => 'query', 'verified_at' => now(),
+    ]);
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(VnpayPayments::class)
+        ->assertTableColumnStateSet('status', PaymentDisplayStatus::Processing, $payment)
+        ->assertTableColumnFormattedStateSet('verification_source', 'Truy vấn VNPAY', $payment);
+});
+
 test('admins can see reconciliation statuses and filter VNPAY payments that need reconciliation', function (): void {
     $admin = User::factory()->admin()->create();
     $course = publishedCourseForOrder('Đối soát giao dịch VNPAY');

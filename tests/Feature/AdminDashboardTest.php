@@ -338,7 +338,7 @@ test('admin dashboard renders financial adjustments from kind and basis_delta', 
     $this->actingAs($admin)
         ->get('/admin/admin-dashboard')
         ->assertOk()
-        ->assertSee('-50.000');
+        ->assertSee('Hoàn tiền và điều chỉnh: -50.000');
 });
 
 /**

@@ -31,23 +31,43 @@
             </p>
         </div>
 
-        <button
-            type="button"
-            wire:click="saveOrder"
-            wire:loading.attr="disabled"
-            wire:target="saveOrder"
-            @disabled($sections->isEmpty())
-            class="btn btn-primary min-h-[46px] rounded-lg border-0 bg-brand px-5 text-[13px] leading-[22px] font-semibold text-white shadow-none transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted"
-        >
-            <span wire:loading.remove wire:target="saveOrder">
-                {{ $orderDirty ? 'Lưu thứ tự *' : 'Lưu thứ tự' }}
-            </span>
-            <span wire:loading wire:target="saveOrder">Đang lưu…</span>
-        </button>
+        <div class="flex flex-wrap items-center gap-2.5">
+            <button
+                type="button"
+                wire:click="submitForReview"
+                wire:confirm="Gửi phiên bản đã lưu để kiểm duyệt? Khóa học sẽ tự động xuất bản khi được duyệt."
+                wire:loading.attr="disabled"
+                wire:target="submitForReview"
+                class="btn min-h-[46px] rounded-lg border border-brand bg-tint px-5 text-[13px] leading-[22px] font-semibold text-brand shadow-none transition-colors hover:bg-brand hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-wait"
+            >
+                <span wire:loading.remove wire:target="submitForReview">Gửi duyệt</span>
+                <span wire:loading wire:target="submitForReview">Đang kiểm tra nội dung…</span>
+            </button>
+
+            <button
+                type="button"
+                wire:click="saveOrder"
+                wire:loading.attr="disabled"
+                wire:target="saveOrder"
+                @disabled($sections->isEmpty())
+                class="btn btn-primary min-h-[46px] rounded-lg border-0 bg-brand px-5 text-[13px] leading-[22px] font-semibold text-white shadow-none transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted"
+            >
+                <span wire:loading.remove wire:target="saveOrder">
+                    {{ $orderDirty ? 'Lưu thứ tự *' : 'Lưu thứ tự' }}
+                </span>
+                <span wire:loading wire:target="saveOrder">Đang lưu…</span>
+            </button>
+        </div>
     </div>
 
     {{-- Thanh 3 bước xây dựng khóa học --}}
     <x-course.editor-tabs :course="$course" active="curriculum" />
+
+    @error('submission')
+        <div role="alert" class="alert mb-6 rounded-[10px] border-0 bg-danger-bg px-4 py-3.5 text-sm text-danger shadow-none">
+            <span>{{ $message }}</span>
+        </div>
+    @enderror
 
     {{-- Cảnh báo xung đột phiên bản (409) --}}
     @if ($conflictMessage)

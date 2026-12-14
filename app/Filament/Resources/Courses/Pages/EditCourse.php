@@ -5,13 +5,18 @@ namespace App\Filament\Resources\Courses\Pages;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Support\CourseManagementActions;
 use App\Filament\Support\HasRecordFormActions;
-use App\Models\User;
+use App\Services\CourseBasicService;
 use App\Services\CourseGovernance;
+use App\Services\CourseThumbnailStorage;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\UploadedFile;
+use Livewire\Attributes\Locked;
+use Throwable;
 
 class EditCourse extends EditRecord
 {
@@ -19,8 +24,11 @@ class EditCourse extends EditRecord
 
     protected static string $resource = CourseResource::class;
 
-    /** @var array<string, mixed> */
-    protected array $beforeSaveSnapshot = [];
+    #[Locked]
+    public int $contentVersion;
+
+    #[Locked]
+    public ?int $publishedRevisionId = null;
 
     public function mount(int|string $record): void
     {
@@ -48,58 +56,41 @@ class EditCourse extends EditRecord
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    protected function mutateFormDataBeforeSave(array $data): array
+    protected function mutateFormDataBeforeFill(array $data): array
     {
         $record = $this->getRecord();
+        $this->contentVersion = $record->content_version;
+        $this->publishedRevisionId = $record->published_revision_id;
 
-        $this->beforeSaveSnapshot = $record->only([
-            'title',
-            'slug',
-            'category_id',
-            'level',
-            'price',
-            'sale_price',
-            'thumbnail',
-            'short_description',
-            'description',
-            'objectives',
-            'prerequisites',
-        ]);
+        [$metadata] = app(CourseGovernance::class)->editableMetadata($record);
 
-        return $data;
+        return array_replace($data, $metadata);
     }
 
-    protected function afterSave(): void
+    /** @param array<string, mixed> $data */
+    protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        $actor = auth()->user();
-
-        if (! $actor instanceof User) {
-            return;
+        $upload = $data['thumbnail'] ?? null;
+        if ($upload instanceof UploadedFile) {
+            $data['thumbnail'] = app(CourseThumbnailStorage::class)->store($upload, $record->instructor_id);
         }
 
-        $record = $this->getRecord()->fresh();
-
-        if ($record === null) {
-            return;
-        }
-
-        $afterSnapshot = $record->only(array_keys($this->beforeSaveSnapshot));
-
-        $changedBefore = [];
-        $changedAfter = [];
-
-        foreach ($this->beforeSaveSnapshot as $key => $oldValue) {
-            $newValue = $afterSnapshot[$key] ?? null;
-
-            if ((string) $oldValue !== (string) $newValue) {
-                $changedBefore[$key] = $oldValue;
-                $changedAfter[$key] = $newValue;
+        try {
+            $updated = app(CourseGovernance::class)->updateMetadata(
+                auth()->user(), $record, $data, $this->contentVersion, $this->publishedRevisionId,
+            );
+        } catch (Throwable $exception) {
+            if ($upload instanceof UploadedFile) {
+                app(CourseBasicService::class)->discardUnreferencedUpload($data['thumbnail']);
             }
+
+            throw $exception;
         }
 
-        if ($changedBefore !== []) {
-            app(CourseGovernance::class)->recordMetadataUpdate($actor, $record, $changedBefore, $changedAfter);
-        }
+        $this->contentVersion = $updated->content_version;
+        $this->publishedRevisionId = $updated->published_revision_id;
+
+        return $this->record = $updated;
     }
 
     protected function getRedirectUrl(): string

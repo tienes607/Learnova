@@ -4,19 +4,16 @@ namespace App\Filament\Resources\Reviews\Tables;
 
 use App\Filament\Resources\Reviews\Pages\ListCourseFiveStarReviews;
 use App\Filament\Resources\Reviews\Pages\ListCourseRatedReviews;
-use App\Models\Review;
+use App\Filament\Support\ReviewActions;
 use App\Models\User;
-use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
-use Filament\Notifications\Notification;
 use Filament\Tables\Columns\BadgeColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Gate;
 
 class ReviewsTable
 {
@@ -57,7 +54,7 @@ class ReviewsTable
 
                 TextColumn::make('comment')
                     ->label('Nội dung')
-                    ->limit(60)
+                    ->wrap()
                     ->searchable()
                     ->placeholder('(Không có nhận xét)'),
 
@@ -128,24 +125,7 @@ class ReviewsTable
             ->actions([
                 ActionGroup::make([
                     ViewAction::make()->label('Xem'),
-
-                    Action::make('delete_review')
-                        ->label('Xóa vi phạm')
-                        ->icon('heroicon-o-trash')
-                        ->color('danger')
-                        ->requiresConfirmation()
-                        ->modalHeading('Xóa Review vi phạm')
-                        ->modalDescription('Review sẽ bị ẩn khỏi hiển thị công khai. Hành động này không thể hoàn tác.')
-                        ->modalSubmitActionLabel('Xóa')
-                        ->visible(fn (Review $record): bool => $record->deleted_at === null)
-                        ->action(function (Review $record): void {
-                            Gate::authorize('delete', $record);
-                            $record->removeForViolation();
-                            Notification::make()
-                                ->title('Đã xóa review vi phạm thành công.')
-                                ->success()
-                                ->send();
-                        }),
+                    ReviewActions::deleteAction(),
                 ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
             ->defaultSort('created_at', 'desc');

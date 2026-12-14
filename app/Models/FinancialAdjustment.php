@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -31,6 +32,13 @@ class FinancialAdjustment extends Model
             'effective_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
         ];
+    }
+
+    /** @param Builder<FinancialAdjustment> $query */
+    public function scopeRevenueAdjustments(Builder $query): Builder
+    {
+        return $query->whereIn('financial_adjustments.kind', ['manual', 'reversal'])
+            ->whereHas('allocation.payment', fn (Builder $payments): Builder => $payments->verifiedSettlement());
     }
 
     public function allocation(): BelongsTo

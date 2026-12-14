@@ -102,6 +102,17 @@ test('admin can search students by name or email case-insensitively and filter b
         ->assertCanNotSeeTableRecords([$activeStudent]);
 });
 
+test('student searches treat wildcard characters literally and reject wildcard-only input', function (): void {
+    $student = User::factory()->create(['email' => 'minh_anh@learnova.test']);
+    $other = User::factory()->create(['email' => 'minhxanh@learnova.test']);
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ListUsers::class)
+        ->searchTable('%')->assertCountTableRecords(0)
+        ->searchTable('_')->assertCountTableRecords(0)
+        ->searchTable('MINH_ANH')->assertCanSeeTableRecords([$student])->assertCanNotSeeTableRecords([$other])
+        ->searchTable('minh%anh')->assertSee('Không có kết quả phù hợp.');
+});
+
 test('admin can create a student from filament create page', function () {
     $admin = User::factory()->admin()->create();
 

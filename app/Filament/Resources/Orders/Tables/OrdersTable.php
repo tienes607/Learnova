@@ -20,7 +20,7 @@ class OrdersTable
         return $table
             ->stackedOnMobile()
             ->extraAttributes(['class' => 'responsive-record-table'])
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['settledPayment', 'latestPayment']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['settledPayment', 'reconciliationPayment', 'latestPayment']))
             ->columns([
                 TextColumn::make('order_number')
                     ->label('Mã đơn hàng')
@@ -64,13 +64,14 @@ class OrdersTable
                 TextColumn::make('payment_status')
                     ->label('Trạng thái thanh toán')
                     ->state(function (Order $record): ?PaymentDisplayStatus {
-                        $payment = $record->settledPayment ?? $record->latestPayment;
+                        $payment = $record->settledPayment ?? $record->reconciliationPayment ?? $record->latestPayment;
 
-                        return $payment === null ? null : PaymentDisplayStatus::forPayment($payment);
+                        return $payment === null ? null : PaymentDisplayStatus::forPayment($payment, $record->settled_payment_id);
                     })
                     ->badge()
                     ->description(fn (Order $record): ?string => match (true) {
                         $record->settledPayment !== null => 'Giao dịch đã chốt',
+                        $record->reconciliationPayment !== null => 'Giao dịch đối soát',
                         $record->latestPayment !== null => 'Lần thanh toán gần nhất',
                         default => null,
                     })

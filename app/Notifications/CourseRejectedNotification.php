@@ -34,9 +34,9 @@ class CourseRejectedNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject('Khóa học cần chỉnh sửa: '.$this->course->title)
+            ->subject('Khóa học cần chỉnh sửa: '.$this->submission->revision->title)
             ->greeting('Xin chào '.($notifiable->name ?? 'Giảng viên').',')
-            ->line('Yêu cầu duyệt khóa học "'.$this->course->title.'" chưa được chấp thuận.')
+            ->line('Yêu cầu duyệt khóa học "'.$this->submission->revision->title.'" chưa được chấp thuận.')
             ->line('Lý do từ chối: '.$this->reason)
             ->line('Vui lòng cập nhật nội dung khóa học theo góp ý và gửi duyệt lại.');
     }
@@ -50,7 +50,7 @@ class CourseRejectedNotification extends Notification
     {
         return [
             'course_id' => $this->course->id,
-            'course_title' => $this->course->title,
+            'course_title' => $this->submission->revision->title,
             'submission_id' => $this->submission->id,
             'revision_id' => $this->submission->revision_id,
             'status' => 'rejected',

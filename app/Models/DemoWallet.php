@@ -26,8 +26,7 @@ class DemoWallet extends Model
                 ->whereIn('method', [Payout::DEMO_WALLET, Payout::VNPAY_SANDBOX])->sum('amount');
         }
 
-        $receipts = Payment::query()->verifiedSettlement()
-            ->where('environment', 'sandbox')->where('provider', 'vnpay')->select('amount');
+        $receipts = Payment::query()->verifiedSettlement('sandbox')->select('amount');
         $movements = $receipts->toBase()->unionAll($transfers->where('method', Payout::DEMO_WALLET)->selectRaw('-amount AS amount')->toBase());
 
         return (string) DB::query()->fromSub($movements, 'movements')->sum('amount');

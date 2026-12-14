@@ -16,7 +16,13 @@ class VnpayCheckout
 
     public function canStart(Order $order): bool
     {
-        return $this->eligibleForCheckout($order, $order->buyer, $this->currentAttempt($order));
+        return $this->paymentOptions($order)['canPay'];
+    }
+
+    /** @return array{canPay: bool, gatewayReady: bool, otherOrderNumber: ?string} */
+    public function paymentOptions(Order $order): array
+    {
+        return $this->evaluateCheckout($order, $order->buyer, $this->currentAttempt($order));
     }
 
     public function start(Order $order, string $ipAddress): ?string
@@ -28,7 +34,7 @@ class VnpayCheckout
             $order = Order::query()->lockForUpdate()->findOrFail($order->getKey());
 
             $payment = $this->currentAttempt($order);
-            if (! $this->eligibleForCheckout($order, $buyer, $payment)) {
+            if (! $this->evaluateCheckout($order, $buyer, $payment)['canPay']) {
                 return null;
             }
 
@@ -60,19 +66,39 @@ class VnpayCheckout
 
     private function currentAttempt(Order $order): ?Payment
     {
-        return $order->payments()
-            ->where(fn (Builder $query): Builder => $query->where('status', '!=', 'failed')->orWhereNull('verified_at'))
-            ->latest('id')->first();
+        return $order->payments()->blockingRetry()->latest('id')->first();
     }
 
-    private function eligibleForCheckout(Order $order, ?User $buyer, ?Payment $payment): bool
+    private function otherOrderWithCharge(Order $order): ?string
     {
-        return $this->gateway->canCreatePayment()
+        return Order::query()
+            ->where('user_id', $order->user_id)
+            ->where('course_id', $order->course_id)
+            ->whereKeyNot($order->getKey())
+            ->whereHas('payments', fn (Builder $payments): Builder => $payments->blockingRetry())
+            ->latest('id')->value('order_number');
+    }
+
+    /** @return array{canPay: bool, gatewayReady: bool, otherOrderNumber: ?string} */
+    private function evaluateCheckout(Order $order, ?User $buyer, ?Payment $payment): array
+    {
+        $gatewayReady = $this->gateway->canCreatePayment();
+        $eligible = $gatewayReady
             && VnpayGateway::supportsAmount($order->amount)
             && $this->isPayable($order)
             && $buyer?->hasPermission('orders.pay-own')
-            && ($payment === null || $this->canContinueAttempt($payment))
-            && ! Enrollment::query()->where('user_id', $order->user_id)->where('course_id', $order->course_id)->has('grant')->exists();
+            && ($payment === null || $this->canContinueAttempt($payment));
+
+        $otherOrderNumber = $eligible && $payment?->pay_url === null
+            ? $this->otherOrderWithCharge($order)
+            : null;
+
+        return [
+            'gatewayReady' => $gatewayReady,
+            'otherOrderNumber' => $otherOrderNumber,
+            'canPay' => $eligible && $otherOrderNumber === null
+                && ! Enrollment::query()->where('user_id', $order->user_id)->where('course_id', $order->course_id)->has('grant')->exists(),
+        ];
     }
 
     private function isPayable(Order $order): bool

@@ -33,9 +33,9 @@ class CourseApprovedNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject('Khóa học đã được duyệt: '.$this->course->title)
+            ->subject('Khóa học đã được duyệt: '.$this->submission->revision->title)
             ->greeting('Xin chào '.($notifiable->name ?? 'Giảng viên').',')
-            ->line('Khóa học "'.$this->course->title.'" của bạn đã được quản trị viên phê duyệt và xuất bản công khai.')
+            ->line('Khóa học "'.$this->submission->revision->title.'" của bạn đã được quản trị viên phê duyệt và xuất bản công khai.')
             ->line('Học viên hiện có thể tìm kiếm và đăng ký khóa học của bạn trên hệ thống.');
     }
 
@@ -48,7 +48,7 @@ class CourseApprovedNotification extends Notification
     {
         return [
             'course_id' => $this->course->id,
-            'course_title' => $this->course->title,
+            'course_title' => $this->submission->revision->title,
             'submission_id' => $this->submission->id,
             'revision_id' => $this->submission->revision_id,
             'status' => 'approved',

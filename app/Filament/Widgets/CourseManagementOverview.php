@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\HandlesStatsLoadFailures;
 use App\Models\Course;
 use App\Models\CourseSubmission;
 use Carbon\Carbon;
@@ -12,6 +13,8 @@ use Illuminate\Support\Collection;
 
 class CourseManagementOverview extends StatsOverviewWidget
 {
+    use HandlesStatsLoadFailures;
+
     protected static bool $isLazy = false;
 
     protected int|string|array $columnSpan = 'full';

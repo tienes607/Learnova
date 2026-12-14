@@ -11,12 +11,15 @@ test('login screen can be rendered with forgot password and register links', fun
     $response
         ->assertOk()
         ->assertSee('Chào mừng trở lại')
+        ->assertSee('Hiện mật khẩu')
+        ->assertSee('Mật khẩu có khoảng trắng ở đầu hoặc cuối')
         ->assertSee('Quên mật khẩu?')
         ->assertSee(route('password.request'))
         ->assertSee(route('register'));
 });
 
-test('login opens the home page for the authenticated account', function (string $role, string $destination): void {
+test('login opens the home page for the authenticated account', function (string $role, string $destination, bool $coursesEnabled): void {
+    config(['course-basic.enabled' => $coursesEnabled]);
     $user = User::factory()->create(['role' => $role, 'password' => 'ValidPass123!']);
 
     $response = $this->post(route('login.store'), [
@@ -32,9 +35,10 @@ test('login opens the home page for the authenticated account', function (string
     $this->get(route($destination))->assertOk();
     $this->get(route('login'))->assertRedirectToRoute($destination);
 })->with([
-    ['admin', 'filament.admin.pages.admin-dashboard'],
-    ['instructor', 'filament.instructor.pages.instructor-revenue-overview'],
-    ['student', 'home'],
+    ['admin', 'filament.admin.pages.admin-dashboard', true],
+    ['instructor', 'instructor.courses.index', true],
+    ['instructor', 'filament.instructor.pages.instructor-revenue-overview', false],
+    ['student', 'home', true],
 ]);
 
 test('a locked or deleted admin cannot start a session through the public login', function (string $state): void {
@@ -74,7 +78,8 @@ test('login fails and shows warning alert when password is wrong', function () {
 
     $response
         ->assertOk()
-        ->assertSee('Email hoặc mật khẩu không đúng. Vui lòng nhập lại.');
+        ->assertSee('Email hoặc mật khẩu không đúng. Vui lòng nhập lại.')
+        ->assertDontSee('wrong-password');
 });
 
 test('login fails and shows warning alert when email does not exist', function () {

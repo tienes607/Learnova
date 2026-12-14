@@ -23,6 +23,25 @@ test('staff return to their requested panel page after signing in through the sh
     ['instructor', 'filament.instructor.pages.instructor-revenue-overview'],
 ]);
 
+test('login opens the account home when the requested panel belongs to another role', function (string $role, string $page, string $home): void {
+    config(['course-basic.enabled' => true]);
+    $user = User::factory()->create(['role' => $role, 'password' => 'ValidPass123!']);
+
+    $this->get(route($page))->assertRedirect();
+    $this->get(route('login'))->assertOk();
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => 'ValidPass123!'])
+        ->assertRedirectToRoute($home)
+        ->assertSessionMissing('url.intended');
+
+    $this->assertAuthenticatedAs($user);
+    $this->get(route($home))->assertOk();
+})->with([
+    ['student', 'filament.admin.resources.students.index', 'home'],
+    ['instructor', 'filament.admin.resources.students.index', 'instructor.courses.index'],
+    ['student', 'filament.instructor.pages.instructor-revenue-overview', 'home'],
+    ['admin', 'filament.instructor.pages.instructor-revenue-overview', 'filament.admin.pages.admin-dashboard'],
+]);
+
 test('invalid credentials or a locked account leave the shared session unauthenticated', function (string $role, string $status, string $password): void {
     $user = User::factory()->create(['role' => $role, 'status' => $status, 'password' => 'ValidPass123!']);
 

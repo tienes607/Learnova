@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Pages\RevenueReportDetails;
+use App\Filament\Support\HandlesStatsLoadFailures;
 use App\Filament\Support\RevenueReportDateRange;
 use App\Filament\Support\RevenueReportMetrics;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
@@ -11,6 +12,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class RevenueStatsOverview extends StatsOverviewWidget
 {
+    use HandlesStatsLoadFailures;
     use InteractsWithPageFilters;
 
     protected ?string $heading = 'Tổng quan doanh thu';
@@ -28,7 +30,7 @@ class RevenueStatsOverview extends StatsOverviewWidget
      */
     protected function getStats(): array
     {
-        [$start, $end] = RevenueReportDateRange::fromFilters($this->pageFilters);
+        [$start, $end] = RevenueReportDateRange::fromFilters($this->pageFilters ?? []);
         $totals = app(RevenueReportMetrics::class)->summary($start, $end);
         $period = ['from' => $start->toDateString(), 'until' => $end->format('Y-m-d H:i:s.u')];
         $paymentsUrl = RevenueReportDetails::getUrl([...$period, 'type' => 'payments'], panel: 'admin');

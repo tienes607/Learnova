@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use LogicException;
 
 class Review extends Model
@@ -21,12 +23,38 @@ class Review extends Model
         throw new LogicException('Review deletion requires the approved moderation lifecycle.');
     }
 
-    public function removeForViolation(): void
+    public function removeForViolation(User $admin): void
     {
-        static::query()->whereKey($this->getKey())->update([
-            'status' => 'deleted',
-            'deleted_at' => now(),
-        ]);
+        Gate::forUser($admin)->authorize('delete', $this);
+        $this->removeAndCloseReports($admin, 'resolved', 'Tự động đóng vì quản trị viên đã gỡ đánh giá.');
+    }
+
+    public function removeByAuthor(User $author): void
+    {
+        Gate::forUser($author)->authorize('deleteOwn', $this);
+        $this->removeAndCloseReports($author, 'dismissed', 'Tự động đóng vì tác giả đã xóa đánh giá.');
+    }
+
+    private function removeAndCloseReports(User $actor, string $status, string $resolution): void
+    {
+        DB::transaction(function () use ($actor, $status, $resolution): void {
+            $removedAt = now();
+            $removed = static::query()->whereKey($this->getKey())->update([
+                'status' => 'deleted',
+                'deleted_at' => $this->fromDateTime($removedAt),
+            ]);
+
+            if (! $removed) {
+                return;
+            }
+
+            $pending = $this->reports()->where('status', 'pending')
+                ->select(['id', 'review_id'])->lockForUpdate()->lazyById();
+            foreach ($pending as $report) {
+                $report->close($actor, $status, $resolution, $removedAt);
+            }
+        });
+
         $this->refresh();
     }
 

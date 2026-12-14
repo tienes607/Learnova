@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Pages\RevenueReportDetails;
+use App\Filament\Support\HandlesChartLoadFailures;
 use App\Filament\Support\RevenueReportDateRange;
 use App\Filament\Support\RevenueReportMetrics;
 use Filament\Support\RawJs;
@@ -11,6 +12,7 @@ use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
 class RevenueReportChartWidget extends ChartWidget
 {
+    use HandlesChartLoadFailures;
     use InteractsWithPageFilters;
 
     protected ?string $heading = 'Thanh toán và điều chỉnh theo thời gian';
@@ -49,7 +51,7 @@ class RevenueReportChartWidget extends ChartWidget
 
     protected function getData(): array
     {
-        [$start, $end] = RevenueReportDateRange::fromFilters($this->pageFilters);
+        [$start, $end] = RevenueReportDateRange::fromFilters($this->pageFilters ?? []);
         $grouping = match ($this->filter) {
             'day', 'week', 'month', 'year' => $this->filter,
             default => RevenueReportDateRange::grouping($start, $end),

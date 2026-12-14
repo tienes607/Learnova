@@ -23,6 +23,14 @@ class CoursePolicy
         return false;
     }
 
+    public function purchase(User $user, Course $course): bool
+    {
+        return $course->isPubliclyAvailable()
+            && $course->instructor_id !== $user->getKey()
+            && ! $user->trashed()
+            && $user->hasPermission('orders.pay-own');
+    }
+
     public function update(User $user, Course $course): bool
     {
         return $user->hasPermission('courses.manage');
@@ -91,18 +99,23 @@ class CoursePolicy
             return Response::denyAsNotFound();
         }
 
+        if ($course->blocked_at !== null) {
+            return Response::deny('Khóa học đang bị khóa.');
+        }
+
         $hasRevisions = array_key_exists('revisions_count', $course->getAttributes())
             ? (int) $course->getAttribute('revisions_count') > 0
             : $course->revisions()->exists();
 
-        if ($course->status !== 'draft'
-            || $course->blocked_at !== null
-            || $course->published_revision_id !== null
-            || $hasRevisions) {
-            return Response::deny('Khóa học nằm ngoài phạm vi sửa của Course Basic hiện tại.');
+        if (! $hasRevisions && $course->status === 'draft' && $course->published_revision_id === null) {
+            return Response::allow();
         }
 
-        return Response::allow();
+        if (in_array($course->latestSubmission?->status, ['approved', 'rejected'], true) && ! $course->hasPendingSubmission()) {
+            return Response::allow();
+        }
+
+        return Response::deny('Khóa học chưa thể chỉnh sửa trong trạng thái hiện tại.');
     }
 
     public function viewPublicationAsInstructor(User $user, Course $course): Response

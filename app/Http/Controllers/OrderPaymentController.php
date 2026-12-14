@@ -20,7 +20,7 @@ class OrderPaymentController extends Controller
         return response()->view('order-payment', [
             'order' => $order,
             'paymentStatus' => $order->paymentStatusLabel(),
-            'canPay' => $checkout->canStart($order),
+            ...$checkout->paymentOptions($order),
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
     }
 

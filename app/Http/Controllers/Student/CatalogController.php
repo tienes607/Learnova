@@ -11,6 +11,8 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -58,24 +60,26 @@ class CatalogController extends Controller
         return view('student.catalog.index');
     }
 
-    public function show(Course $course, Request $request): View
+    public function show(Course $course, Request $request): View|Response
     {
-        $detail = $this->courseDetailService->buildPublicDetail($course, $request->user('web'));
+        $viewer = $request->user('web');
+        $confirmPurchase = $viewer !== null && $request->session()->pull('checkout.course_id') === $course->getKey();
+        if (! $course->isPubliclyAvailable()) {
+            return response()->view('student.courses.unavailable', [], 404);
+        }
+
+        $detail = $this->courseDetailService->buildPublicDetail($course, $viewer);
 
         return view('student.courses.show', [
             'detail' => $detail,
+            'confirmPurchase' => $confirmPurchase,
+            'checkoutKey' => $detail['cta_state'] === 'can_buy' ? (string) Str::uuid() : null,
         ]);
     }
 
     public function thumbnail(Course $course): StreamedResponse
     {
-        abort_if(
-            $course->trashed()
-            || $course->status !== 'published'
-            || $course->published_revision_id === null
-            || $course->blocked_at !== null,
-            404
-        );
+        abort_unless($course->isPubliclyAvailable(), 404);
 
         $revision = $course->publishedRevision;
         $path = $revision?->thumbnail;

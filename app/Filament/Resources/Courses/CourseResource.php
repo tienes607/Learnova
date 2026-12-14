@@ -65,6 +65,8 @@ class CourseResource extends Resource
                 'category',
                 'latestSubmission',
                 'pendingSubmission',
+                'publishedRevision:id,course_id,version_no',
+                'publishedRevision.submission:id,revision_id,status',
             ]);
     }
 

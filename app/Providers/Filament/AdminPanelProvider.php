@@ -42,11 +42,21 @@ class AdminPanelProvider extends PanelProvider
 {
     public function panel(Panel $panel): Panel
     {
+        $retryAdvice = 'Kiểm tra kết nối mạng và tải lại trang để xem kết quả trước khi thử lại.';
+
         return $panel
             ->default()
             ->id('admin')
             ->path('admin')
             ->spa(hasPrefetching: true)
+            ->registerErrorNotification('Không thể xác nhận kết quả thao tác.', $retryAdvice)
+            ->registerErrorNotification(
+                'Bạn không có quyền thực hiện thao tác này.',
+                'Vui lòng tải lại trang để cập nhật quyền truy cập.',
+                statusCode: 403,
+            )
+            ->registerErrorNotification('Yêu cầu quá thời gian phản hồi.', $retryAdvice, statusCode: 408)
+            ->registerErrorNotification('Yêu cầu quá thời gian phản hồi.', $retryAdvice, statusCode: 504)
             ->unsavedChangesAlerts()
             ->spaUrlExceptions(['*/admin/admin-dashboard/report/*'])
             ->authenticatedRoutes(function (): void {

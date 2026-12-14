@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Pages\RevenueStats;
+use App\Filament\Support\HandlesTableLoadFailures;
 use App\Filament\Support\RevenueReportDateRange;
 use App\Filament\Support\RevenueReportMetrics;
 use Filament\Tables\Columns\TextColumn;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 class CategoryRevenueWidget extends TableWidget
 {
+    use HandlesTableLoadFailures;
     use InteractsWithPageFilters;
 
     protected static ?int $sort = 4;

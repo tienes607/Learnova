@@ -49,22 +49,34 @@
             </div>
 
             <div>
-                <label for="password" class="block text-sm font-semibold text-zinc-800">
-                    Mật khẩu
-                </label>
+                <div class="flex items-center justify-between">
+                    <label for="password" class="block text-sm font-semibold text-zinc-800">
+                        Mật khẩu
+                    </label>
+                    <button type="button" id="toggle-password" aria-controls="password" hidden
+                        class="cursor-pointer text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:underline">
+                        Hiện mật khẩu
+                    </button>
+                </div>
                 <input
                     id="password"
                     name="password"
                     type="password"
                     required
                     autocomplete="current-password"
-                    placeholder="••••••••••••"
+                    placeholder="Nhập mật khẩu"
+                    aria-describedby="password-spacing"
+                    autocapitalize="none"
+                    spellcheck="false"
                     @class([
                         'mt-2 block w-full rounded-sm border bg-white px-4 py-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2',
                         'border-red-500 focus:border-red-500 focus:ring-red-500/20' => $errors->has('password') || $errors->has('email'),
                         'border-zinc-300 focus:border-zinc-900 focus:ring-zinc-900/10' => ! $errors->has('password') && ! $errors->has('email'),
                     ])
                 />
+                <p id="password-spacing" role="status" hidden class="mt-1.5 text-sm text-red-600">
+                    Mật khẩu có khoảng trắng ở đầu hoặc cuối. Hãy kiểm tra lại nếu bạn vừa sao chép.
+                </p>
                 @error('password')
                     <p class="mt-1.5 text-sm text-red-600">{{ $message }}</p>
                 @enderror
@@ -95,5 +107,22 @@
                 </a>
             </div>
         </form>
+        <script>
+            (() => {
+                const password = document.getElementById('password');
+                const toggle = document.getElementById('toggle-password');
+                const spacing = document.getElementById('password-spacing');
+
+                toggle.hidden = false;
+                toggle.addEventListener('click', () => {
+                    const reveal = password.type === 'password';
+                    password.type = reveal ? 'text' : 'password';
+                    toggle.textContent = reveal ? 'Ẩn mật khẩu' : 'Hiện mật khẩu';
+                });
+                password.addEventListener('input', () => {
+                    spacing.hidden = password.value === password.value.trim();
+                });
+            })();
+        </script>
     </div>
 </x-layouts.auth.split>

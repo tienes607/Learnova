@@ -135,6 +135,22 @@ test('updating a draft replaces its thumbnail reference but keeps the old file a
     expect(Storage::disk('local')->allFiles())->toHaveCount(2);
 });
 
+test('editing a live course cannot reduce the checkout price below the VNPAY minimum', function (): void {
+    $course = Course::factory()->create(['price' => 50000]);
+    $revision = CourseRevision::factory()->for($course)->create();
+    $course->submissions()->forceCreate([
+        'revision_id' => $revision->id, 'submitted_by' => $course->instructor_id, 'status' => 'approved',
+        'submitted_at' => now(), 'reviewed_by' => User::factory()->admin()->create()->id, 'reviewed_at' => now(),
+    ]);
+    $course->forceFill(['status' => 'published', 'published_revision_id' => $revision->id])->save();
+
+    $this->actingAs($course->instructor)->put(route('instructor.courses.update', $course), [
+        'title' => $course->title, 'category_id' => $course->category_id, 'price' => '4999', 'content_version' => 1,
+    ])->assertSessionHasErrors(['price']);
+
+    expect($course->fresh()->price)->toBe('50000.00');
+});
+
 test('another instructor cannot edit update or read a course thumbnail', function (): void {
     $course = Course::factory()->create();
     $this->actingAs(User::factory()->instructor()->create());

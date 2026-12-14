@@ -11,73 +11,76 @@ use App\Models\Section;
 use App\Models\User;
 use App\Notifications\CourseApprovedNotification;
 use App\Notifications\CourseRejectedNotification;
-use Illuminate\Notifications\Notification as BaseNotification;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 class CourseGovernance
 {
+    private const STALE_COURSE = 'Khóa học không còn tồn tại hoặc đã thay đổi.';
+
+    private const REVISION_FIELDS = ['title', 'category_id', 'level', 'thumbnail'];
+
+    private const DESCRIPTION_FIELDS = ['short_description', 'description', 'objectives', 'prerequisites'];
+
+    public function __construct(private CoursePublicationValidator $validator) {}
+
+    public function submit(User $actor, Course $course, int $expectedContentVersion): CourseSubmission
+    {
+        Gate::forUser($actor)->authorize('updateAsInstructor', $course);
+
+        $snapshot = $this->buildContentSnapshot($course);
+        $this->validator->assertContentReady($snapshot);
+
+        return DB::transaction(function () use ($actor, $course, $expectedContentVersion, $snapshot): CourseSubmission {
+            $instructor = User::query()->lockForUpdate()->findOrFail($actor->id);
+            $draft = $this->lockCourse($course);
+            Gate::forUser($instructor)->authorize('updateAsInstructor', $draft);
+
+            if ($draft->content_version !== $expectedContentVersion || ! $draft->updated_at->equalTo($course->updated_at)) {
+                throw new InvalidArgumentException('Bản nháp đã thay đổi. Hãy tải lại trang trước khi gửi duyệt.');
+            }
+
+            $this->validator->assertPublishablePricing($draft);
+            $revision = $this->createRevision($instructor, $draft, $snapshot);
+            $submission = $draft->submissions()->forceCreate([
+                'revision_id' => $revision->id,
+                'submitted_by' => $instructor->id,
+                'status' => 'pending',
+                'submitted_at' => now(),
+            ]);
+
+            $this->recordAuditLog(
+                actor: $instructor,
+                course: $draft,
+                action: 'course.submitted',
+                toStatus: 'pending',
+                submissionId: $submission->id,
+                revisionId: $revision->id,
+            );
+
+            return $submission;
+        });
+    }
+
     public function approve(User $actor, Course $course, ?CourseSubmission $submission = null): CourseSubmission
     {
         $this->authorizeCourseManagement($actor);
+        $pending = $this->pendingSubmission($course, $submission);
+        $this->validator->assertContentReady($pending->revision->content_snapshot);
 
-        $approvedSubmission = DB::transaction(function () use ($actor, $course, $submission): CourseSubmission {
-            $freshCourse = Course::query()
-                ->whereKey($course->id)
-                ->whereNull('deleted_at')
-                ->lockForUpdate()
-                ->first();
-
-            if ($freshCourse === null) {
-                throw new InvalidArgumentException('Khóa học không còn tồn tại hoặc đã thay đổi.');
-            }
-
-            $pendingQuery = CourseSubmission::query()
-                ->where('course_id', $freshCourse->id)
-                ->where('status', 'pending')
-                ->lockForUpdate();
-
-            if ($submission !== null) {
-                $pendingQuery->whereKey($submission->id);
-            } else {
-                $pendingQuery->orderByDesc('id');
-            }
-
-            $pendingSubmission = $pendingQuery->first();
-
-            if ($pendingSubmission === null) {
-                throw new InvalidArgumentException('Khóa học không còn tồn tại hoặc đã thay đổi.');
-            }
-
-            $revision = CourseRevision::query()
-                ->whereKey($pendingSubmission->revision_id)
-                ->where('course_id', $freshCourse->id)
-                ->first();
-
-            if ($revision === null) {
-                throw new InvalidArgumentException('Khóa học không còn tồn tại hoặc đã thay đổi.');
-            }
-
-            $this->assertValidPricing($freshCourse);
-
-            $now = now();
-            $fromCourseStatus = $freshCourse->status;
-
-            $pendingSubmission->forceFill([
+        $approved = DB::transaction(function () use ($actor, $course, $pending): CourseSubmission {
+            $freshCourse = $this->lockCourseForReview($actor, $course);
+            $submission = $this->lockSubmission($freshCourse, $pending);
+            $submission->forceFill([
                 'status' => 'approved',
                 'reviewed_by' => $actor->id,
-                'reviewed_at' => $now,
-            ])->save();
-
-            $freshCourse->forceFill([
-                'status' => 'published',
-                'published_revision_id' => $revision->id,
-                'published_at' => $freshCourse->published_at ?? $now,
-                'blocked_at' => null,
-                'blocked_by' => null,
-                'block_reason' => null,
-            ])->save();
+                'reviewed_at' => now(),
+            ])->saveOrFail();
 
             $this->recordAuditLog(
                 actor: $actor,
@@ -85,81 +88,39 @@ class CourseGovernance
                 action: 'course.approved',
                 fromStatus: 'pending',
                 toStatus: 'approved',
-                submissionId: $pendingSubmission->id,
-                revisionId: $revision->id,
+                submissionId: $submission->id,
+                revisionId: $submission->revision_id,
             );
 
-            $this->recordAuditLog(
-                actor: $actor,
-                course: $freshCourse,
-                action: 'course.published',
-                fromStatus: $fromCourseStatus,
-                toStatus: 'published',
-                submissionId: $pendingSubmission->id,
-                revisionId: $revision->id,
-            );
+            $this->publishApprovedRevision($actor, $freshCourse, $submission);
 
-            return $pendingSubmission;
+            return $submission;
         });
 
-        $approvedSubmission->loadMissing(['course.instructor', 'submitter']);
+        $approved->course->instructor?->notify(new CourseApprovedNotification($approved->course, $approved));
 
-        if ($approvedSubmission->course instanceof Course) {
-            $this->notifySubmissionRecipients(
-                $approvedSubmission,
-                new CourseApprovedNotification($approvedSubmission->course, $approvedSubmission),
-            );
-        }
-
-        return $approvedSubmission;
+        return $approved;
     }
 
     public function reject(User $actor, Course $course, string $reason, ?CourseSubmission $submission = null): CourseSubmission
     {
         $this->authorizeCourseManagement($actor);
-
-        $cleanReason = trim($reason);
+        $cleanReason = Str::trim($reason);
 
         if ($cleanReason === '') {
             throw new InvalidArgumentException('Vui lòng nhập lý do từ chối khóa học.');
         }
 
-        $rejectedSubmission = DB::transaction(function () use ($actor, $course, $cleanReason, $submission): CourseSubmission {
-            $freshCourse = Course::query()
-                ->whereKey($course->id)
-                ->whereNull('deleted_at')
-                ->lockForUpdate()
-                ->first();
-
-            if ($freshCourse === null) {
-                throw new InvalidArgumentException('Khóa học không còn tồn tại hoặc đã thay đổi.');
-            }
-
-            $pendingQuery = CourseSubmission::query()
-                ->where('course_id', $freshCourse->id)
-                ->where('status', 'pending')
-                ->lockForUpdate();
-
-            if ($submission !== null) {
-                $pendingQuery->whereKey($submission->id);
-            } else {
-                $pendingQuery->orderByDesc('id');
-            }
-
-            $pendingSubmission = $pendingQuery->first();
-
-            if ($pendingSubmission === null) {
-                throw new InvalidArgumentException('Khóa học không còn tồn tại hoặc đã thay đổi.');
-            }
-
-            $now = now();
-
-            $pendingSubmission->forceFill([
+        $pending = $this->pendingSubmission($course, $submission);
+        $rejected = DB::transaction(function () use ($actor, $course, $cleanReason, $pending): CourseSubmission {
+            $freshCourse = $this->lockCourseForReview($actor, $course);
+            $submission = $this->lockSubmission($freshCourse, $pending);
+            $submission->forceFill([
                 'status' => 'rejected',
                 'reviewed_by' => $actor->id,
-                'reviewed_at' => $now,
+                'reviewed_at' => now(),
                 'reason' => $cleanReason,
-            ])->save();
+            ])->saveOrFail();
 
             $this->recordAuditLog(
                 actor: $actor,
@@ -168,71 +129,124 @@ class CourseGovernance
                 fromStatus: 'pending',
                 toStatus: 'rejected',
                 reason: $cleanReason,
-                submissionId: $pendingSubmission->id,
-                revisionId: $pendingSubmission->revision_id,
+                submissionId: $submission->id,
+                revisionId: $submission->revision_id,
             );
 
-            return $pendingSubmission;
+            return $submission;
         });
 
-        $rejectedSubmission->loadMissing(['course.instructor', 'submitter']);
+        $rejected->course->instructor?->notify(new CourseRejectedNotification($rejected->course, $rejected, $cleanReason));
 
-        if ($rejectedSubmission->course instanceof Course) {
-            $this->notifySubmissionRecipients(
-                $rejectedSubmission,
-                new CourseRejectedNotification($rejectedSubmission->course, $rejectedSubmission, $cleanReason),
-            );
-        }
-
-        return $rejectedSubmission;
+        return $rejected;
     }
 
-    public function publish(User $actor, Course $course): Course
+    public function publish(User $actor, Course $course, ?CourseSubmission $expected = null): Course
     {
         $this->authorizeCourseManagement($actor);
 
-        return DB::transaction(function () use ($actor, $course): Course {
-            $freshCourse = Course::query()
-                ->whereKey($course->id)
-                ->whereNull('deleted_at')
-                ->lockForUpdate()
-                ->first();
+        $approved = $course->submissions()
+            ->where('status', 'approved')
+            ->whereHas('course', fn (Builder $query): Builder => $query
+                ->where('status', 'unpublished')
+                ->whereColumn('courses.published_revision_id', 'course_submissions.revision_id'))
+            ->first();
 
-            if ($freshCourse === null) {
-                throw new InvalidArgumentException('Khóa học không còn tồn tại hoặc đã thay đổi.');
+        if ($expected !== null && ($approved === null || $expected->isNot($approved) || $expected->revision_id !== $approved->revision_id)) {
+            throw new InvalidArgumentException(self::STALE_COURSE);
+        }
+
+        if ($approved === null) {
+            throw new InvalidArgumentException('Chỉ có thể xuất bản lại phiên bản đã được duyệt và gỡ xuất bản.');
+        }
+
+        $this->validator->assertContentReady($approved->revision->content_snapshot);
+
+        return DB::transaction(function () use ($actor, $course, $approved): Course {
+            $freshCourse = $this->lockCourseForReview($actor, $course);
+            if ($freshCourse->status !== 'unpublished'
+                || $freshCourse->published_revision_id !== $approved->revision_id
+                || $freshCourse->hasPendingSubmission()) {
+                throw new InvalidArgumentException(self::STALE_COURSE);
             }
 
-            if ($freshCourse->status === 'published') {
-                throw new InvalidArgumentException('Khóa học đang ở trạng thái Đã xuất bản.');
-            }
-
-            $this->assertValidPricing($freshCourse);
-            $this->assertPublishContentReadiness($freshCourse);
-
-            $revision = $this->resolveOrCreateRevision($actor, $freshCourse);
-            $fromStatus = $freshCourse->status;
-            $now = now();
-
-            $freshCourse->forceFill([
-                'status' => 'published',
-                'published_revision_id' => $revision->id,
-                'published_at' => $freshCourse->published_at ?? $now,
-                'blocked_at' => null,
-                'blocked_by' => null,
-                'block_reason' => null,
-            ])->save();
-
-            $this->recordAuditLog(
-                actor: $actor,
-                course: $freshCourse,
-                action: 'course.published',
-                fromStatus: $fromStatus,
-                toStatus: 'published',
-                revisionId: $revision->id,
-            );
+            $submission = $this->lockSubmission($freshCourse, $approved);
+            $this->publishApprovedRevision($actor, $freshCourse, $submission);
 
             return $freshCourse;
         });
+    }
+
+    private function pendingSubmission(Course $course, ?CourseSubmission $submission): CourseSubmission
+    {
+        $query = $course->submissions()->has('course')->where('status', 'pending');
+
+        if ($submission !== null) {
+            $query->whereKey($submission->id)->where('revision_id', $submission->revision_id);
+        }
+
+        return $query->latest('id')->first() ?? throw new InvalidArgumentException(self::STALE_COURSE);
+    }
+
+    private function lockCourseForReview(User $actor, Course $course): Course
+    {
+        $this->authorizeCourseManagement(User::query()->sharedLock()->find($actor->id));
+
+        return $this->lockCourse($course);
+    }
+
+    private function lockCourse(Course $course): Course
+    {
+        return Course::query()->lockForUpdate()->find($course->id)
+            ?? throw new InvalidArgumentException(self::STALE_COURSE);
+    }
+
+    private function lockSubmission(Course $course, CourseSubmission $expected): CourseSubmission
+    {
+        $submission = $course->submissions()
+            ->whereKey($expected->id)
+            ->where('revision_id', $expected->revision_id)
+            ->where(function (Builder $query) use ($course, $expected): void {
+                $query->where('submitted_by', $course->instructor_id);
+                if ($expected->status === 'approved') {
+                    $query->orWhere(fn (Builder $admin): Builder => $admin
+                        ->whereColumn('submitted_by', 'reviewed_by')
+                        ->where('submitted_by', $expected->revision->created_by));
+                }
+            })
+            ->where('status', $expected->status)
+            ->lockForUpdate()
+            ->first() ?? throw new InvalidArgumentException(self::STALE_COURSE);
+
+        $submission->setRelation('course', $course);
+        $submission->setRelation('revision', $expected->revision);
+
+        return $submission;
+    }
+
+    private function publishApprovedRevision(User $actor, Course $course, CourseSubmission $submission): void
+    {
+        if ($course->blocked_at !== null) {
+            throw new InvalidArgumentException('Không thể xuất bản khóa học đang bị khóa.');
+        }
+
+        $this->validator->assertPublishablePricing($course);
+        $fromStatus = $course->status;
+        $course->forceFill([
+            'status' => 'published',
+            'published_revision_id' => $submission->revision_id,
+            'published_at' => $course->published_at ?? now(),
+        ])->saveOrFail();
+
+        $this->recordAuditLog(
+            actor: $actor,
+            course: $course,
+            action: 'course.published',
+            fromStatus: $fromStatus,
+            toStatus: 'published',
+            submissionId: $submission->id,
+            revisionId: $submission->revision_id,
+        );
     }
 
     public function unpublish(User $actor, Course $course, ?string $reason = null): Course
@@ -313,90 +327,89 @@ class CourseGovernance
         });
     }
 
-    /**
-     * @param  array<string, mixed>  $beforeData
-     * @param  array<string, mixed>  $afterData
-     */
-    public function recordMetadataUpdate(User $actor, Course $course, array $beforeData, array $afterData): void
+    /** @return array{0: array<string, mixed>, 1: ?CourseRevision} */
+    public function editableMetadata(Course $course): array
     {
-        $this->authorizeCourseManagement($actor);
-
-        if ($beforeData === $afterData) {
-            return;
+        $revision = $course->published_revision_id === null ? null : $course->publishedRevision()->first();
+        if ($revision === null || $course->status === 'draft' || ($course->status === 'unpublished' && $revision->submission?->status !== 'approved')) {
+            return [$course->only([...self::REVISION_FIELDS, ...self::DESCRIPTION_FIELDS]), null];
         }
 
-        $this->recordAuditLog(
-            actor: $actor,
-            course: $course,
-            action: 'course.updated',
-            beforeData: $beforeData,
-            afterData: $afterData,
-        );
+        $metadata = $revision->only(self::REVISION_FIELDS);
+        foreach (self::DESCRIPTION_FIELDS as $field) {
+            $metadata[$field] = $revision->content_snapshot[$field] ?? null;
+        }
+
+        return [$metadata, $revision];
     }
 
-    protected function authorizeCourseManagement(User $actor): void
+    /** @param array<string, mixed> $data */
+    public function updateMetadata(User $actor, Course $course, array $data, int $version, ?int $revisionId): Course
     {
-        if (! $actor->hasPermission('courses.manage')) {
+        return DB::transaction(function () use ($actor, $course, $data, $version, $revisionId): Course {
+            $draft = $this->lockCourseForReview($actor, $course);
+            if ($draft->content_version !== $version || $draft->published_revision_id !== $revisionId) {
+                throw ValidationException::withMessages(['data.title' => self::STALE_COURSE.' Hãy tải lại trang.']);
+            }
+
+            [$metadata, $source] = $this->editableMetadata($draft);
+            $edited = clone $draft;
+            $edited->fill($metadata)->syncOriginal();
+            $edited->fill(Arr::only($data, [...array_keys($metadata), 'slug', 'price', 'sale_price']));
+            $changes = $edited->getDirty();
+            if ($changes === []) {
+                return $draft;
+            }
+
+            $this->validator->validateLivePriceChange($edited, 'data.');
+            $draft->fill($changes);
+            $draft->content_version++;
+
+            // Only copy the approved syllabus. The instructor may already be editing different lessons.
+            $publicChanges = array_intersect_key($changes, $metadata);
+            $revision = null;
+            $submission = null;
+            if ($publicChanges !== [] && $source !== null) {
+                $snapshot = array_replace($source->content_snapshot, Arr::only($changes, self::DESCRIPTION_FIELDS));
+                $edited->content_version = $draft->content_version;
+                $revision = $this->createRevision($actor, $edited, $snapshot, forSubmission: false);
+                $submission = $draft->submissions()->forceCreate([
+                    'revision_id' => $revision->id,
+                    'submitted_by' => $actor->id,
+                    'submitted_at' => now(),
+                    'status' => 'approved',
+                    'reviewed_by' => $actor->id,
+                    'reviewed_at' => now(),
+                    'reason' => 'Quản trị viên cập nhật thông tin khóa học.',
+                ]);
+                $draft->publishedRevision()->associate($revision);
+            }
+
+            $draft->saveOrFail();
+            $this->recordAuditLog(
+                actor: $actor,
+                course: $draft,
+                action: 'course.updated',
+                submissionId: $submission?->id,
+                revisionId: $revision?->id,
+                beforeData: Arr::only($edited->getOriginal(), array_keys($changes)),
+                afterData: $edited->only(array_keys($changes)),
+            );
+
+            return $draft;
+        });
+    }
+
+    protected function authorizeCourseManagement(?User $actor): void
+    {
+        if (! $actor?->hasPermission('courses.manage')) {
             throw new InvalidArgumentException('Chỉ quản trị viên đang hoạt động mới được phép thực thi.');
         }
     }
 
-    protected function assertValidPricing(Course $course): void
+    /** @param array<string, mixed> $snapshot */
+    private function createRevision(User $actor, Course $course, array $snapshot, bool $forSubmission = true): CourseRevision
     {
-        $price = (float) $course->price;
-
-        if ($price < 0 || fmod($price, 1.0) !== 0.0) {
-            throw new InvalidArgumentException('Giá khóa học không hợp lệ.');
-        }
-
-        if ($course->sale_price !== null) {
-            $salePrice = (float) $course->sale_price;
-
-            if ($salePrice <= 0 || $salePrice >= $price || fmod($salePrice, 1.0) !== 0.0) {
-                throw new InvalidArgumentException('Giá khuyến mãi khóa học không hợp lệ.');
-            }
-        }
-    }
-
-    protected function assertPublishContentReadiness(Course $course): void
-    {
-        $sections = $course->sections()
-            ->whereNull('archived_at')
-            ->with([
-                'lessons' => fn ($query) => $query->whereNull('archived_at')->orderBy('order_index'),
-                'lessons.assets' => fn ($query) => $query->whereNull('archived_at')->orderBy('order_index'),
-            ])
-            ->orderBy('order_index')
-            ->get();
-
-        if ($sections->isEmpty()) {
-            throw new InvalidArgumentException('Khóa học chưa đủ điều kiện xuất bản do thiếu nội dung bài học.');
-        }
-
-        foreach ($sections as $section) {
-            if ($section->lessons->isEmpty()) {
-                throw new InvalidArgumentException('Khóa học chưa đủ điều kiện xuất bản do thiếu nội dung bài học.');
-            }
-
-            foreach ($section->lessons as $lesson) {
-                if ($lesson->media_type === 'video') {
-                    $hasVideoAsset = $lesson->assets->contains(
-                        fn (LessonAsset $asset): bool => $asset->kind === 'video'
-                    );
-
-                    if (! $hasVideoAsset) {
-                        throw new InvalidArgumentException('Khóa học chưa đủ điều kiện xuất bản do thiếu nội dung bài học.');
-                    }
-                } elseif (trim((string) $lesson->content) === '') {
-                    throw new InvalidArgumentException('Khóa học chưa đủ điều kiện xuất bản do thiếu nội dung bài học.');
-                }
-            }
-        }
-    }
-
-    protected function resolveOrCreateRevision(User $actor, Course $course): CourseRevision
-    {
-        $snapshot = $this->buildContentSnapshot($course);
         $envelope = [
             'title' => $course->title,
             'category_id' => (string) $course->category_id,
@@ -410,22 +423,16 @@ class CourseGovernance
             json_encode($this->canonicalize($envelope), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
         );
 
-        $existing = $course->revisions()
-            ->where('snapshot_hash', $snapshotHash)
-            ->latest('version_no')
-            ->first();
-
-        if ($existing !== null) {
-            return $existing;
+        $previous = $course->revisions()->latest('version_no')->first(['version_no', 'snapshot_hash']);
+        if ($forSubmission && $previous?->snapshot_hash === $snapshotHash) {
+            throw new InvalidArgumentException('Vui lòng cập nhật nội dung khóa học trước khi gửi duyệt lại.');
         }
-
-        $nextVersion = ((int) $course->revisions()->max('version_no')) + 1;
 
         $revision = new CourseRevision;
         $revision->forceFill([
             'course_id' => $course->id,
-            'version_no' => $nextVersion,
-            'source_edit_version' => max(1, (int) $course->content_version),
+            'version_no' => ($previous?->version_no ?? 0) + 1,
+            'source_edit_version' => $course->content_version,
             'title' => $course->title,
             'category_id' => $course->category_id,
             'level' => $course->level,
@@ -435,7 +442,7 @@ class CourseGovernance
             'created_by' => $actor->id,
             'created_at' => now(),
         ]);
-        $revision->save();
+        $revision->saveOrFail();
 
         return $revision;
     }
@@ -544,16 +551,5 @@ class CourseGovernance
             'occurred_at' => $now,
             'created_at' => $now,
         ]);
-    }
-
-    protected function notifySubmissionRecipients(CourseSubmission $submission, BaseNotification $notification): void
-    {
-        $recipients = collect([$submission->course?->instructor, $submission->submitter])
-            ->filter(fn (?User $user): bool => $user instanceof User && $user->deleted_at === null)
-            ->unique('id');
-
-        foreach ($recipients as $recipient) {
-            $recipient->notify($notification);
-        }
     }
 }

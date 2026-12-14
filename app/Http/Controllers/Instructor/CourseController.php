@@ -71,6 +71,7 @@ class CourseController extends Controller
 
     public function edit(Course $course): View
     {
+        $course->load('latestSubmission');
         Gate::authorize('updateAsInstructor', $course);
 
         return $this->form($course);

@@ -11,10 +11,19 @@ enum PaymentDisplayStatus: string implements HasColor, HasLabel
     case Processing = 'processing';
     case Succeeded = 'succeeded';
     case Failed = 'failed';
+    case Refunded = 'refunded';
 
-    public static function forPayment(Payment $payment): self
+    public static function forPayment(Payment $payment, ?int $settledPaymentId = null): self
     {
-        if ($payment->verified_at === null || $payment->verification_source === null) {
+        if (! $payment->hasVerifiedIpn()) {
+            return self::Processing;
+        }
+
+        if ($payment->reconciliation_outcome === Payment::EXTERNAL_REFUND) {
+            return self::Refunded;
+        }
+
+        if ($payment->reconciliation_status === 'required' && $payment->id !== $settledPaymentId) {
             return self::Processing;
         }
 
@@ -27,6 +36,7 @@ enum PaymentDisplayStatus: string implements HasColor, HasLabel
             self::Processing => 'Đang xử lý',
             self::Succeeded => 'Thành công',
             self::Failed => 'Thất bại',
+            self::Refunded => 'Đã hoàn tiền bên ngoài',
         };
     }
 
@@ -36,6 +46,7 @@ enum PaymentDisplayStatus: string implements HasColor, HasLabel
             self::Processing => 'warning',
             self::Succeeded => 'success',
             self::Failed => 'danger',
+            self::Refunded => 'gray',
         };
     }
 

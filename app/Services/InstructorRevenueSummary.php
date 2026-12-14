@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\FinancialAdjustment;
+use App\Models\Payment;
 use App\Models\Payout;
 use App\Models\RevenueAllocation;
 use App\Models\User;
@@ -13,15 +14,16 @@ class InstructorRevenueSummary
 {
     public function environment(): string
     {
-        return app()->isProduction() ? 'production' : 'sandbox';
+        return Payment::revenueEnvironment();
     }
 
     public function withBalances(Builder $users): Builder
     {
         $environment = $this->environment();
-        $allocations = $this->allocations()->whereColumn('instructor_id', 'users.id');
-        $eligible = $this->eligibleAllocations()->whereColumn('instructor_id', 'users.id');
-        $adjustments = FinancialAdjustment::query()->where('effective_at', '<=', now());
+        $asOf = now()->format('Y-m-d H:i:s.u');
+        $allocations = $this->allocations($asOf)->whereColumn('instructor_id', 'users.id');
+        $eligible = $this->allocations($asOf, eligible: true)->whereColumn('instructor_id', 'users.id');
+        $adjustments = FinancialAdjustment::query()->where('effective_at', '<=', $asOf);
         $payouts = Payout::query()
             ->whereColumn('instructor_id', 'users.id')
             ->where('environment', $environment);
@@ -29,8 +31,11 @@ class InstructorRevenueSummary
             ->join('payments', 'payments.id', '=', 'revenue_allocations.payment_id')
             ->join('orders', 'orders.id', '=', 'payments.order_id')
             ->where('payments.environment', $environment)
-            ->where('revenue_allocations.recognized_at', '<=', now())
-            ->whereColumn('revenue_allocations.instructor_id', '<>', 'orders.instructor_id')
+            ->where('revenue_allocations.recognized_at', '<=', $asOf)
+            ->where(fn (Builder $query): Builder => $query
+                ->whereColumn('revenue_allocations.instructor_id', '<>', 'orders.instructor_id')
+                ->orWhereColumn('revenue_allocations.basis_amount', '<>', 'payments.amount')
+                ->orWhereColumn('payments.amount', '<>', 'orders.amount'))
             ->selectRaw('1')
             ->limit(1);
 
@@ -48,7 +53,7 @@ class InstructorRevenueSummary
 
     public function eligibleAllocations(): Builder
     {
-        return $this->allocations(eligible: true)->where('eligible_at', '<=', now());
+        return $this->allocations(now()->format('Y-m-d H:i:s.u'), eligible: true);
     }
 
     public function withPayoutStatus(Builder $users): Builder
@@ -122,16 +127,19 @@ class InstructorRevenueSummary
         return preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', (string) BigInteger::of($amount)).' ₫';
     }
 
-    private function allocations(bool $eligible = false): Builder
+    private function allocations(string $asOf, bool $eligible = false): Builder
     {
         return RevenueAllocation::query()
-            ->where('recognized_at', '<=', now())
+            ->where('recognized_at', '<=', $asOf)
+            ->when($eligible, fn (Builder $query): Builder => $query->where('eligible_at', '<=', $asOf))
             ->whereHas('payment', fn (Builder $query): Builder => $query
                 ->where('environment', $this->environment())
                 ->where('status', 'succeeded')
                 ->whereNotNull('verified_at')
+                ->whereColumn('payments.amount', 'revenue_allocations.basis_amount')
                 ->whereHas('order', fn (Builder $orders): Builder => $orders
                     ->whereColumn('orders.settled_payment_id', 'payments.id')
+                    ->whereColumn('orders.amount', 'payments.amount')
                     ->whereColumn('orders.instructor_id', 'revenue_allocations.instructor_id'))
                 ->when($eligible, fn (Builder $payments): Builder => $payments->where('reconciliation_status', '!=', 'required')));
     }

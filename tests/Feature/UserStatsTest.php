@@ -83,9 +83,12 @@ test('user report counts registrations by role and compares the previous period'
 
     $stats = $widget->exposedStats();
     expect($stats[4]->getValue())->toBe('1');
+    expect($stats[6]->getLabel())->toBe('Tổng học viên đang hoạt động')
+        ->and($stats[6]->getValue())->toBe('3');
     User::where('role', 'student')->whereDate('created_at', '2040-11-20')->update(['status' => 'locked']);
     $updatedStats = $widget->exposedStats();
     expect($updatedStats[4]->getValue())->toBe('0')
+        ->and($updatedStats[6]->getValue())->toBe('2')
         ->and($updatedStats[1]->getValue())->toBe('1');
 
     expect($stats[0]->getValue())->toBe('2')

@@ -7,9 +7,13 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\PaymentNotification;
 use App\Models\User;
+use App\Services\InstructorRevenueSummary;
 use App\Services\PublishRevenuePolicy;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+
+require_once __DIR__.'/../Support/VnpayPurchase.php';
 
 uses(DatabaseTransactions::class);
 
@@ -40,6 +44,53 @@ test('a buyer can open a signed VNPAY checkout at the stored price and resume th
         ."&vnp_ExpireDate={$expires}&vnp_IpAddr=127.0.0.1&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+don+hang+{$order->id}"
         ."&vnp_OrderType=other&vnp_ReturnUrl={$returnUrl}&vnp_TmnCode=TESTLN01&vnp_TxnRef={$payment->provider_order_id}&vnp_Version=2.1.0";
     expect($payment->pay_url)->toBe('https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html?'.$query.'&vnp_SecureHash='.hash_hmac('sha512', $query, 'test-secret-key'));
+});
+
+test('a signed IPN settles a course purchase once using the revision and price saved by the buyer', function (): void {
+    $buyer = User::factory()->create();
+    $course = Course::factory()->create(['price' => 490000, 'sale_price' => 350000]);
+    $revision = CourseRevision::factory()->for($course)->create();
+    $course->forceFill(['status' => 'published', 'published_revision_id' => $revision->id])->save();
+    $this->actingAs($buyer)->post(route('orders.store', $course), ['checkout_key' => (string) Str::uuid()])
+        ->assertSessionHasNoErrors();
+    $order = $buyer->orders()->sole();
+    $this->post(route('orders.payment.vnpay', $order->order_number))->assertStatus(303);
+    $payment = $order->payments()->sole();
+    $course->forceFill(['sale_price' => null, 'content_version' => 2])->save();
+    $newRevision = CourseRevision::factory()->for($course)->create(['title' => 'Phiên bản mới']);
+    $course->forceFill(['published_revision_id' => $newRevision->id])->save();
+
+    $ipn = route('payments.vnpay.ipn', vnpayIpn($payment, ['vnp_Amount' => '35000000']));
+    $this->getJson($ipn)->assertJsonPath('RspCode', '00');
+    $this->getJson($ipn)->assertJsonPath('RspCode', '02');
+
+    $this->assertDatabaseHas(Order::class, ['id' => $order->id, 'status' => 'paid', 'settled_payment_id' => $payment->id]);
+    $this->assertDatabaseHas('enrollment_grants', [
+        'enrollment_id' => $buyer->enrollments()->sole()->id, 'payment_id' => $payment->id, 'granted_revision_id' => $revision->id,
+    ]);
+    $this->get(route('catalog.courses.show', $course))->assertSee('Bạn đã có quyền học khóa học này.')
+        ->assertDontSee(route('orders.store', $course));
+});
+
+test('a new order waits for the previous VNPAY transaction before allowing another charge', function (): void {
+    $original = vnpayOrder();
+    $buyer = $original->buyer;
+    $this->actingAs($buyer)->post(route('orders.payment.vnpay', $original->order_number))->assertStatus(303);
+    $payment = $original->payments()->sole();
+
+    $this->post(route('orders.store', $original->course), ['checkout_key' => (string) Str::uuid()]);
+    $replacement = $buyer->orders()->whereKeyNot($original->id)->sole();
+    $this->get(route('orders.payment.show', $replacement->order_number))
+        ->assertDontSee('Thanh toán bằng VNPAY')->assertSee('hãy chờ xác minh')
+        ->assertSee(route('orders.payment.show', $original->order_number));
+    $this->post(route('orders.payment.vnpay', $replacement->order_number))->assertSessionHasErrors('payment');
+    $this->assertDatabaseMissing(Payment::class, ['order_id' => $replacement->id]);
+    $this->post(route('orders.payment.vnpay', $original->order_number))->assertRedirect($payment->pay_url);
+
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment, ['vnp_ResponseCode' => '24', 'vnp_TransactionStatus' => '02'])))
+        ->assertJsonPath('RspCode', '00');
+    $this->post(route('orders.payment.vnpay', $replacement->order_number))->assertStatus(303);
+    $this->assertDatabaseHas(Payment::class, ['order_id' => $replacement->id, 'status' => 'processing']);
 });
 
 test('checkout hides the payment action and rejects orders outside the VNPAY amount limits', function (int $amount): void {
@@ -84,7 +135,9 @@ test('checkout requires a configured merchant and an HTTPS callback base', funct
     $order = vnpayOrder();
     config(['services.vnpay.'.$setting => $value]);
 
-    $this->actingAs($order->buyer)->post(route('orders.payment.vnpay', $order->order_number))
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))
+        ->assertSee('Cổng thanh toán VNPAY chưa sẵn sàng.')->assertDontSee('Thanh toán bằng VNPAY');
+    $this->post(route('orders.payment.vnpay', $order->order_number))
         ->assertSessionHasErrors('payment');
     expect($order->payments()->exists())->toBeFalse();
 })->with([['hash_secret', ''], ['tmn_code', ''], ['callback_base_url', 'http://learnova.test']]);
@@ -105,7 +158,10 @@ test('only the student who owns the order can pay or see its status', function (
     $this->get(route('orders.payment.show', $parameters))->assertUnauthorized();
 
     $this->actingAs(User::factory()->create());
-    $this->get(route('orders.payment.show', $parameters))->assertNotFound();
+    $this->get(route('orders.payment.show', $parameters))->assertNotFound()
+        ->assertSeeText('Không tìm thấy đơn hàng.')->assertDontSee($order->order_number);
+    $this->get(route('orders.payment.show', 'LN-MISSING'))->assertNotFound()
+        ->assertSeeText('Không tìm thấy đơn hàng.')->assertSee(route('orders.index'));
     $this->post(route('orders.payment.vnpay', $parameters))->assertNotFound();
 
     expect($order->payments()->count())->toBe(0);
@@ -170,6 +226,67 @@ test('a valid IPN pays the order and grants access and revenue only once', funct
         ->assertDontSee('Thanh toán bằng VNPAY');
 });
 
+test('a delayed IPN uses the policy at payment and starts the waiting period at verification', function (
+    string $payDate, string $paidAt, int $policyIndex, string $share, string $eligibleAt,
+): void {
+    $admin = User::factory()->admin()->create();
+    $publisher = app(PublishRevenuePolicy::class);
+    $policies = [
+        $publisher->publish($admin, [
+            'instructor_share_pct' => 70, 'waiting_period_days' => 7, 'effective_from' => '2050-03-01 01:00:00',
+        ]),
+        $publisher->publish($admin, [
+            'instructor_share_pct' => 80, 'waiting_period_days' => 3, 'effective_from' => '2050-03-01 01:30:00',
+        ]),
+    ];
+    $payment = vnpayAttempt(vnpayOrder());
+    $this->travelTo(Carbon::parse('2050-03-01 01:30:05.123456'));
+    $ipn = vnpayIpn($payment, ['vnp_PayDate' => $payDate]);
+
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertOk()->assertJsonPath('RspCode', '00');
+    $this->travel(1)->minute();
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '02');
+
+    $this->assertDatabaseHas('payments', [
+        'id' => $payment->id, 'provider_paid_at' => $paidAt, 'verified_at' => '2050-03-01 01:30:05.123456',
+    ]);
+    $this->assertDatabaseHas('revenue_allocations', [
+        'payment_id' => $payment->id, 'policy_id' => $policies[$policyIndex]->id, 'instructor_amount' => $share,
+        'recognized_at' => '2050-03-01 01:30:05.123456', 'eligible_at' => $eligibleAt,
+    ]);
+
+    $summary = app(InstructorRevenueSummary::class);
+    $instructor = $payment->order->instructor;
+    $this->travelTo(Carbon::parse($eligibleAt)->subMicrosecond());
+    expect($summary->calculate($instructor)['available'])->toBe('0');
+    $this->travelTo($eligibleAt);
+    expect($summary->calculate($instructor)['available'])->toBe($share);
+})->with([
+    'before replacement' => ['20500301082959', '2050-03-01 01:29:59', 0, '349304', '2050-03-08 01:30:05.123456'],
+    'at replacement' => ['20500301083000', '2050-03-01 01:30:00', 1, '399204', '2050-03-04 01:30:05.123456'],
+]);
+
+test('a successful purchase needs a valid signed payment date before settlement', function (?string $payDate): void {
+    $payment = vnpayAttempt(vnpayOrder());
+    $ipn = vnpayIpn($payment, ['vnp_PayDate' => $payDate]);
+
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertOk()->assertJsonPath('RspCode', '99');
+
+    $this->assertDatabaseHas('payment_notifications', ['payment_id' => $payment->id, 'processing_status' => 'rejected']);
+    $this->assertDatabaseHas('payments', ['id' => $payment->id, 'status' => 'pending', 'provider_paid_at' => null]);
+    $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'status' => 'pending']);
+    $this->assertDatabaseMissing('enrollment_grants', ['payment_id' => $payment->id]);
+    $this->assertDatabaseMissing('revenue_allocations', ['payment_id' => $payment->id]);
+
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertJsonPath('RspCode', '00');
+    $this->assertDatabaseHas('enrollment_grants', ['payment_id' => $payment->id]);
+})->with([
+    'missing date' => [null],
+    'wrong format' => ['2050-03-01 08:00:00'],
+    'impossible date' => ['20500229080000'],
+    'impossible hour' => ['20500301240000'],
+]);
+
 test('invalid or mismatched VNPAY notifications do not grant access', function (array $fields, string $responseCode, bool $tamper): void {
     $wallet = DemoWallet::findOrFail(DemoWallet::PLATFORM);
     $openingBalance = $wallet->balance();
@@ -227,6 +344,21 @@ test('VNPAY transaction status distinguishes confirmed failures from unsettled p
     'conflicting failure' => ['00', '02', 'unknown', 'Đang xử lý thanh toán.'],
     'unknown status' => ['99', '99', 'unknown', 'Đang xử lý thanh toán.'],
 ]);
+
+test('a failure from a query alone cannot open another charge before the verified IPN', function (): void {
+    $order = vnpayOrder();
+    $attempt = vnpayAttempt($order, ['status' => 'failed', 'verified_at' => now(), 'verification_source' => 'query']);
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))
+        ->assertSee('Đang xử lý thanh toán.')->assertDontSee('Thanh toán thất bại.');
+    $this->post(route('orders.payment.vnpay', $order->order_number))->assertSessionHasErrors('payment');
+    expect($order->payments()->count())->toBe(1);
+
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($attempt, [
+        'vnp_ResponseCode' => '24', 'vnp_TransactionStatus' => '02',
+    ])))->assertJsonPath('RspCode', '00');
+    $this->get(route('orders.payment.show', $order->order_number))->assertSee('Thanh toán thất bại.');
+    $this->post(route('orders.payment.vnpay', $order->order_number))->assertStatus(303);
+});
 
 test('a verified failure allows a new payment attempt for the same order', function (): void {
     $order = vnpayOrder();
@@ -322,12 +454,14 @@ test('a verified payment in a gap between revenue policies grants learning acces
     $data = ['instructor_share_pct' => 70, 'waiting_period_days' => 7];
     $policies = app(PublishRevenuePolicy::class);
     $policies->publish($admin, [...$data, 'effective_from' => '2050-03-02 00:00:00', 'effective_to' => '2050-03-03 00:00:00']);
-    $policies->publish($admin, [...$data, 'effective_from' => '2050-03-04 00:00:00']);
+    $policies->publish($admin, [...$data, 'effective_from' => '2050-03-03 00:10:00']);
     $this->travelTo(Carbon::parse('2050-03-03 00:00:00'));
     $order = vnpayOrder();
     $payment = vnpayAttempt($order);
+    $ipn = vnpayIpn($payment);
+    $this->travel(10)->minutes();
 
-    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertOk()->assertJsonPath('RspCode', '00');
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertOk()->assertJsonPath('RspCode', '00');
 
     $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 'paid', 'settled_payment_id' => $payment->id]);
     $this->assertDatabaseHas('enrollment_grants', ['payment_id' => $payment->id, 'granted_revision_id' => $order->purchased_revision_id]);
@@ -363,51 +497,3 @@ test('an unavailable merchant configuration leaves a notification eligible for r
     $this->getJson(route('payments.vnpay.ipn', $payload))->assertOk()->assertJsonPath('RspCode', '00');
     $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 'paid', 'settled_payment_id' => $payment->id]);
 });
-
-function vnpayOrder(?Course $course = null, ?User $buyer = null): Order
-{
-    if ($course === null) {
-        $course = Course::factory()->create(['price' => 499005]);
-        $revision = CourseRevision::factory()->for($course)->create();
-        $course->forceFill(['status' => 'published', 'published_revision_id' => $revision->id])->save();
-    }
-
-    return Order::factory()->forCourse($course, $buyer ?? User::factory()->create())->create();
-}
-
-/** @param array<string, mixed> $attributes */
-function vnpayAttempt(Order $order, array $attributes = []): Payment
-{
-    return Payment::factory()->forOrder($order)->create([
-        'merchant_account' => 'TESTLN01',
-        ...$attributes,
-    ]);
-}
-
-/** @param array<string, string> $overrides
- * @return array<string, string>
- */
-function vnpayIpn(Payment $payment, array $overrides = []): array
-{
-    $fields = [
-        'vnp_Amount' => (string) ((int) $payment->amount * 100),
-        'vnp_BankCode' => 'NCB',
-        'vnp_BankTranNo' => 'VNP1234',
-        'vnp_CardType' => 'ATM',
-        'vnp_OrderInfo' => ' Thanh toan + don hang '.$payment->order_id.' ',
-        'vnp_PayDate' => '20500301080100',
-        'vnp_ResponseCode' => '00',
-        'vnp_TmnCode' => $payment->merchant_account,
-        'vnp_TransactionNo' => (string) (4_000_000_000 + $payment->id),
-        'vnp_TransactionStatus' => '00',
-        'vnp_TxnRef' => $payment->provider_order_id,
-        ...$overrides,
-    ];
-    ksort($fields);
-    $parts = [];
-    foreach ($fields as $key => $value) {
-        $parts[] = $key.'='.urlencode($value);
-    }
-
-    return [...$fields, 'vnp_SecureHash' => hash_hmac('sha512', implode('&', $parts), 'test-secret-key')];
-}

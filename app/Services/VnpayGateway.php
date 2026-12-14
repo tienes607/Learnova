@@ -5,11 +5,14 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Payout;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 
 class VnpayGateway
 {
     public const ENVIRONMENT = 'sandbox';
+
+    private const TIMEZONE = 'Asia/Ho_Chi_Minh';
 
     private const PAYMENT_URL = 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html';
 
@@ -69,8 +72,8 @@ class VnpayGateway
             'vnp_Locale' => 'vn',
             'vnp_ReturnUrl' => $this->callbackBaseUrl().$returnPath,
             'vnp_IpAddr' => $ipAddress,
-            'vnp_CreateDate' => now('Asia/Ho_Chi_Minh')->format('YmdHis'),
-            'vnp_ExpireDate' => $expiresAt->setTimezone('Asia/Ho_Chi_Minh')->format('YmdHis'),
+            'vnp_CreateDate' => now(self::TIMEZONE)->format('YmdHis'),
+            'vnp_ExpireDate' => $expiresAt->setTimezone(self::TIMEZONE)->format('YmdHis'),
         ];
 
         $query = $this->canonicalQuery($fields);
@@ -85,6 +88,25 @@ class VnpayGateway
         unset($fields['vnp_SecureHash'], $fields['vnp_SecureHashType']);
 
         return hash_equals($this->signature($this->canonicalQuery($fields)), strtolower($signature));
+    }
+
+    /** @param array<string, string> $fields */
+    public function deliveryKey(array $fields): string
+    {
+        ksort($fields, SORT_STRING);
+
+        return hash('sha256', json_encode($fields, JSON_THROW_ON_ERROR));
+    }
+
+    public function paymentDate(?string $value): ?CarbonImmutable
+    {
+        if ($value === null || ! preg_match('/\A[1-9][0-9]{13}\z/', $value)) {
+            return null;
+        }
+
+        $paidAt = CarbonImmutable::createFromFormat('!YmdHis', $value, self::TIMEZONE);
+
+        return $paidAt?->format('YmdHis') === $value ? $paidAt->utc() : null;
     }
 
     public function isHostedPaymentUrl(string $url): bool

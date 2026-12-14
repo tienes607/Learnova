@@ -16,7 +16,10 @@ use Throwable;
 
 class CourseBasicService
 {
-    public function __construct(private CourseThumbnailStorage $thumbnails) {}
+    public function __construct(
+        private CourseThumbnailStorage $thumbnails,
+        private CoursePublicationValidator $validator = new CoursePublicationValidator,
+    ) {}
 
     /**
      * @param array{title: string, category_id: int|string, price: string,
@@ -78,6 +81,7 @@ class CourseBasicService
                     $draft->content_version++;
                 }
 
+                $this->validator->validateLivePriceChange($draft);
                 $priceChanged = ! $editing || $draft->isDirty(['price', 'sale_price']);
                 $draft->saveOrFail();
 
@@ -104,7 +108,7 @@ class CourseBasicService
         }
     }
 
-    private function discardUnreferencedUpload(string $path): void
+    public function discardUnreferencedUpload(string $path): void
     {
         try {
             if (! CourseThumbnailStorage::isManagedPath($path)

@@ -323,6 +323,7 @@
                                                 type="button"
                                                 disabled
                                                 aria-disabled="true"
+                                                title="Khóa học chưa thể chỉnh sửa trong trạng thái hiện tại."
                                                 class="inline-flex min-h-[46px] min-w-[98px] cursor-not-allowed items-center justify-center rounded-lg bg-canvas px-4 text-[13px] leading-[22px] font-medium text-muted"
                                             >
                                                 Quản lý

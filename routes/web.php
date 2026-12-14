@@ -2,8 +2,11 @@
 
 use App\Http\Controllers\Instructor\CourseController;
 use App\Http\Controllers\Instructor\PlaceholderSectionController;
+use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderPaymentController;
 use App\Http\Controllers\PurchaseHistoryController;
+use App\Http\Controllers\ReviewController;
+use App\Http\Controllers\ReviewReportController;
 use App\Http\Controllers\Student\CatalogController;
 use App\Http\Controllers\Student\LearningController;
 use App\Http\Middleware\EnsureCourseInstructor;
@@ -15,7 +18,13 @@ use Illuminate\Support\HtmlString;
 Route::get('/', [CatalogController::class, 'home'])->name('home');
 Route::get('/courses', [CatalogController::class, 'index'])->name('catalog.index');
 Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumbnail'])->name('catalog.courses.thumbnail');
-Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->name('catalog.courses.show');
+Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->withTrashed()->name('catalog.courses.show');
+Route::post('/courses/{course:slug}/orders', [OrderController::class, 'store'])->withTrashed()->name('orders.store');
+
+Route::post('/reviews/{review}/reports', [ReviewReportController::class, 'store'])
+    ->middleware('auth')->name('reviews.reports.store');
+Route::delete('/reviews/{review}', [ReviewController::class, 'destroy'])
+    ->middleware('auth')->name('reviews.destroy');
 
 Route::middleware('auth')->group(function (): void {
     Route::get('/my-courses', [LearningController::class, 'index'])->name('learning.index');
