@@ -36,7 +36,8 @@ class ViewOrder extends ViewRecord
         $this->getRecord()->load([
             'buyer',
             'instructor',
-            'payments' => fn (HasMany $payments): HasMany => $payments->withExists('verifiedQueryNotifications')->latest()->orderByDesc('id'),
+            'payments' => fn (HasMany $payments): HasMany => $payments->with('reconciler:id,name')
+                ->withExists('verifiedQueryNotifications')->latest()->orderByDesc('id'),
         ]);
     }
 
@@ -161,6 +162,10 @@ class ViewOrder extends ViewRecord
                                 ->label('Thời điểm đối soát')
                                 ->visible(fn (Payment $record): bool => $record->reconciled_at !== null)
                                 ->dateTime('d/m/Y H:i:s'),
+
+                            TextEntry::make('reconciler.name')
+                                ->label('Người đối soát')
+                                ->visible(fn (Payment $record): bool => $record->reconciled_by !== null),
 
                             TextEntry::make('created_at')
                                 ->label('Thời điểm tạo giao dịch')

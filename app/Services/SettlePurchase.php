@@ -34,7 +34,7 @@ class SettlePurchase
 
     public function settleLatePayment(User $actor, Payment $payment): void
     {
-        $this->resolveLatePayment($actor, $payment, null);
+        $this->resolvePayment($actor, $payment, null);
     }
 
     public function recordExternalRefund(User $actor, Payment $payment, string $reference): void
@@ -44,10 +44,10 @@ class SettlePurchase
             throw new DomainException('Vui lòng nhập mã tham chiếu hoàn tiền từ 1 đến 200 ký tự.');
         }
 
-        $this->resolveLatePayment($actor, $payment, $reference);
+        $this->resolvePayment($actor, $payment, $reference);
     }
 
-    private function resolveLatePayment(User $actor, Payment $payment, ?string $refundReference): void
+    private function resolvePayment(User $actor, Payment $payment, ?string $refundReference): void
     {
         DB::transaction(function () use ($actor, $payment, $refundReference): void {
             $actor = User::query()->sharedLock()->findOrFail($actor->getKey());
@@ -59,8 +59,14 @@ class SettlePurchase
             $order = Order::query()->where('user_id', $buyerId)->lockForUpdate()->findOrFail($payment->order_id);
             $payment = $order->payments()->lockForUpdate()->findOrFail($payment->getKey());
 
-            if (! $payment->requiresLateReconciliation($order) || $payment->grant()->exists() || $payment->allocation()->exists()) {
-                throw new DomainException('Giao dịch không đủ điều kiện đối soát đơn hết hạn.');
+            $eligible = $refundReference === null
+                ? $payment->requiresLateReconciliation($order)
+                : $payment->requiresExternalRefundReconciliation($order);
+
+            if (! $eligible || $payment->grant()->exists() || $payment->allocation()->exists()) {
+                throw new DomainException($refundReference === null
+                    ? 'Giao dịch không đủ điều kiện đối soát đơn hết hạn.'
+                    : 'Giao dịch không đủ điều kiện ghi nhận hoàn tiền.');
             }
 
             $paidAt = $this->revenue->verifiedPaymentDate($payment);
@@ -69,7 +75,8 @@ class SettlePurchase
             }
 
             if ($refundReference !== null) {
-                $this->markRefunded($actor, $payment, $refundReference);
+                $outcome = $order->status === 'paid' ? Payment::DUPLICATE_EXTERNAL_REFUND : Payment::EXTERNAL_REFUND;
+                $this->markRefunded($actor, $payment, $refundReference, $outcome);
 
                 return;
             }
@@ -82,13 +89,13 @@ class SettlePurchase
         }, attempts: 3);
     }
 
-    private function markRefunded(User $actor, Payment $payment, string $reference): void
+    private function markRefunded(User $actor, Payment $payment, string $reference, string $outcome): void
     {
         $payment->forceFill([
             'reconciliation_status' => 'resolved',
             'reconciled_by' => $actor->id,
             'reconciled_at' => now(),
-            'reconciliation_outcome' => Payment::EXTERNAL_REFUND,
+            'reconciliation_outcome' => $outcome,
             'reconciliation_reference' => $reference,
             'next_reconcile_at' => null,
         ])->save();

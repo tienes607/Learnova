@@ -106,7 +106,7 @@ class Order extends Model
         $payment = $this->reconciliationPayment ?? $this->latestPayment;
 
         return match (true) {
-            $payment?->reconciliation_outcome === Payment::EXTERNAL_REFUND => 'Giao dịch đã được hoàn tiền bên ngoài hệ thống.',
+            $payment?->wasRefundedExternally() => 'Giao dịch đã được hoàn tiền bên ngoài hệ thống.',
             $payment?->status === 'succeeded' && $payment->hasVerifiedGatewayResult() && $payment->reconciliation_status === 'required' => 'Cổng thanh toán đã xác nhận giao dịch. Đơn hàng đang được đối soát.',
             $payment?->status === 'failed' && $payment->hasVerifiedGatewayResult() && $payment->reconciliation_status !== 'required' => 'Thanh toán thất bại.',
             $payment !== null => 'Đang xử lý thanh toán.',
@@ -144,7 +144,7 @@ class Order extends Model
             ->where('status', 'succeeded')
             ->withGatewayEvidence()->withExists('verifiedQueryNotifications')
             ->where(fn (Builder $query): Builder => $query->where('reconciliation_status', 'required')
-                ->orWhere('reconciliation_outcome', Payment::EXTERNAL_REFUND))
+                ->orWhereIn('reconciliation_outcome', Payment::EXTERNAL_REFUND_OUTCOMES))
             ->orderByRaw("CASE WHEN reconciliation_status = 'required' THEN 0 ELSE 1 END")
             ->latest('id');
     }

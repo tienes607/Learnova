@@ -19,7 +19,7 @@ enum PaymentDisplayStatus: string implements HasColor, HasLabel
             return self::Processing;
         }
 
-        if ($payment->reconciliation_outcome === Payment::EXTERNAL_REFUND) {
+        if ($payment->wasRefundedExternally()) {
             return self::Refunded;
         }
 
