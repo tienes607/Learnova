@@ -13,6 +13,8 @@
     $totals = $detail['totals'];
     $reviewSummary = $detail['review_summary'];
     $reviews = $detail['reviews'];
+    $viewerReview = $detail['viewer_review'];
+    $canReview = $detail['can_review'];
     $instructor = $detail['instructor'];
     $ctaState = $detail['cta_state'];
     $isFree = $detail['is_free'];
@@ -499,6 +501,96 @@
 
                             @if (session('review_deleted'))
                                 <p role="status" class="mt-3 text-sm font-medium text-success">Đã xóa đánh giá.</p>
+                            @endif
+                            @if (session('review_saved'))
+                                <p role="status" class="mt-3 text-sm font-medium text-success">Đã lưu đánh giá của bạn.</p>
+                            @endif
+                            @if ($viewerReview?->trashed())
+                                <p role="status" class="mt-3 text-sm text-muted">
+                                    Bạn đã xóa đánh giá cho khóa học này. Đánh giá đã xóa không thể gửi lại.
+                                </p>
+                            @endif
+
+                            @if ($canReview)
+                                <section aria-labelledby="your-review-heading" class="mt-5 rounded-xl border border-line bg-canvas p-5">
+                                    <h3 id="your-review-heading" class="font-heading text-lg font-bold text-ink">
+                                        {{ $viewerReview === null ? 'Viết đánh giá khóa học' : 'Đánh giá của bạn' }}
+                                    </h3>
+                                    @if ($viewerReview?->status === 'hidden')
+                                        <p role="status" class="mt-2 rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning">
+                                            Đánh giá đang được ẩn để quản trị viên xem xét. Khi cập nhật, đánh giá vẫn giữ trạng thái ẩn.
+                                        </p>
+                                    @else
+                                        <p class="mt-1 text-sm text-muted">Chia sẻ nhận xét và chấm từ 1 đến 5 sao.</p>
+                                    @endif
+
+                                    <form
+                                        method="post"
+                                        action="{{ $viewerReview === null ? route('reviews.store', $course) : route('reviews.update', $viewerReview) }}"
+                                        class="mt-4 flex flex-col gap-4"
+                                    >
+                                        @csrf
+                                        @if ($viewerReview !== null)
+                                            @method('PUT')
+                                        @endif
+
+                                        <fieldset>
+                                            <legend class="text-sm font-semibold text-ink">Bạn đánh giá khóa học này thế nào?</legend>
+                                            <div class="mt-2 flex flex-wrap gap-2">
+                                                @foreach ([1, 2, 3, 4, 5] as $star)
+                                                    <label class="cursor-pointer">
+                                                        <input
+                                                            type="radio"
+                                                            name="rating"
+                                                            value="{{ $star }}"
+                                                            class="peer sr-only"
+                                                            @checked((int) old('rating', $viewerReview?->rating) === $star)
+                                                        >
+                                                        <span class="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-muted transition-colors peer-checked:border-amber-400 peer-checked:bg-warning-bg peer-checked:text-amber-700 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand">
+                                                            <span aria-hidden="true">★</span>
+                                                            <span>{{ $star }}</span>
+                                                        </span>
+                                                    </label>
+                                                @endforeach
+                                            </div>
+                                            @error('rating')
+                                                <p role="alert" class="mt-2 text-sm text-danger">{{ $message }}</p>
+                                            @enderror
+                                        </fieldset>
+
+                                        <div>
+                                            <label for="review-comment" class="text-sm font-semibold text-ink">Nhận xét</label>
+                                            <textarea
+                                                id="review-comment"
+                                                name="comment"
+                                                rows="4"
+                                                placeholder="Chia sẻ trải nghiệm học tập của bạn (không bắt buộc)"
+                                                class="learnova-control mt-2"
+                                            >{{ old('comment', $viewerReview?->comment ?? '') }}</textarea>
+                                            @error('comment')
+                                                <p role="alert" class="mt-2 text-sm text-danger">{{ $message }}</p>
+                                            @enderror
+                                        </div>
+
+                                        @error('review')
+                                            <p role="alert" class="text-sm text-danger">{{ $message }}</p>
+                                        @enderror
+
+                                        <button type="submit" class="learnova-primary self-start">
+                                            {{ $viewerReview === null ? 'Gửi đánh giá' : 'Lưu thay đổi' }}
+                                        </button>
+                                    </form>
+
+                                    @if ($viewerReview?->status === 'hidden')
+                                        <form method="post" action="{{ route('reviews.destroy', $viewerReview) }}" class="mt-3">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="rounded py-2 text-sm font-medium text-danger hover:underline">
+                                                Xóa đánh giá của tôi
+                                            </button>
+                                        </form>
+                                    @endif
+                                </section>
                             @endif
 
                             @if ($reviewSummary['total'] === 0)

@@ -9,12 +9,6 @@ class PlaceholderSectionController extends Controller
 {
     /** @var array<string, array{title: string, heading: string, activeNav: string, description: string, actionLabel?: string, actionRoute?: string}> */
     private const SECTIONS = [
-        'dashboard' => [
-            'title' => 'Tổng quan',
-            'heading' => 'Tổng quan',
-            'activeNav' => 'dashboard',
-            'description' => 'Phần tổng quan giảng dạy hiện chưa có nội dung.',
-        ],
         'students' => [
             'title' => 'Học viên',
             'heading' => 'Học viên',

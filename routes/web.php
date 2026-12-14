@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Instructor\CourseController;
+use App\Http\Controllers\Instructor\InstructorDashboardController;
+use App\Http\Controllers\Instructor\InstructorReportController;
 use App\Http\Controllers\Instructor\PlaceholderSectionController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderPaymentController;
@@ -22,6 +24,10 @@ Route::post('/courses/{course:slug}/orders', [OrderController::class, 'store'])-
 
 Route::post('/reviews/{review}/reports', [ReviewReportController::class, 'store'])
     ->middleware('auth')->name('reviews.reports.store');
+Route::post('/courses/{course:slug}/reviews', [ReviewController::class, 'store'])
+    ->middleware('auth')->name('reviews.store');
+Route::put('/reviews/{review}', [ReviewController::class, 'update'])
+    ->middleware('auth')->name('reviews.update');
 Route::delete('/reviews/{review}', [ReviewController::class, 'destroy'])
     ->middleware('auth')->name('reviews.destroy');
 
@@ -37,10 +43,10 @@ Route::get('/payments/vnpay/ipn', [OrderPaymentController::class, 'receiveNotifi
 Route::prefix('instructor')->name('instructor.')
     ->middleware(EnsureCourseInstructor::class)
     ->group(function (): void {
-        Route::get('dashboard', PlaceholderSectionController::class)
-            ->defaults('section', 'dashboard')
-            ->name('dashboard');
+        Route::get('dashboard', InstructorDashboardController::class)->name('dashboard');
         Route::resource('courses', CourseController::class)->only(['index', 'create', 'store', 'edit', 'update']);
+        Route::get('courses/statistics', [InstructorReportController::class, 'courseStats'])
+            ->name('courses.statistics');
         Route::get('courses/{course}/curriculum', [CourseController::class, 'curriculum'])
             ->name('courses.curriculum');
         Route::get('courses/{course}/sections/{section}/lessons/create', [CourseController::class, 'createLesson'])
@@ -53,15 +59,11 @@ Route::prefix('instructor')->name('instructor.')
             ->name('courses.lessons.assets.show');
         Route::get('courses/{course}/thumbnail', [CourseController::class, 'thumbnail'])
             ->name('courses.thumbnail');
-        Route::get('students', PlaceholderSectionController::class)
-            ->defaults('section', 'students')
-            ->name('students.index');
+        Route::get('students', [InstructorReportController::class, 'students'])->name('students.index');
         Route::get('reviews', PlaceholderSectionController::class)
             ->defaults('section', 'reviews')
             ->name('reviews.index');
-        Route::get('revenue', PlaceholderSectionController::class)
-            ->defaults('section', 'revenue')
-            ->name('revenue.index');
+        Route::get('revenue', [InstructorReportController::class, 'revenue'])->name('revenue.index');
         Route::get('payouts', PlaceholderSectionController::class)
             ->defaults('section', 'payouts')
             ->name('payouts.index');
