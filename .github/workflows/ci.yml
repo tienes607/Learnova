@@ -2,9 +2,9 @@ name: CI/CD
 
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [main, 'integration/**']
   push:
-    branches: ["**"]
+    branches: [main, 'integration/**']
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: learnova-ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Không hủy build của main: mỗi commit main phải có image để deploy/rollback.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   quality:
@@ -37,6 +38,42 @@ jobs:
 
       - run: composer validate --strict --no-check-publish
       - run: pint --test
+
+      - name: Audit PHP dependencies
+        # Report-only per D9 until locked dependencies (e.g. filament/*) are upgraded in a dedicated PR.
+        continue-on-error: true
+        run: composer audit --locked --abandoned=report --no-interaction
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+
+      - name: Run Node unit tests
+        run: node --test tests/Unit/*.test.js
+
+      - name: Audit npm runtime dependencies
+        # Report-only per D9 until locked npm dependencies are upgraded in a dedicated PR.
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.18.4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan the full git history for committed secrets
+        run: '"$RUNNER_TEMP/gitleaks" detect --source . --redact --no-banner --verbose'
 
   ci:
     runs-on: ubuntu-latest
@@ -105,20 +142,49 @@ jobs:
           DB_PASSWORD: ci-password
         run: |
           php artisan migrate --no-interaction
-          vendor/bin/pest --compact --coverage-clover="$RUNNER_TEMP/clover.xml"
+          vendor/bin/pest --compact \
+            --coverage-clover="$RUNNER_TEMP/clover.xml" \
+            --log-junit="$RUNNER_TEMP/junit.xml"
 
-      - name: Save coverage report
+      - name: Save test reports
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: coverage
-          path: ${{ runner.temp }}/clover.xml
-          if-no-files-found: error
+          name: test-reports
+          path: |
+            ${{ runner.temp }}/clover.xml
+            ${{ runner.temp }}/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Build and verify the production package
         run: bash .github/scripts/package-release.sh "$RUNNER_TEMP/learnova-$GITHUB_SHA.tar.gz"
 
       - name: Build release images and test the HTTP contract
         run: bash .github/scripts/test-release.sh "$RUNNER_TEMP/learnova-$GITHUB_SHA.tar.gz"
+
+      - name: Scan release images for HIGH/CRITICAL vulnerabilities
+        env:
+          TRIVY_VERSION: 0.58.1
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy"
+          for component in app web; do
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              "aquasec/trivy:${TRIVY_VERSION}" image \
+              --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+              --exit-code 0 --no-progress \
+              "learnova-$component:ci" | tee "$RUNNER_TEMP/trivy/learnova-$component.txt"
+          done
+
+      - name: Save image scan reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-reports
+          path: ${{ runner.temp }}/trivy
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Save tested images
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -145,7 +211,7 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: ci
+    needs: [ci, secrets]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private
     runs-on: ubuntu-latest
     permissions:

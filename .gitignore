@@ -33,3 +33,5 @@ yarn-error.log
 .agents/AGENT_GUIDE.md
 .agents/rules/project-docs.md
 /docker-compose.override.yml
+/docker/production/.env.db
+/docker/production/release.env
