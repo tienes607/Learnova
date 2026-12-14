@@ -24,6 +24,11 @@ abstract class ListCourseRatedReviews extends ListReviews
     #[Url]
     public ?array $reviewFilters = null;
 
+    public function getTabs(): array
+    {
+        return [];
+    }
+
     public function mount(?string $course = null): void
     {
         abort_unless(ReviewStats::canAccess(), 403);
@@ -60,6 +65,7 @@ abstract class ListCourseRatedReviews extends ListReviews
             Action::make('backToReviewStats')
                 ->label('Về thống kê đánh giá')
                 ->color('gray')
+                ->extraAttributes(['data-panel-back' => true])
                 ->url(fn (): string => ReviewStats::getUrl(['filters' => $this->reviewFilters ?? []])),
         ];
     }

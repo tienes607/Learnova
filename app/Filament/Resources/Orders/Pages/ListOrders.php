@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Orders\Pages;
 
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\HasTableWidthToggle;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Enums\Width;
@@ -15,6 +16,8 @@ use Illuminate\Support\Collection;
 
 class ListOrders extends ListRecords
 {
+    use HasTableWidthToggle;
+
     protected static string $resource = OrderResource::class;
 
     protected Width|string|null $maxContentWidth = Width::Full;

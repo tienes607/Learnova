@@ -26,7 +26,7 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class ManageInstructorPayouts
 {
-    public function __construct(private readonly InstructorRevenueSummary $summary) {}
+    public function __construct(private readonly InstructorRevenueSummary $summary, private readonly VnpayGateway $gateway) {}
 
     /**
      * @param  array{request_key: string, amount: int|string, channel_account: string, registration_id?: ?string}  $data
@@ -47,11 +47,17 @@ class ManageInstructorPayouts
             // Serialize reservations for this instructor before reading the ledger.
             $instructor = User::query()->lockForUpdate()->findOrFail($instructor->getKey());
             $existing = $instructor->payouts()->where('idempotency_key', $key)->first();
-            $useWallet = $data['channel_account'] === DemoWallet::PLATFORM;
+            $method = match ($data['channel_account']) {
+                DemoWallet::PLATFORM => Payout::DEMO_WALLET,
+                Payout::VNPAY_SANDBOX => Payout::VNPAY_SANDBOX,
+                default => 'manual_bank_transfer',
+            };
+            $useWallet = $method !== 'manual_bank_transfer';
+            $channel = $method === Payout::VNPAY_SANDBOX ? $this->gateway->merchantAccount() : $data['channel_account'];
 
             if ($existing !== null) {
                 if (! $amount->isEqualTo($existing->amount)
-                    || $data['channel_account'] !== $existing->channel_account
+                    || $method !== $existing->method || $channel !== $existing->channel_account
                     || (! $useWallet && ($data['registration_id'] ?? null) !== ($existing->destination_snapshot['registration_id'] ?? null))) {
                     throw new DomainException('Lệnh này đã được tạo. Mở biểu mẫu mới để lập lệnh khác.');
                 }
@@ -65,6 +71,15 @@ class ManageInstructorPayouts
 
             if (! $useWallet && ! in_array($data['channel_account'], Payout::sourceAccountOptions($environment), true)) {
                 throw new DomainException('Vui lòng chọn tài khoản chuyển tiền trong danh sách.');
+            }
+
+            if ($method === Payout::VNPAY_SANDBOX) {
+                if (! $this->gateway->canCreatePayment()) {
+                    throw new DomainException('Kiểm tra cấu hình merchant và URL nhận kết quả VNPAY Sandbox.');
+                }
+                if (! VnpayGateway::supportsAmount((string) $amount)) {
+                    throw new DomainException('Số tiền thử nghiệm qua VNPAY phải từ 5.000 đến 1.000.000.000 VND.');
+                }
             }
 
             if (! $instructor->canReceivePayouts()) {
@@ -98,8 +113,8 @@ class ManageInstructorPayouts
                 'payout_number' => 'PAYOUT-'.Str::ulid(),
                 'idempotency_key' => $key,
                 'amount' => (string) $amount,
-                'method' => $useWallet ? Payout::DEMO_WALLET : 'manual_bank_transfer',
-                'channel_account' => $data['channel_account'],
+                'method' => $method,
+                'channel_account' => $channel,
                 'destination_snapshot' => $destination,
                 'status' => 'requested',
                 'created_by' => $actor->getKey(),
@@ -213,14 +228,7 @@ class ManageInstructorPayouts
                 throw new DomainException('Lệnh này không dùng ví demo.');
             }
 
-            $instructor = $payout->instructor()->lockForUpdate()->firstOrFail();
-            if ($instructor->trashed() || ! $instructor->canReceivePayouts()) {
-                throw new DomainException('Giảng viên đang bị hạn chế chi trả.');
-            }
-
-            $payout->setRelation('instructor', $instructor);
-            $this->ensureRegisteredDestination($payout);
-            $this->ensureReservationIsPayable($payout);
+            $this->ensureWalletIsPayable($payout);
             if (BigInteger::of($payout->amount)->isGreaterThan($source->balance())) {
                 throw new DomainException('Ví demo Learnova không đủ số dư để chuyển.');
             }
@@ -229,6 +237,57 @@ class ManageInstructorPayouts
         }, attempts: 3);
 
         Cache::forget($this->codeKey($actor, $payout));
+    }
+
+    public function startVnpay(User $actor, Payout $payout, string $ipAddress): string
+    {
+        Gate::forUser($actor)->authorize('confirm', $payout);
+
+        return DB::transaction(function () use ($actor, $payout, $ipAddress): string {
+            $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
+            if (app()->isProduction() || $payout->environment !== 'sandbox' || $payout->method !== Payout::VNPAY_SANDBOX
+                || ! $this->gateway->canCreatePayment() || $this->gateway->merchantAccount() !== $payout->channel_account) {
+                throw new DomainException('Lệnh này chưa thể thanh toán qua VNPAY Sandbox.');
+            }
+            if (! in_array($payout->status, ['requested', 'processing'], true)) {
+                throw new DomainException('Kiểm tra kết quả của lệnh trước khi tiếp tục.');
+            }
+            $this->ensureWalletIsPayable($payout);
+            if ($payout->approved_at !== null) {
+                if ($payout->approved_at->addHour()->isPast() || ! $this->gateway->isHostedPaymentUrl((string) $payout->vnpay_checkout_url)) {
+                    throw new DomainException('Phiên thanh toán đã đóng. Hãy đối chiếu giao dịch trên VNPAY.');
+                }
+
+                return $payout->vnpay_checkout_url;
+            }
+
+            $payout->approved_at = now();
+            $payout->vnpay_checkout_url = $this->gateway->createPayoutPayment($payout, $ipAddress);
+            $payout->status = 'processing';
+            $payout->save();
+            $this->record($actor, $payout, 'payout.approved', 'requested');
+
+            return $payout->vnpay_checkout_url;
+        }, attempts: 3);
+    }
+
+    /** Called inside the verified IPN transaction, with the payout locked. */
+    public function settleVnpay(Payout $payout, string $transactionId): void
+    {
+        $this->ensureWalletIsPayable($payout);
+        $payout->failure_reason = null;
+        $this->complete($payout->creator()->withTrashed()->firstOrFail(), $payout, $transactionId);
+    }
+
+    private function ensureWalletIsPayable(Payout $payout): void
+    {
+        $instructor = $payout->instructor()->lockForUpdate()->firstOrFail();
+        if ($instructor->trashed() || ! $instructor->canReceivePayouts()) {
+            throw new DomainException('Giảng viên đang bị hạn chế chi trả.');
+        }
+        $payout->setRelation('instructor', $instructor);
+        $this->ensureRegisteredDestination($payout);
+        $this->ensureReservationIsPayable($payout);
     }
 
     private function complete(User $actor, Payout $payout, string $reference): void
@@ -259,6 +318,9 @@ class ManageInstructorPayouts
         DB::transaction(function () use ($actor, $payout, $reason): void {
             $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
             $this->ensureOpen($payout);
+            if (! $payout->canCancel()) {
+                throw new DomainException('Lệnh đang chờ xác nhận từ VNPAY.');
+            }
             $fromStatus = $payout->status;
             $payout->forceFill(['status' => 'cancelled', 'failure_reason' => $reason])->save();
 

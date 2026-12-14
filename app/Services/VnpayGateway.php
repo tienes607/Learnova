@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Payout;
+use Carbon\CarbonInterface;
 
 class VnpayGateway
 {
@@ -36,20 +38,39 @@ class VnpayGateway
 
     public function createPayment(Order $order, Payment $payment, string $ipAddress): string
     {
+        return $this->checkoutUrl($payment->merchant_account, $payment->amount, $payment->provider_order_id,
+            'Thanh toan don hang '.$order->getKey(), route('orders.payment.show', $order->order_number, absolute: false),
+            $ipAddress, $order->expires_at);
+    }
+
+    public function createPayoutPayment(Payout $payout, string $ipAddress): string
+    {
+        return $this->checkoutUrl($payout->channel_account, $payout->amount, str_replace('-', '', $payout->payout_number),
+            'Chi tra demo giang vien '.$payout->getKey(), route('filament.admin.resources.revenue.payouts.view', $payout, absolute: false),
+            $ipAddress, $payout->approved_at->addHour());
+    }
+
+    public static function supportsAmount(string $amount): bool
+    {
+        return $amount >= 5_000 && $amount <= 1_000_000_000;
+    }
+
+    private function checkoutUrl(string $merchant, string $amount, string $reference, string $description, string $returnPath, string $ipAddress, CarbonInterface $expiresAt): string
+    {
         $fields = [
             'vnp_Version' => '2.1.0',
             'vnp_Command' => 'pay',
-            'vnp_TmnCode' => $payment->merchant_account,
-            'vnp_Amount' => (string) ((int) $payment->amount * 100),
+            'vnp_TmnCode' => $merchant,
+            'vnp_Amount' => (string) ((int) $amount * 100),
             'vnp_CurrCode' => 'VND',
-            'vnp_TxnRef' => $payment->provider_order_id,
-            'vnp_OrderInfo' => 'Thanh toan don hang '.$order->getKey(),
+            'vnp_TxnRef' => $reference,
+            'vnp_OrderInfo' => $description,
             'vnp_OrderType' => 'other',
             'vnp_Locale' => 'vn',
-            'vnp_ReturnUrl' => $this->callbackBaseUrl().route('orders.payment.show', $order->order_number, absolute: false),
+            'vnp_ReturnUrl' => $this->callbackBaseUrl().$returnPath,
             'vnp_IpAddr' => $ipAddress,
             'vnp_CreateDate' => now('Asia/Ho_Chi_Minh')->format('YmdHis'),
-            'vnp_ExpireDate' => $order->expires_at->setTimezone('Asia/Ho_Chi_Minh')->format('YmdHis'),
+            'vnp_ExpireDate' => $expiresAt->setTimezone('Asia/Ho_Chi_Minh')->format('YmdHis'),
         ];
 
         $query = $this->canonicalQuery($fields);

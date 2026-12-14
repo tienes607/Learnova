@@ -3,7 +3,6 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Pages\AdminDashboard;
-use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\CashFlowHistory;
 use App\Filament\Pages\CourseStats;
 use App\Filament\Pages\EnrollmentManagement;
@@ -31,6 +30,7 @@ use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
@@ -55,7 +55,7 @@ class AdminPanelProvider extends PanelProvider
                     ->name('dashboard.report');
             })
             ->brandName('Learnova')
-            ->login(Login::class)
+            ->login(fn (): RedirectResponse => to_route('login'))
             ->topbar(false)
             ->globalSearch(position: GlobalSearchPosition::Sidebar)
             ->colors([

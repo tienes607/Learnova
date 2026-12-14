@@ -51,6 +51,7 @@ test('admin can preview an instructor and their taught courses from the list', f
         ->assertMountedActionModalSee([$instructor->email, $instructor->experience, 'Mô hình dữ liệu'])
         ->assertMountedActionModalDontSee(['Nhập môn đồ họa', 'Mở khóa tài khoản'])
         ->assertMountedActionModalSee(['Chỉnh sửa', 'Đổi vai trò', 'Khóa tài khoản', 'Xóa tài khoản'])
+        ->assertMountedActionModalSeeHtml('x-on:livewire:navigating.document')
         ->assertMountedActionModalSeeHtml(['height: 48px', 'width: 48px', route('filament.admin.resources.instructors.edit', $instructor)])
         ->mountAction('lock')
         ->assertMountedActionModalSee('Khóa tài khoản giảng viên')

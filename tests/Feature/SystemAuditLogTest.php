@@ -84,6 +84,55 @@ test('date range includes the full calendar day in Vietnam', function (): void {
         ->assertCanNotSeeTableRecords([$before, $after]);
 });
 
+test('admins can combine an exact action and a related subject type with the date range', function (): void {
+    $subject = User::factory()->create();
+    $category = Category::factory()->create();
+    $related = ['category_id' => $category->id];
+    $match = auditLogEntry($subject, 'category.updated', '2040-12-01 01:00:00', $related);
+    $otherAction = auditLogEntry($subject, 'category.updated.bulk', '2040-12-01 02:00:00', $related);
+    $otherSubject = auditLogEntry($subject, 'category.updated', '2040-12-01 03:00:00');
+    $earlier = auditLogEntry($subject, 'category.updated', '2040-11-30 01:00:00', $related);
+    $this->actingAs(User::factory()->admin()->create());
+
+    Livewire::test(SystemAuditLog::class)
+        ->filterTable('occurred_at', ['from' => '2040-12-01'])
+        ->filterTable('action', 'category.updated')
+        ->filterTable('subject_type', 'category_id')
+        ->assertCanSeeTableRecords([$match])
+        ->assertCanNotSeeTableRecords([$otherAction, $otherSubject, $earlier])
+        ->removeTableFilter('subject_type')
+        ->assertCanSeeTableRecords([$match, $otherSubject])
+        ->assertCanNotSeeTableRecords([$otherAction, $earlier]);
+});
+
+test('the actor filter distinguishes system events from actions by current and deleted accounts', function (): void {
+    $admin = User::factory()->admin()->create();
+    $formerAdmin = User::factory()->admin()->create();
+    $subject = User::factory()->create();
+    $current = auditLogEntry($subject, 'user.locked', '2040-12-01 01:00:00', ['actor_id' => $admin->id]);
+    $former = auditLogEntry($subject, 'user.locked', '2040-12-01 02:00:00', ['actor_id' => $formerAdmin->id]);
+    $system = auditLogEntry($subject, 'user.locked', '2040-12-01 03:00:00');
+    $formerAdmin->delete();
+    $this->actingAs($admin);
+
+    Livewire::test(SystemAuditLog::class)
+        ->filterTable('actor', $formerAdmin)
+        ->assertCanSeeTableRecords([$former])
+        ->assertCanNotSeeTableRecords([$current, $system])
+        ->filterTable('actor', '__empty')
+        ->assertCanSeeTableRecords([$system])
+        ->assertCanNotSeeTableRecords([$current, $former]);
+});
+
+test('the subject type filter ignores fields outside the list of related objects', function (): void {
+    $event = auditLogEntry(User::factory()->create(), 'user.locked', '2040-12-01 01:00:00');
+    $this->actingAs(User::factory()->admin()->create());
+
+    Livewire::test(SystemAuditLog::class)
+        ->filterTable('subject_type', 'reason')
+        ->assertCanSeeTableRecords([$event]);
+});
+
 test('activity details show the related records, status and escaped reason', function (): void {
     $subject = User::factory()->create(['name' => 'Tài khoản đã xóa']);
     $category = Category::factory()->create(['name' => 'Danh mục kiểm toán']);

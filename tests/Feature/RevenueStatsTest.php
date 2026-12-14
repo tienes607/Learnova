@@ -30,7 +30,7 @@ test('admins can view the revenue report with the recent thirty day default', fu
     Livewire::withoutLazyLoading();
     $admin = User::factory()->create(['role' => 'admin']);
 
-    $this->actingAs($admin)
+    $response = $this->actingAs($admin)
         ->get('/admin/reports/revenue')
         ->assertOk()
         ->assertSee('Thống kê doanh thu')
@@ -44,6 +44,19 @@ test('admins can view the revenue report with the recent thirty day default', fu
         ->assertSee('Giảng viên có doanh số')
         ->assertSee('Top 10 khóa học theo doanh thu')
         ->assertSee('Doanh thu theo danh mục');
+
+    $document = new DOMDocument;
+    $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xpath = new DOMXPath($document);
+    $linkedLabels = $xpath->query('//a[@href and contains(@class, "fi-wi-stats-overview-stat")]//span[@class="fi-wi-stats-overview-stat-label"]');
+
+    expect(collect($linkedLabels)->map(fn (DOMElement $label): string => trim($label->textContent))->all())
+        ->toEqualCanonicalizing([
+            'Thanh toán thành công đã xác minh',
+            'Hoàn tiền / điều chỉnh',
+            'Tổng sau điều chỉnh trong kỳ',
+            'Giao dịch thành công',
+        ]);
 });
 
 test('students cannot view the revenue report', function (): void {
@@ -146,6 +159,8 @@ test('revenue report counts settled verified payments once and separates approve
         ->assertSee('Hoàn tiền một phần')
         ->assertDontSee('Giao dịch thành công đã xác minh');
     $this->get($stats[2]->getUrl())
+        ->assertSeeHtml('data-panel-back')
+        ->assertSeeText('Quay lại thống kê')
         ->assertSee($payment->provider_transaction_id)
         ->assertSee('Hoàn tiền một phần');
     expect($stats[3]->getUrl())->toBe($stats[0]->getUrl());

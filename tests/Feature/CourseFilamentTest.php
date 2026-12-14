@@ -73,6 +73,17 @@ test('non-admin and locked admin cannot access course management routes', functi
     'locked admin' => ['admin', 'locked'],
 ]);
 
+test('course lists use the full content width', function (array $parameters) {
+    $admin = User::factory()->admin()->create();
+
+    $this->actingAs($admin)
+        ->get(CourseResource::getUrl('index', $parameters))
+        ->assertSee('class="fi-main fi-width-full"', false);
+})->with([
+    'all courses' => [[]],
+    'pending courses' => [['tab' => 'pending']],
+]);
+
 test('admin can view all non-deleted courses sorted by latest created_at and pending badge reflects submissions', function () {
     $admin = User::factory()->admin()->create();
     $instructor = User::factory()->instructor()->create();

@@ -1,6 +1,7 @@
 <x-filament::modal
     id="admin-alerts-modal"
     class="admin-alerts-modal"
+    slide-over
     sticky-header
     teleport="body"
     width="md"

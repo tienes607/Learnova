@@ -16,8 +16,10 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\Indicator;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -103,7 +105,33 @@ class SystemAuditLog extends Page implements HasTable
                     ->wrap(),
             ])
             ->searchPlaceholder('Tìm hành động, tên hoặc email')
-            ->filters([$this->dateFilter()])
+            ->filters([
+                SelectFilter::make('action')
+                    ->label('Hành động')
+                    ->placeholder('Tất cả hành động')
+                    ->options(fn (): array => AuditLog::query()
+                        ->distinct()
+                        ->orderBy('action')
+                        ->pluck('action', 'action')
+                        ->all())
+                    ->searchable(),
+                $this->actorFilter(),
+                SelectFilter::make('subject_type')
+                    ->label('Loại đối tượng')
+                    ->placeholder('Tất cả đối tượng')
+                    ->options(self::SUBJECT_LABELS)
+                    ->searchable()
+                    ->query(function (Builder $query, array $data): Builder {
+                        $column = $data['value'] ?? null;
+
+                        return is_string($column) && isset(self::SUBJECT_LABELS[$column])
+                            ? $query->whereNotNull($column)
+                            : $query;
+                    }),
+                $this->dateFilter(),
+            ], layout: FiltersLayout::AboveContent)
+            ->filtersFormColumns(['md' => 3, '2xl' => 5])
+            ->deferFilters(false)
             ->recordActions([$this->viewEventAction()])
             ->recordAction('view')
             ->defaultSort('occurred_at', 'desc')
@@ -135,6 +163,36 @@ class SystemAuditLog extends Page implements HasTable
             ]);
     }
 
+    private function actorFilter(): SelectFilter
+    {
+        return SelectFilter::make('actor')
+            ->label('Người thực hiện')
+            ->placeholder('Tất cả người thực hiện')
+            ->relationship(
+                'actor',
+                'name',
+                fn (Builder $query): Builder => $query->withTrashed()
+                    ->select('id', 'name', 'email')
+                    ->has('performedAuditLogs')
+                    ->orderBy('name'),
+                hasEmptyOption: true,
+            )
+            ->emptyRelationshipOptionLabel('Hệ thống')
+            ->getOptionLabelFromRecordUsing(fn (User $record): string => "{$record->name} · {$record->email}")
+            ->searchable(['name', 'email'])
+            ->preload()
+            ->query(function (Builder $query, array $data): Builder {
+                $actor = $data['value'] ?? null;
+
+                // Deleted accounts still have an actor ID, even when the default relationship is empty.
+                if ($actor === '__empty') {
+                    return $query->whereNull('actor_id');
+                }
+
+                return filled($actor) ? $query->where('actor_id', $actor) : $query;
+            });
+    }
+
     private function dateFilter(): Filter
     {
         return Filter::make('occurred_at')
@@ -143,6 +201,8 @@ class SystemAuditLog extends Page implements HasTable
                 DatePicker::make('from')->label('Từ ngày'),
                 DatePicker::make('until')->label('Đến ngày'),
             ])
+            ->columns(2)
+            ->columnSpan(['md' => 2])
             ->query(function (Builder $query, array $data): Builder {
                 $from = $this->filterDate($data['from'] ?? null);
                 $until = $this->filterDate($data['until'] ?? null);

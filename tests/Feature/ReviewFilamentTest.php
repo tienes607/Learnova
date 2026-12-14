@@ -22,6 +22,21 @@ require_once __DIR__.'/../Support/ModelFixture.php';
 
 uses(DatabaseTransactions::class);
 
+test('review list action menus are anchored in their responsive table', function (string $page, string $model): void {
+    $record = modelFixture($model)['root'];
+
+    $component = Livewire::actingAs(User::factory()->admin()->create())->test($page)
+        ->assertCanSeeTableRecords([$record]);
+
+    $document = new DOMDocument;
+    $document->loadHTML('<?xml encoding="UTF-8">'.$component->html(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $menus = (new DOMXPath($document))->query('//*[contains(@class, "contain-layout")]//tr//*[@x-data="filamentDropdown"]/*[@x-ref="panel"]');
+    expect($menus->length)->toBeGreaterThan(0);
+})->with([
+    [ListReviews::class, 'Review'],
+    [ListReviewReports::class, 'ReviewReport'],
+]);
+
 test('admins can view the rating and content on the review details page', function (): void {
     $admin = User::factory()->admin()->create();
     $review = modelFixture('Review')['root'];
@@ -69,14 +84,75 @@ test('admins can combine and clear course, rating and status filters on reports 
         ->filterTable('rating', 5)
         ->assertCanSeeTableRecords([$reported])
         ->assertCanNotSeeTableRecords([$otherCourse, $otherRating])
-        ->filterTable('status', 'dismissed')
+        ->set('activeTab', 'dismissed')
         ->assertSee('Không tìm thấy báo cáo vi phạm')
+        ->set('activeTab', 'all')
+        ->assertCanSeeTableRecords([$reported])
+        ->assertCanNotSeeTableRecords([$otherCourse, $otherRating])
         ->resetTableFilters()
         ->assertCanSeeTableRecords([$reported, $otherCourse, $otherRating])
         ->searchTable('Sai thông tin')
         ->assertCanSeeTableRecords([$otherRating])
         ->assertCanNotSeeTableRecords([$reported, $otherCourse]);
 });
+
+test('admins can switch between review status tabs including removed reviews', function (): void {
+    $published = modelFixture('Review')['root'];
+    $hidden = modelFixture('Review')['root'];
+    $hidden->forceFill(['status' => 'hidden'])->saveOrFail();
+    $removed = modelFixture('Review')['root'];
+    $removed->removeForViolation();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ListReviews::class)
+        ->assertSet('activeTab', 'all')
+        ->assertSeeTextInOrder(['Tất cả', 'Hiển thị', 'Đã ẩn', 'Đã gỡ'])
+        ->set('activeTab', 'hidden')
+        ->assertCanSeeTableRecords([$hidden])
+        ->assertCanNotSeeTableRecords([$published, $removed])
+        ->set('activeTab', 'deleted')
+        ->assertCanSeeTableRecords([$removed])
+        ->assertCanNotSeeTableRecords([$published, $hidden])
+        ->set('activeTab', 'published')
+        ->assertCanSeeTableRecords([$published])
+        ->assertCanNotSeeTableRecords([$hidden, $removed])
+        ->set('activeTab', 'all')
+        ->assertCanSeeTableRecords([$published, $hidden, $removed]);
+});
+
+test('admins can switch between pending, resolved and dismissed report tabs', function (): void {
+    $admin = User::factory()->admin()->create();
+    $pending = modelFixture('ReviewReport')['root'];
+    $resolved = modelFixture('ReviewReport')['root'];
+    $dismissed = modelFixture('ReviewReport')['root'];
+    $moderation = app(ResolveReviewReport::class);
+    $moderation->handle($resolved, $admin, 'Đã gỡ đánh giá.', true);
+    $moderation->handle($dismissed, $admin, 'Bỏ qua báo cáo.', false);
+
+    Livewire::actingAs($admin)->test(ListReviewReports::class)
+        ->assertSet('activeTab', 'all')
+        ->assertSeeTextInOrder(['Tất cả', 'Chờ xử lý', 'Đã xử lý', 'Bỏ qua'])
+        ->set('activeTab', 'pending')
+        ->assertCanSeeTableRecords([$pending])
+        ->assertCanNotSeeTableRecords([$resolved, $dismissed])
+        ->set('activeTab', 'resolved')
+        ->assertCanSeeTableRecords([$resolved])
+        ->assertCanNotSeeTableRecords([$pending, $dismissed])
+        ->set('activeTab', 'dismissed')
+        ->assertCanSeeTableRecords([$dismissed])
+        ->assertCanNotSeeTableRecords([$pending, $resolved])
+        ->set('activeTab', 'all')
+        ->assertCanSeeTableRecords([$pending, $resolved, $dismissed]);
+});
+
+test('bookmarked review status filters open the corresponding tab', function (string $page, string $status): void {
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->withQueryParams(['filters' => ['status' => ['value' => $status]]])
+        ->test($page)
+        ->assertSet('activeTab', $status);
+})->with([
+    [ListReviews::class, 'hidden'],
+    [ListReviewReports::class, 'pending'],
+]);
 
 test('removing a reported review from the list records the decision and preserves its content for inspection', function (): void {
     $admin = User::factory()->admin()->create();

@@ -29,6 +29,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\Widget;
+use Filament\Widgets\WidgetConfiguration;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -176,15 +177,17 @@ class AdminDashboard extends Dashboard
         return route('filament.admin.dashboard.report', ['format' => $format] + ($this->filters ?? []));
     }
 
-    /** @return array<class-string<Widget>> */
+    /** @return array<class-string<Widget>|WidgetConfiguration> */
     public function getWidgets(): array
     {
+        $enrollmentReportUrl = EnrollmentManagement::canAccess() ? EnrollmentManagement::getUrl() : null;
+
         return [
             AdminKpiOverview::class,
-            RevenueChartWidget::class,
-            EnrollmentChartWidget::class,
-            CategoryDistributionWidget::class,
-            PopularCoursesChartWidget::class,
+            RevenueChartWidget::make(['reportUrl' => RevenueStats::canAccess() ? RevenueStats::getUrl() : null]),
+            EnrollmentChartWidget::make(['reportUrl' => $enrollmentReportUrl]),
+            CategoryDistributionWidget::make(['reportUrl' => $enrollmentReportUrl]),
+            PopularCoursesChartWidget::make(['reportUrl' => $enrollmentReportUrl]),
             RecentOrdersWidget::class,
             AlertsWidget::class,
             AlertsGovernanceWidget::class,

@@ -65,7 +65,7 @@ class FormatAdminDashboardAlerts
                 'title' => $securityLog->action,
                 'description' => $securityLog->reason ?? 'Sự kiện kiểm toán hệ thống',
                 'actionLabel' => 'Kiểm tra',
-                'url' => route('filament.admin.pages.admin-dashboard'),
+                'url' => route('filament.admin.pages.system-audit-log'),
                 'variant' => 'neutral',
             ];
         }

@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 
 class ApplyVnpayNotification
 {
-    public function __construct(private VnpayGateway $gateway) {}
+    public function __construct(private VnpayGateway $gateway, private ApplyVnpayPayout $payouts) {}
 
     /** @param array<string, string> $fields */
     public function handle(array $fields, string $rawQuery): VnpayAcknowledgement
@@ -54,6 +54,23 @@ class ApplyVnpayNotification
                 return $this->reject($notification, VnpayAcknowledgement::InvalidSignature, 'Invalid terminal code or signature.');
             }
 
+            $code = $fields['vnp_ResponseCode'];
+            $status = match ($fields['vnp_TransactionStatus']) {
+                '00' => $code === '00' ? 'succeeded' : 'unknown',
+                '02' => $code === '00' ? 'unknown' : 'failed',
+                '01' => 'processing',
+                default => 'unknown',
+            };
+            if (preg_match('/\APAYOUT[0-9A-HJKMNP-TV-Z]{26}\z/', $fields['vnp_TxnRef'])) {
+                $result = $this->payouts->handle($notification, $fields, $status);
+                if (! in_array($result, [VnpayAcknowledgement::Confirmed, VnpayAcknowledgement::AlreadyConfirmed], true)) {
+                    return $this->reject($notification, $result, 'Payout: '.$result->name);
+                }
+                $this->markApplied($notification);
+
+                return $result;
+            }
+
             $payment = Payment::query()->where($account)->where('provider_order_id', $fields['vnp_TxnRef'])->first();
             if ($payment === null) {
                 return $this->reject($notification, VnpayAcknowledgement::OrderNotFound, 'Unknown transaction reference.');
@@ -70,13 +87,6 @@ class ApplyVnpayNotification
                 return $this->reject($notification, VnpayAcknowledgement::InvalidAmount, 'Amount or currency mismatch.');
             }
 
-            $code = $fields['vnp_ResponseCode'];
-            $status = match ($fields['vnp_TransactionStatus']) {
-                '00' => $code === '00' ? 'succeeded' : 'unknown',
-                '02' => $code === '00' ? 'unknown' : 'failed',
-                '01' => 'processing',
-                default => 'unknown',
-            };
             $transactionId = ltrim($fields['vnp_TransactionNo'], '0');
 
             if ($status === 'succeeded' && ($transactionId === ''
@@ -92,15 +102,20 @@ class ApplyVnpayNotification
                 $this->applyResult($order, $payment, $status, $code, $transactionId, $notification->received_at);
             }
 
-            $notification->forceFill([
-                'verification_status' => 'valid',
-                'processing_status' => 'applied',
-                'error_reason' => null,
-                'processed_at' => now(),
-            ])->save();
+            $this->markApplied($notification);
 
             return $alreadyConfirmed ? VnpayAcknowledgement::AlreadyConfirmed : VnpayAcknowledgement::Confirmed;
         }, attempts: 3);
+    }
+
+    private function markApplied(PaymentNotification $notification): void
+    {
+        $notification->forceFill([
+            'verification_status' => 'valid',
+            'processing_status' => 'applied',
+            'error_reason' => null,
+            'processed_at' => now(),
+        ])->save();
     }
 
     private function reject(PaymentNotification $notification, VnpayAcknowledgement $code, string $reason): VnpayAcknowledgement

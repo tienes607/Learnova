@@ -5,11 +5,11 @@ namespace App\Filament\Widgets;
 use App\Filament\Support\EnrollmentReportDateRange;
 use App\Models\Enrollment;
 use Carbon\Carbon;
-use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
+use Illuminate\Contracts\Support\Htmlable;
 use Livewire\Attributes\Locked;
 
-class EnrollmentChartWidget extends ChartWidget
+class EnrollmentChartWidget extends DashboardChartWidget
 {
     use InteractsWithPageFilters;
 
@@ -34,9 +34,9 @@ class EnrollmentChartWidget extends ChartWidget
 
     protected static bool $isLazy = true;
 
-    public function getHeading(): ?string
+    public function getHeading(): string|Htmlable|null
     {
-        return $this->showPeriodDetails ? 'Xu hướng ghi danh theo thời gian' : $this->heading;
+        return $this->showPeriodDetails ? 'Xu hướng ghi danh theo thời gian' : parent::getHeading();
     }
 
     public function getDescription(): ?string

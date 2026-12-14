@@ -32,6 +32,7 @@ test('record pages show Vietnamese form actions and a guarded cancel link to the
     $cancel = (new DOMXPath($document))->query('//form//a[normalize-space(.)="Hủy"]')->item(0);
     expect($cancel)->toBeInstanceOf(DOMElement::class)
         ->and($cancel->getAttribute('href'))->toBe($previousUrl)
+        ->and($cancel->hasAttribute('data-panel-back'))->toBeTrue()
         ->and($cancel->hasAttribute('wire:navigate.hover'))->toBeTrue();
 })->with([
     'create category' => [CreateCategory::class, [], ['Tạo', 'Tạo & tạo thêm']],

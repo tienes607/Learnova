@@ -51,6 +51,26 @@ class InstructorRevenueSummary
         return $this->allocations(eligible: true)->where('eligible_at', '<=', now());
     }
 
+    public function withPayoutStatus(Builder $users): Builder
+    {
+        $balances = $this->withBalances($users)->withExists('demoWallet');
+
+        return User::query()->fromSub($balances, 'users')->select('users.*')
+            ->selectRaw("
+                CASE
+                    WHEN has_mislinked_allocation OR has_mislinked_order THEN 'requires_review'
+                    WHEN payouts_blocked OR status <> ? OR NOT EXISTS (
+                        SELECT 1 FROM role_permissions
+                        WHERE role_permissions.role = users.role AND permission = 'payouts.receive'
+                    ) THEN 'restricted'
+                    WHEN COALESCE(eligible_allocations, 0) + COALESCE(eligible_adjustments, 0)
+                        <= COALESCE(paid_payouts, 0) + COALESCE(open_payouts, 0) THEN 'awaiting_balance'
+                    WHEN payout_account IS NULL AND NOT (? AND demo_wallet_exists) THEN 'awaiting_account'
+                    ELSE 'payable'
+                END AS payout_status
+            ", [User::STATUS_ACTIVE, $this->environment() === 'sandbox']);
+    }
+
     /**
      * @return array{earned: ?string, paid: ?string, available: ?string, pending_payout: ?string, payouts_blocked: bool, requires_review: bool}
      */

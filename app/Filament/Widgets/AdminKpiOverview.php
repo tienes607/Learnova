@@ -2,6 +2,10 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Pages\CourseStats;
+use App\Filament\Pages\EnrollmentManagement;
+use App\Filament\Pages\RevenueStats;
+use App\Filament\Resources\ReviewReports\ReviewReportResource;
 use App\Services\AdminDashboardMetrics;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget;
@@ -47,6 +51,7 @@ class AdminKpiOverview extends StatsOverviewWidget
                 ->descriptionIcon('heroicon-o-banknotes')
                 ->descriptionColor('success')
                 ->icon('heroicon-o-banknotes')
+                ->url(fn (): ?string => RevenueStats::canAccess() ? RevenueStats::getUrl() : null)
                 ->chart($charts['revenue'])
                 ->chartColor('success')
                 ->color('success'),
@@ -57,6 +62,7 @@ class AdminKpiOverview extends StatsOverviewWidget
                 ->descriptionIcon('heroicon-o-academic-cap')
                 ->descriptionColor('primary')
                 ->icon('heroicon-o-users')
+                ->url(fn (): ?string => EnrollmentManagement::canAccess() ? EnrollmentManagement::getUrl() : null)
                 ->chart($charts['enrollment'])
                 ->chartColor('primary')
                 ->color('primary'),
@@ -67,6 +73,7 @@ class AdminKpiOverview extends StatsOverviewWidget
                 ->descriptionIcon('heroicon-o-book-open')
                 ->descriptionColor('info')
                 ->icon('heroicon-o-book-open')
+                ->url(fn (): ?string => CourseStats::canAccess() ? CourseStats::getUrl() : null)
                 ->chart($charts['course'])
                 ->chartColor('info')
                 ->color('info'),
@@ -80,6 +87,7 @@ class AdminKpiOverview extends StatsOverviewWidget
                 ->descriptionIcon('heroicon-o-exclamation-triangle')
                 ->descriptionColor($summary['pendingReports'] > 5 ? 'danger' : 'warning')
                 ->icon('heroicon-o-shield-exclamation')
+                ->url(fn (): ?string => ReviewReportResource::canViewAny() ? ReviewReportResource::getUrl('index', ['tab' => 'pending']) : null)
                 ->chart($charts['alert'])
                 ->chartColor($summary['pendingReports'] > 5 ? 'danger' : 'warning')
                 ->color($summary['pendingReports'] > 5 ? 'danger' : 'warning'),

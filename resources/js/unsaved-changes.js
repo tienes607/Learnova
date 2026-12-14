@@ -1,3 +1,5 @@
+import './panel-history.js'
+
 const modalId = 'discard-unsaved-changes'
 const forms = new Set()
 let pendingAction = null

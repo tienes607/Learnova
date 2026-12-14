@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use Carbon\Carbon;
 use Filament\Support\Enums\FontWeight;
@@ -48,6 +49,9 @@ class RecentOrdersWidget extends BaseWidget
                     ))
                     ->latest()
             )
+            ->recordUrl(OrderResource::canViewAny()
+                ? fn (Order $record): string => OrderResource::getUrl('view', ['record' => $record])
+                : null)
             ->columns([
                 Tables\Columns\TextColumn::make('order_number')
                     ->label('Mã đơn')

@@ -33,18 +33,32 @@ class ViewPayout extends ViewRecord
                 ->icon(Heroicon::OutlinedEnvelope)
                 ->color('gray')
                 ->authorize('confirm')
-                ->visible(fn (Payout $record): bool => $record->isOpen() && $record->hasRegisteredDestination())
+                ->visible(fn (Payout $record): bool => $record->method !== Payout::VNPAY_SANDBOX && $record->isOpen() && $record->hasRegisteredDestination())
                 ->action(fn (Action $action, Payout $record, ManageInstructorPayouts $payouts) => $this->runPayoutAction(
                     $action,
                     fn () => $payouts->sendConfirmationCode(auth()->user(), $record),
                     'Đã gửi mã xác nhận qua email.',
                 )),
+            Action::make('pay_vnpay')
+                ->label(fn (Payout $record): string => $record->approved_at ? 'Tiếp tục thanh toán VNPAY' : 'Thanh toán qua VNPAY')
+                ->icon(Heroicon::OutlinedCreditCard)
+                ->authorize('confirm')
+                ->visible(fn (Payout $record): bool => $record->method === Payout::VNPAY_SANDBOX && $record->hasRegisteredDestination()
+                    && ($record->status === 'requested' || ($record->status === 'processing' && $record->approved_at?->addHour()->isFuture())))
+                ->action(function (Action $action, Payout $record, ManageInstructorPayouts $payouts): void {
+                    try {
+                        $this->redirect($payouts->startVnpay(auth()->user(), $record, request()->ip()));
+                    } catch (DomainException $exception) {
+                        Notification::make()->title($exception->getMessage())->danger()->send();
+                        $action->halt();
+                    }
+                }),
             Action::make('confirm_payout')
                 ->label(fn (Payout $record): string => $record->method === Payout::DEMO_WALLET ? 'Chuyển tiền demo' : 'Xác nhận đã chi trả')
                 ->icon(Heroicon::OutlinedCheckCircle)
                 ->color('success')
                 ->authorize('confirm')
-                ->visible(fn (Payout $record): bool => $record->isOpen() && $record->hasRegisteredDestination())
+                ->visible(fn (Payout $record): bool => $record->method !== Payout::VNPAY_SANDBOX && $record->isOpen() && $record->hasRegisteredDestination())
                 ->modalDescription(fn (Payout $record): string => $record->method === Payout::DEMO_WALLET
                     ? 'Nhập mã xác nhận để chuyển tiền mô phỏng từ ví Learnova sang ví giảng viên.'
                     : 'Đối chiếu số tiền, ngân hàng và tài khoản trên biên nhận với lệnh này trước khi xác nhận.')
@@ -74,10 +88,12 @@ class ViewPayout extends ViewRecord
                 ->icon(Heroicon::OutlinedXCircle)
                 ->color('danger')
                 ->authorize('cancel')
-                ->visible(fn (Payout $record): bool => $record->isOpen())
-                ->modalDescription(fn (Payout $record): string => $record->method === Payout::DEMO_WALLET
-                    ? 'Hủy lệnh sẽ giải phóng phần doanh thu đang giữ cho lần chuyển ví này.'
-                    : 'Chỉ hủy khi khoản chuyển chưa được thực hiện hoặc ngân hàng đã xác nhận giao dịch thất bại.')
+                ->visible(fn (Payout $record): bool => $record->canCancel())
+                ->modalDescription(fn (Payout $record): string => match ($record->method) {
+                    Payout::DEMO_WALLET => 'Hủy lệnh sẽ giải phóng phần doanh thu đang giữ cho lần chuyển ví này.',
+                    Payout::VNPAY_SANDBOX => 'Chỉ hủy sau khi đã kiểm tra trên VNPAY rằng lệnh chưa được thanh toán.',
+                    default => 'Chỉ hủy khi khoản chuyển chưa được thực hiện hoặc ngân hàng đã xác nhận giao dịch thất bại.',
+                })
                 ->schema([Textarea::make('reason')->label('Lý do hủy')->required()->maxLength(1000)])
                 ->action(fn (Action $action, Payout $record, array $data, ManageInstructorPayouts $payouts) => $this->runPayoutAction(
                     $action,
@@ -92,6 +108,8 @@ class ViewPayout extends ViewRecord
     {
         return $schema->components([
             Section::make('Thông tin chi trả')
+                ->extraAttributes(fn (Payout $record): array => $record->method === Payout::VNPAY_SANDBOX
+                    && in_array($record->status, ['processing', 'unknown'], true) ? ['wire:poll.10s' => '$refresh'] : [])
                 ->columns(2)
                 ->schema([
                     TextEntry::make('payout_number')->label('Mã chi trả')->copyable(),

@@ -3,11 +3,19 @@
 namespace App\Filament\Resources\Reviews\Pages;
 
 use App\Filament\Resources\Reviews\ReviewResource;
+use App\Filament\Resources\Reviews\Tables\ReviewsTable;
+use App\Filament\Support\HasTableWidthToggle;
+use App\Filament\Support\ListsRecordsByStatus;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Support\Enums\Width;
 
 class ListReviews extends ListRecords
 {
+    use HasTableWidthToggle;
+    use ListsRecordsByStatus;
+
+    protected const STATUS_LABELS = ReviewsTable::STATUS_LABELS;
+
     protected static string $resource = ReviewResource::class;
 
     protected Width|string|null $maxContentWidth = Width::Full;
@@ -26,10 +34,5 @@ class ListReviews extends ListRecords
         }
 
         parent::updatedTableRecordsPerPage();
-    }
-
-    protected function getHeaderActions(): array
-    {
-        return [];
     }
 }

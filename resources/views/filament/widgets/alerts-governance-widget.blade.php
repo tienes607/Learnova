@@ -17,7 +17,7 @@
                             default => 'gray',
                         };
                     @endphp
-                    <div class="flex items-start justify-between gap-4 rounded-xl bg-gray-50 p-4 ring-1 ring-gray-950/5 dark:bg-white/5 dark:ring-white/10">
+                    <a href="{{ $alert['url'] }}" wire:navigate.hover class="admin-alert-card flex items-start justify-between gap-4 rounded-xl p-4">
                         <div class="min-w-0 space-y-1">
                             <div class="flex items-center gap-2">
                                 <x-filament::badge :color="$badgeColor" size="sm">
@@ -30,10 +30,10 @@
                             <p class="text-xs text-gray-500 dark:text-gray-400">{{ $alert['description'] }}</p>
                         </div>
 
-                        <x-filament::link :href="$alert['url']" size="sm" class="shrink-0">
+                        <x-filament::link tag="span" size="sm" class="shrink-0">
                             {{ $alert['actionLabel'] }}
                         </x-filament::link>
-                    </div>
+                    </a>
                 @endforeach
             </div>
         @else

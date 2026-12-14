@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\Users\Schemas;
 
+use App\Filament\Resources\Courses\CourseResource;
+use App\Models\Enrollment;
 use App\Models\User;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -145,6 +147,10 @@ class UserInfolist
                     ])
                     ->schema([
                         TextEntry::make('course.title')
+                            ->color('primary')
+                            ->url(fn (Enrollment $record): ?string => $record->course
+                                ? CourseResource::getUrl('view', ['record' => $record->course])
+                                : null)
                             ->placeholder('Khóa học không còn tồn tại'),
 
                         TextEntry::make('grant.source')

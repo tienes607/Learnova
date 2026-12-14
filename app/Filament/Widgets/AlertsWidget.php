@@ -2,10 +2,12 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Resources\ReviewReports\ReviewReportResource;
 use App\Models\ReviewReport;
 use Carbon\Carbon;
 use Filament\Support\Enums\FontWeight;
 use Filament\Tables;
+use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\TableWidget as BaseWidget;
@@ -30,6 +32,11 @@ class AlertsWidget extends BaseWidget
 
     protected static bool $isLazy = true;
 
+    public function updatedPageFilters(): void
+    {
+        $this->resetPage();
+    }
+
     public function table(Table $table): Table
     {
         $startDate = $this->pageFilters['startDate'] ?? null;
@@ -47,8 +54,10 @@ class AlertsWidget extends BaseWidget
                         'review.enrollment.course',
                         fn ($courseQuery) => $courseQuery->where('category_id', $categoryId),
                     ))
-                    ->latest()
             )
+            ->recordUrl(ReviewReportResource::canViewAny()
+                ? fn (ReviewReport $record): string => ReviewReportResource::getUrl('view', ['record' => $record])
+                : null)
             ->columns([
                 Tables\Columns\TextColumn::make('id')
                     ->label('Mã')
@@ -89,8 +98,11 @@ class AlertsWidget extends BaseWidget
                     ->since()
                     ->sortable(),
             ])
-            ->defaultSort('created_at', 'asc')
-            ->paginated(false)
+            ->defaultSort('created_at', 'desc')
+            ->queryStringIdentifier('alerts')
+            ->paginationMode(PaginationMode::Default)
+            ->paginated([5, 10, 25])
+            ->defaultPaginationPageOption(5)
             ->emptyStateHeading('Không có cảnh báo tồn đọng')
             ->emptyStateDescription('Hệ thống đang hoạt động bình thường.')
             ->emptyStateIcon('heroicon-o-check-circle');

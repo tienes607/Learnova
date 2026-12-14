@@ -3,22 +3,23 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\Support\HasTableWidthToggle;
 use App\Filament\Widgets\CourseManagementOverview;
 use App\Services\AdminDashboardNavigationMetrics;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Support\Enums\Width;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\On;
 
 #[On('refresh-sidebar')]
 class ListCourses extends ListRecords
 {
+    use HasTableWidthToggle;
+
     protected static string $resource = CourseResource::class;
 
-    protected function getHeaderActions(): array
-    {
-        return [];
-    }
+    protected Width|string|null $maxContentWidth = Width::Full;
 
     protected function getHeaderWidgets(): array
     {

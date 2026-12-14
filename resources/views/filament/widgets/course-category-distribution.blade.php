@@ -20,7 +20,7 @@
                                 <div class="h-full rounded-full bg-primary-600 dark:bg-primary-400" style="width: {{ $item['percentage'] }}%"></div>
                             </div>
                             <details wire:ignore.self class="col-span-2">
-                                <summary class="cursor-pointer text-primary-600 dark:text-primary-400">
+                                <summary class="cursor-pointer text-primary-600 hover:underline focus-visible:underline dark:text-primary-400">
                                     Xem theo trạng thái<span class="sr-only"> của {{ $item['label'] }}</span>
                                 </summary>
                                 <dl class="mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400">

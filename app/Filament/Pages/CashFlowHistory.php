@@ -2,8 +2,12 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Support\HasTableWidthToggle;
+
 class CashFlowHistory extends CashFlowHistoryPage
 {
+    use HasTableWidthToggle;
+
     protected static string $routePath = '/finance/cash-flow';
 
     protected static ?string $slug = 'finance/cash-flow';

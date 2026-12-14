@@ -96,6 +96,42 @@ test('admins can customize the balance table and inspect registered payout accou
         ->assertSeeText('00123456789')->assertSeeText('Giảng viên kiểm thử');
 });
 
+test('admins can filter instructor balances by each payout status and return to all instructors', function (): void {
+    $ready = instructorPayoutFixture();
+    $missingAccount = modelFixture('RevenueAllocation')['models']['Instructor'];
+    $demoRecipient = modelFixture('RevenueAllocation')['models']['Instructor'];
+    app(InstructorPayoutAccount::class)->activateDemoWallet($demoRecipient);
+
+    $mislinked = instructorPayoutFixture();
+    $blockedRecipient = User::factory()->instructor()->create(['payouts_blocked' => true]);
+    $mislinked['RevenueAllocation']->forceFill(['instructor_id' => $blockedRecipient->id])->saveOrFail();
+
+    $groups = [
+        'payable' => [$ready['Instructor'], $demoRecipient],
+        'awaiting_balance' => [User::factory()->instructor()->create()],
+        'awaiting_account' => [$missingAccount],
+        'restricted' => [
+            User::factory()->instructor()->locked()->create(),
+            User::factory()->instructor()->create(['payouts_blocked' => true]),
+        ],
+        'requires_review' => [$mislinked['Instructor'], $blockedRecipient],
+    ];
+    $instructors = collect($groups)->collapse();
+    $page = Livewire::actingAs($ready['Admin'])->test(ListInstructorBalances::class)
+        ->assertSet('activeTab', 'all')
+        ->set('tableRecordsPerPage', 'all');
+
+    foreach ($groups as $status => $matching) {
+        $page->set('activeTab', $status)
+            ->assertCanSeeTableRecords($matching)
+            ->assertCanNotSeeTableRecords($instructors->diff($matching));
+    }
+
+    $page->set('activeTab', 'all')
+        ->assertCanSeeTableRecords($instructors)
+        ->assertCanNotSeeTableRecords([$ready['Admin']]);
+});
+
 test('a confirmed demo transfer debits Learnova and credits only the instructors own wallet once', function (): void {
     Notification::fake();
     $fixture = modelFixture('RevenueAllocation')['models'];

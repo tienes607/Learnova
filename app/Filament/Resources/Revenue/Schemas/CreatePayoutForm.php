@@ -24,9 +24,12 @@ class CreatePayoutForm
         $recipient = $instructor->payout_account;
         $wallet = $summary->environment() === 'sandbox' ? $instructor->demoWallet : null;
         if ($wallet !== null) {
-            $sourceAccounts = [DemoWallet::PLATFORM => 'Ví demo Learnova'] + ($recipient ? $sourceAccounts : []);
+            $sourceAccounts = [
+                DemoWallet::PLATFORM => 'Ví demo Learnova',
+                Payout::VNPAY_SANDBOX => Payout::METHOD_LABELS[Payout::VNPAY_SANDBOX],
+            ] + ($recipient ? $sourceAccounts : []);
         }
-        $useWallet = fn (Get $get): bool => $get('channel_account') === DemoWallet::PLATFORM;
+        $useWallet = fn (Get $get): bool => in_array($get('channel_account'), [DemoWallet::PLATFORM, Payout::VNPAY_SANDBOX], true);
         $bankHint = $sourceAccounts === []
             ? 'Chưa có tài khoản chuyển tiền. Hãy cấu hình tài khoản nguồn cho môi trường này.'
             : 'Quản trị viên chuyển khoản tại ngân hàng từ tài khoản đã chọn.';
@@ -51,7 +54,11 @@ class CreatePayoutForm
                 ->options($sourceAccounts)
                 ->live()
                 ->default($wallet !== null ? DemoWallet::PLATFORM : null)
-                ->helperText(fn (Get $get): string => $useWallet($get) ? 'Chuyển số dư mô phỏng trong Learnova.' : $bankHint)
+                ->helperText(fn (Get $get): string => match ($get('channel_account')) {
+                    DemoWallet::PLATFORM => 'Chuyển số dư mô phỏng trong Learnova.',
+                    Payout::VNPAY_SANDBOX => 'Thanh toán bằng thẻ test trên VNPAY để ghi có vào ví demo của giảng viên.',
+                    default => $bankHint,
+                })
                 ->required(),
             TextEntry::make('wallet_code')->label('Ví demo nhận tiền')->state($wallet?->code)->visible($useWallet),
             Hidden::make('registration_id')->default($recipient['registration_id'] ?? null)->hidden($useWallet)->required()->rules(['uuid']),

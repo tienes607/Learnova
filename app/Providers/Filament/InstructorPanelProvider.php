@@ -4,7 +4,6 @@ namespace App\Providers\Filament;
 
 use App\Filament\Instructor\Pages\InstructorCashFlowHistory;
 use App\Filament\Instructor\Pages\InstructorRevenueOverview;
-use App\Filament\Pages\Auth\Login;
 use App\Http\Middleware\EnsureUserIsActive;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -17,6 +16,7 @@ use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
@@ -31,7 +31,7 @@ class InstructorPanelProvider extends PanelProvider
             ->spa(hasPrefetching: true)
             ->unsavedChangesAlerts()
             ->brandName('Learnova')
-            ->login(Login::class)
+            ->login(fn (): RedirectResponse => to_route('login'))
             ->colors([
                 'primary' => Color::Amber,
             ])

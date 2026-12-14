@@ -14,11 +14,17 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ReviewReportsTable
 {
+    public const STATUS_LABELS = [
+        'pending' => 'Chờ xử lý',
+        'resolved' => 'Đã xử lý',
+        'dismissed' => 'Bỏ qua',
+    ];
+
     public static function configure(Table $table): Table
     {
         return $table
             ->stackedOnMobile()
-            ->extraAttributes(['class' => 'responsive-record-table'])
+            ->extraAttributes(['class' => 'responsive-record-table contain-layout'])
             ->columns([
                 TextColumn::make('id')
                     ->label('Mã báo cáo')
@@ -63,12 +69,7 @@ class ReviewReportsTable
                         'success' => 'resolved',
                         'secondary' => 'dismissed',
                     ])
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'pending' => 'Chờ xử lý',
-                        'resolved' => 'Đã xử lý',
-                        'dismissed' => 'Bỏ qua',
-                        default => $state,
-                    }),
+                    ->formatStateUsing(fn (string $state): string => self::STATUS_LABELS[$state] ?? $state),
 
                 TextColumn::make('resolver.name')
                     ->label('Người xử lý')
@@ -103,17 +104,8 @@ class ReviewReportsTable
                         filled($data['value'] ?? null),
                         fn (Builder $query): Builder => $query->whereRelation('review', 'rating', $data['value']),
                     )),
-
-                SelectFilter::make('status')
-                    ->label('Trạng thái')
-                    ->placeholder('Tất cả trạng thái')
-                    ->options([
-                        'pending' => 'Chờ xử lý',
-                        'resolved' => 'Đã xử lý',
-                        'dismissed' => 'Bỏ qua',
-                    ]),
             ], layout: FiltersLayout::AboveContent)
-            ->filtersFormColumns(['md' => 3])
+            ->filtersFormColumns(['md' => 2])
             ->deferFilters(false)
             ->emptyStateHeading('Không tìm thấy báo cáo vi phạm')
             ->actions([

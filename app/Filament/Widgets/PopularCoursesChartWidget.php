@@ -3,10 +3,9 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Support\EnrollmentCourseMetrics;
-use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
-class PopularCoursesChartWidget extends ChartWidget
+class PopularCoursesChartWidget extends DashboardChartWidget
 {
     use InteractsWithPageFilters;
 

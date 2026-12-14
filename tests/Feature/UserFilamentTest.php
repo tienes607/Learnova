@@ -61,6 +61,24 @@ test('admin can list students and only see student accounts', function () {
         ->assertCanNotSeeTableRecords([$instructor, $admin]);
 });
 
+test('admin can expand and restore the student table while keeping the current search', function (): void {
+    $student = User::factory()->create();
+
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->test(ListUsers::class)
+        ->searchTable($student->email)
+        ->assertSee('Mở rộng bảng')
+        ->callAction('toggleTableWidth')
+        ->assertSee('Thu gọn bảng')
+        ->assertSeeHtml('aria-expanded="true"')
+        ->assertSet('tableSearch', $student->email)
+        ->assertCanSeeTableRecords([$student])
+        ->callAction('toggleTableWidth')
+        ->assertSee('Mở rộng bảng')
+        ->assertSeeHtml('aria-expanded="false"')
+        ->assertSet('tableSearch', $student->email);
+});
+
 test('admin can search students by name or email case-insensitively and filter by status', function () {
     $admin = User::factory()->admin()->create();
     $activeStudent = User::factory()->create([
@@ -165,13 +183,18 @@ test('admin can preview student profiles and their own enrollment history from t
     $student = User::factory()->create();
     $other = User::factory()->create();
     $course = Course::factory()->create(['title' => 'Thiết kế cơ sở dữ liệu']);
-    DB::table('enrollments')->insert([
-        'user_id' => $student->id,
-        'course_id' => $course->id,
-        'enrolled_at' => '2026-11-20 08:00:00',
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
+    $secondCourse = Course::factory()->create(['title' => 'Lập trình web']);
+    $deletedCourse = Course::factory()->trashed()->create();
+
+    foreach ([$course, $secondCourse, $deletedCourse] as $enrolledCourse) {
+        DB::table('enrollments')->insert([
+            'user_id' => $student->id,
+            'course_id' => $enrolledCourse->id,
+            'enrolled_at' => '2026-11-20 08:00:00',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
 
     $page = Livewire::actingAs(User::factory()->admin()->create())->test(ListUsers::class)
         ->assertDontSee('Xem nhanh');
@@ -179,7 +202,12 @@ test('admin can preview student profiles and their own enrollment history from t
     expect($table->getRecordUrl($student))->toBeNull();
 
     $page->mountAction(TestAction::make($table->getRecordAction($student))->table($student))
-        ->assertMountedActionModalSee([$student->email, $course->title, '20/11/2026'])
+        ->assertMountedActionModalSee([$student->email, $course->title, $secondCourse->title, '20/11/2026', 'Khóa học không còn tồn tại'])
+        ->assertMountedActionModalSeeHtml([
+            'href="'.route('filament.admin.resources.courses.view', $course).'"',
+            'href="'.route('filament.admin.resources.courses.view', $secondCourse).'"',
+        ])
+        ->assertMountedActionModalDontSeeHtml('href="'.route('filament.admin.resources.courses.view', $deletedCourse).'"')
         ->call('unmountAction')
         ->mountAction(TestAction::make('quickView')->table($other))
         ->assertMountedActionModalSee([$other->email, 'Học viên chưa ghi danh khóa học nào.'])

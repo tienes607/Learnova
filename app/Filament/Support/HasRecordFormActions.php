@@ -28,6 +28,7 @@ trait HasRecordFormActions
         return Action::make('cancel')
             ->label('Hủy')
             ->color('gray')
+            ->extraAttributes(['data-panel-back' => true])
             ->url($canReturn ? $previousUrl : $this->getResourceUrl());
     }
 }

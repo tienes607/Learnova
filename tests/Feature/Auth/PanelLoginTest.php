@@ -1,39 +1,56 @@
 <?php
 
-use App\Filament\Pages\Auth\Login;
 use App\Models\User;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Livewire\Livewire;
 
 uses(DatabaseTransactions::class);
 
-test('active staff can sign in to their own panel', function (string $panel): void {
+test('staff return to their requested panel page after signing in through the shared login', function (string $panel, string $page): void {
     $user = User::factory()->create(['role' => $panel, 'password' => 'ValidPass123!']);
-    Filament::setCurrentPanel($panel);
+    $destination = route($page);
 
-    Livewire::test(Login::class)
-        ->fillForm(['email' => $user->email, 'password' => 'ValidPass123!'])
-        ->call('authenticate')->assertHasNoFormErrors()->assertRedirect();
+    $this->get($destination)->assertRedirectToRoute("filament.$panel.auth.login");
+    $this->get(route("filament.$panel.auth.login"))->assertRedirectToRoute('login');
+    $this->get(route('login'))->assertOk()->assertViewIs('auth.login');
+
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => 'ValidPass123!'])
+        ->assertRedirect($destination);
 
     $this->assertAuthenticatedAs($user);
-})->with(['admin', 'instructor']);
+    $this->get($destination)->assertOk();
+})->with([
+    ['admin', 'filament.admin.resources.students.index'],
+    ['instructor', 'filament.instructor.pages.instructor-revenue-overview'],
+]);
 
-test('invalid credentials or an ineligible account leave the panel session unauthenticated', function (string $panel, string $role, string $status, string $password): void {
+test('invalid credentials or a locked account leave the shared session unauthenticated', function (string $role, string $status, string $password): void {
     $user = User::factory()->create(['role' => $role, 'status' => $status, 'password' => 'ValidPass123!']);
-    Filament::setCurrentPanel($panel);
 
-    Livewire::test(Login::class)
-        ->fillForm(['email' => $user->email, 'password' => $password])
-        ->call('authenticate')->assertHasFormErrors(['email']);
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => $password])
+        ->assertSessionHasErrors('email');
 
     $this->assertGuest();
 })->with([
-    'wrong password' => ['admin', 'admin', 'active', 'WrongPass123!'],
-    'locked administrator' => ['admin', 'admin', 'locked', 'ValidPass123!'],
-    'locked instructor' => ['instructor', 'instructor', 'locked', 'ValidPass123!'],
-    'administrator in instructor panel' => ['instructor', 'admin', 'active', 'ValidPass123!'],
-    'instructor in admin panel' => ['admin', 'instructor', 'active', 'ValidPass123!'],
-    'student in instructor panel' => ['instructor', 'student', 'active', 'ValidPass123!'],
-    'student in admin panel' => ['admin', 'student', 'active', 'ValidPass123!'],
+    ['admin', 'active', 'WrongPass123!'],
+    ['admin', 'locked', 'ValidPass123!'],
+    ['instructor', 'locked', 'ValidPass123!'],
 ]);
+
+test('signed-in accounts cannot open a panel outside their role', function (string $role, string $page): void {
+    $user = User::factory()->create(['role' => $role]);
+
+    $this->actingAs($user)->get(route($page))->assertForbidden();
+})->with([
+    ['admin', 'filament.instructor.pages.instructor-revenue-overview'],
+    ['instructor', 'filament.admin.resources.students.index'],
+    ['student', 'filament.instructor.pages.instructor-revenue-overview'],
+    ['student', 'filament.admin.resources.students.index'],
+]);
+
+test('locked staff opening a panel login link see the account error on the shared form', function (string $panel): void {
+    $user = User::factory()->create(['role' => $panel, 'status' => 'locked']);
+
+    $this->actingAs($user)->get("/$panel/login")->assertRedirectToRoute('login')->assertSessionHasErrors('email');
+    $this->get(route('login'))->assertSee('Tài khoản của bạn đã bị khóa.');
+    $this->assertGuest();
+})->with(['admin', 'instructor']);

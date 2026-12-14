@@ -193,6 +193,7 @@ test('each course ranking links to the reviews counted under the active filters'
 
     $this->get($courseReviewsUrl)
         ->assertOk()
+        ->assertSeeHtml('data-panel-back')
         ->assertSeeTextInOrder(["Đánh giá {$ratingLabel}", 'Khóa học Laravel', 'Ý kiến cuối ngày', 'Ý kiến đã ẩn'])
         ->assertDontSeeText(['Ý kiến ngoài khoảng ngày', 'Ý kiến bốn sao', 'Ý kiến đã gỡ', 'Ý kiến khóa khác'])
         ->assertSee('href="'.e($reportUrl).'"', false);

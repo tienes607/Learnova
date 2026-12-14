@@ -10,7 +10,9 @@ require_once __DIR__.'/../Support/ModelFixture.php';
 
 uses(DatabaseTransactions::class);
 
-test('the alerts button opens a centered dialog and loads individual alerts on demand', function () {
+test('the alerts button opens a panel from the right and loads individual alerts on demand', function () {
+    // Other dashboard tests disable lazy loading to inspect the rendered widgets.
+    Livewire::flushState();
     $this->actingAs(User::factory()->admin()->create());
     $modal = $this->view('filament.components.topbar-alerts', [
         'unreadCount' => 3,
@@ -24,7 +26,7 @@ test('the alerts button opens a centered dialog and loads individual alerts on d
             'aria-labelledby="admin-alerts-modal.heading"',
             'role="dialog"',
         ])
-        ->assertDontSeeHtml('fi-modal-slide-over')
+        ->assertSeeHtml('fi-modal-slide-over-from-end')
         ->assertSeeTextInOrder([
             'Thông báo',
             '3',

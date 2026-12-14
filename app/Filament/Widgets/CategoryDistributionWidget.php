@@ -4,7 +4,6 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Support\EnrollmentReportDateRange;
 use App\Models\Enrollment;
-use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
 /**
@@ -12,7 +11,7 @@ use Filament\Widgets\Concerns\InteractsWithPageFilters;
  *
  * FR-71 BR01: Mỗi khóa học chỉ thuộc một danh mục chính để thống kê.
  */
-class CategoryDistributionWidget extends ChartWidget
+class CategoryDistributionWidget extends DashboardChartWidget
 {
     use InteractsWithPageFilters;
 

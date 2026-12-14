@@ -63,7 +63,10 @@ class RevenueReportDetails extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('report')->label('Quay lại thống kê')->url(RevenueStats::getUrl()),
+            Action::make('report')
+                ->label('Quay lại thống kê')
+                ->extraAttributes(['data-panel-back' => true])
+                ->url(RevenueStats::getUrl()),
         ];
     }
 

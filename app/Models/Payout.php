@@ -10,9 +10,12 @@ class Payout extends Model
 {
     public const DEMO_WALLET = 'demo_wallet';
 
+    public const VNPAY_SANDBOX = 'vnpay_sandbox';
+
     public const METHOD_LABELS = [
         'manual_bank_transfer' => 'Chuyển khoản thủ công',
         self::DEMO_WALLET => 'Chuyển ví demo Learnova',
+        self::VNPAY_SANDBOX => 'Thẻ thử nghiệm VNPAY',
     ];
 
     public const OPEN_STATUSES = ['requested', 'processing', 'unknown'];
@@ -32,6 +35,7 @@ class Payout extends Model
         'destination_snapshot',
         'evidence_key',
         'evidence_hash',
+        'vnpay_checkout_url',
     ];
 
     protected $dateFormat = 'Y-m-d H:i:s.u';
@@ -97,10 +101,21 @@ class Payout extends Model
         return in_array($this->status, self::OPEN_STATUSES, true);
     }
 
+    public function paysDemoWallet(): bool
+    {
+        return in_array($this->method, [self::DEMO_WALLET, self::VNPAY_SANDBOX], true);
+    }
+
+    public function canCancel(): bool
+    {
+        return $this->isOpen() && ($this->method !== self::VNPAY_SANDBOX || $this->approved_at === null
+            || ($this->external_reference === null && $this->approved_at->addHour()->isPast()));
+    }
+
     public function hasRegisteredDestination(): bool
     {
         $snapshot = $this->destination_snapshot;
-        if ($this->method === self::DEMO_WALLET) {
+        if ($this->paysDemoWallet()) {
             return isset($snapshot['wallet_code']) && $snapshot['wallet_code'] === $this->instructor?->demoWallet?->code;
         }
 

@@ -4,10 +4,9 @@ namespace App\Filament\Widgets;
 
 use App\Models\Payment;
 use Carbon\Carbon;
-use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
-class RevenueChartWidget extends ChartWidget
+class RevenueChartWidget extends DashboardChartWidget
 {
     use InteractsWithPageFilters;
 

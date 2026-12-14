@@ -13,6 +13,43 @@
 }
 
 @layer components {
+    .fi-panel-admin {
+        & a.fi-wi-stats-overview-stat[href],
+        & a.admin-alert-card[href] {
+            @apply cursor-pointer motion-safe:transition-[background-color,box-shadow] motion-safe:duration-150;
+
+            &:not(:focus-visible) {
+                @apply hover:ring-gray-950/10 dark:hover:ring-white/20;
+            }
+        }
+
+        & a.fi-wi-stats-overview-stat[href],
+        & .fi-wi-widget .fi-collapsible > .fi-section-header {
+            @apply hover:bg-gray-50 dark:hover:bg-gray-800;
+        }
+
+        & .fi-wi-widget .fi-collapsible > .fi-section-header {
+            @apply rounded-t-[inherit] motion-safe:transition-colors motion-safe:duration-150;
+        }
+
+        & .fi-wi-widget .fi-collapsed > .fi-section-header {
+            @apply rounded-b-[inherit];
+        }
+
+        & a.admin-alert-card[href] {
+            @apply bg-gray-50 ring-1 ring-gray-950/5 hover:bg-gray-100 dark:bg-white/5 dark:ring-white/10 dark:hover:bg-white/10;
+            @apply focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:outline-none dark:focus-visible:ring-primary-500;
+        }
+    }
+
+    .fi-main:has(.table-width-toggle[aria-expanded='true']) {
+        @apply max-w-full;
+    }
+
+    .fi-main:has(.table-width-toggle[aria-expanded='false']) {
+        @apply max-w-7xl;
+    }
+
     .fi-modal > .fi-modal-window-ctn {
         @apply grid-rows-[1fr_auto_1fr];
     }

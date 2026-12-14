@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\HasTableWidthToggle;
 use App\Filament\Support\PaymentDisplayStatus;
 use App\Models\DemoWallet;
 use App\Models\Payment;
@@ -21,6 +22,7 @@ use UnitEnum;
 
 class VnpayPayments extends Page implements HasTable
 {
+    use HasTableWidthToggle;
     use InteractsWithTable;
 
     protected string $view = 'filament.pages.vnpay-payments';

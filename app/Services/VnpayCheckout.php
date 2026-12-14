@@ -68,7 +68,7 @@ class VnpayCheckout
     private function eligibleForCheckout(Order $order, ?User $buyer, ?Payment $payment): bool
     {
         return $this->gateway->canCreatePayment()
-            && $order->amount >= 5_000 && $order->amount <= 1_000_000_000
+            && VnpayGateway::supportsAmount($order->amount)
             && $this->isPayable($order)
             && $buyer?->hasPermission('orders.pay-own')
             && ($payment === null || $this->canContinueAttempt($payment))

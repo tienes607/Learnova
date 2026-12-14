@@ -18,6 +18,7 @@ use App\Models\Payment;
 use App\Models\RevenuePolicy;
 use App\Models\User;
 use App\Services\AdminDashboardMetrics;
+use Filament\Widgets\WidgetConfiguration;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -30,8 +31,8 @@ require_once __DIR__.'/../Support/ModelFixture.php';
 
 uses(DatabaseTransactions::class);
 
-test('admin login page is available', function () {
-    $this->get('/admin/login')->assertOk();
+test('the admin login link opens the shared login page', function () {
+    $this->get('/admin/login')->assertRedirectToRoute('login');
 });
 
 /**
@@ -53,6 +54,37 @@ test('admin can access the admin dashboard', function () {
             'Khóa học được quan tâm nhất',
             'Bảng theo dõi Giao dịch Đơn hàng gần nhất',
         ]);
+});
+
+test('dashboard KPI cards and chart headings link to their reports', function (): void {
+    Livewire::withoutLazyLoading();
+    $response = $this->actingAs(User::factory()->admin()->create())->get('/admin/admin-dashboard')->assertOk();
+
+    $document = new DOMDocument;
+    $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xpath = new DOMXPath($document);
+
+    foreach ([
+        'Tổng tiền thanh toán xác minh' => '/admin/reports/revenue',
+        'Học viên mới ghi danh' => '/admin/enrollments',
+        'Khóa học đang hoạt động' => '/admin/reports/courses',
+        'Cảnh báo cần xử lý gấp' => '/admin/review-reports?tab=pending',
+        'Thống kê Doanh thu' => '/admin/reports/revenue',
+        'Thống kê Lượt Ghi danh' => '/admin/enrollments',
+        'Phân bổ Tỷ trọng Chuyên ngành Đào tạo' => '/admin/enrollments',
+        'Khóa học được quan tâm nhất' => '/admin/enrollments',
+    ] as $label => $destination) {
+        $links = $xpath->query("//main//a[contains(normalize-space(.), '{$label}')]");
+        expect($links->length)->toBe(1, $label)
+            ->and($links->item(0)->getAttribute('href'))->toBe(url($destination));
+    }
+});
+
+test('recent order rows open their order details', function (): void {
+    $order = Order::factory()->forCourse(dashboardPublishedCourse(100000), User::factory()->create())->create();
+
+    Livewire::withoutLazyLoading()->actingAs(User::factory()->admin()->create())->test(RecentOrdersWidget::class)
+        ->assertSeeHtml('href="'.route('filament.admin.resources.orders.view', ['record' => $order]).'"');
 });
 
 test('admin layout places search and the authenticated name in the sidebar without a topbar', function () {
@@ -129,7 +161,7 @@ test('instructors cannot access the admin dashboard', function () {
  */
 test('admin dashboard registers the correct widgets', function () {
     $page = new AdminDashboard;
-    $widgets = $page->getWidgets();
+    $widgets = array_map(fn (string|WidgetConfiguration $widget): string => $widget instanceof WidgetConfiguration ? $widget->widget : $widget, $page->getWidgets());
 
     expect($widgets)->toContain(AdminKpiOverview::class)
         ->toContain(RecentOrdersWidget::class)
@@ -155,7 +187,7 @@ test('admin dashboard alert formatter builds the panel link for a security alert
         ->and($alerts[0]['code'])->toBe('#SEC-012')
         ->and($alerts[0]['title'])->toBe('auth.failed')
         ->and($alerts[0]['description'])->toBe('Repeated failed login')
-        ->and($alerts[0]['url'])->toBe(route('filament.admin.pages.admin-dashboard'));
+        ->and($alerts[0]['url'])->toBe(route('filament.admin.pages.system-audit-log'));
 });
 
 /**
@@ -219,6 +251,11 @@ test('kpi overview shows rounded average rating to 1 decimal place', function ()
  */
 test('alerts widget shows pending review reports', function () {
     $pendingReport = modelFixture('ReviewReport')['root'];
+    $olderReport = modelFixture('ReviewReport')['root'];
+    $olderReport->forceFill(['created_at' => now()->subDay()])->saveOrFail();
+    for ($i = 0; $i < 4; $i++) {
+        modelFixture('ReviewReport');
+    }
     $dismissedReport = modelFixture('ReviewReport')['root'];
     $admin = User::factory()->admin()->create();
     $dismissedReport->forceFill([
@@ -232,7 +269,13 @@ test('alerts widget shows pending review reports', function () {
         ->actingAs($admin)
         ->test(AlertsWidget::class)
         ->assertCanSeeTableRecords([$pendingReport])
-        ->assertCanNotSeeTableRecords([$dismissedReport]);
+        ->assertCanNotSeeTableRecords([$olderReport, $dismissedReport])
+        ->assertSeeHtml('href="'.route('filament.admin.resources.review-reports.view', ['record' => $pendingReport]).'"')
+        ->call('setPage', 2, 'alertsPage')
+        ->assertCanSeeTableRecords([$olderReport])
+        ->assertCanNotSeeTableRecords([$pendingReport, $dismissedReport])
+        ->call('setPage', 1, 'alertsPage')
+        ->assertCanSeeTableRecords([$pendingReport]);
 });
 
 /**
@@ -364,12 +407,19 @@ test('alerts governance widget renders full-width widget wrapper and single-colu
         'created_at' => now(),
     ]);
 
-    $this->actingAs($admin)
+    $response = $this->actingAs($admin)
         ->get('/admin/admin-dashboard')
         ->assertOk()
         ->assertSee('fi-wi-widget')
         ->assertSee('alerts-governance')
         ->assertDontSee('md:grid-cols-2');
+
+    $document = new DOMDocument;
+    $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $alerts = new DOMXPath($document);
+    $alert = $alerts->query('//a[contains(@class, "admin-alert-card") and contains(., "auth.failed")]')->item(0);
+
+    expect($alert?->getAttribute('href'))->toBe(route('filament.admin.pages.system-audit-log'));
 });
 
 test('admin dashboard renders date, order status, and category filters above widgets', function () {

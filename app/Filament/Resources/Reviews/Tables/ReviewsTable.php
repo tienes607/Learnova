@@ -20,11 +20,17 @@ use Illuminate\Support\Facades\Gate;
 
 class ReviewsTable
 {
+    public const STATUS_LABELS = [
+        'published' => 'Hiển thị',
+        'hidden' => 'Đã ẩn',
+        'deleted' => 'Đã gỡ',
+    ];
+
     public static function configure(Table $table): Table
     {
         return $table
             ->stackedOnMobile()
-            ->extraAttributes(['class' => 'responsive-record-table'])
+            ->extraAttributes(['class' => 'responsive-record-table contain-layout'])
             ->columns([
                 TextColumn::make('id')
                     ->label('ID')
@@ -63,12 +69,7 @@ class ReviewsTable
                         'gray' => 'deleted',
                         'secondary' => fn (?string $state): bool => ! in_array($state, ['published', 'hidden', 'deleted']),
                     ])
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'published' => 'Hiển thị',
-                        'hidden' => 'Đã ẩn',
-                        'deleted' => 'Đã gỡ',
-                        default => $state,
-                    }),
+                    ->formatStateUsing(fn (string $state): string => self::STATUS_LABELS[$state] ?? $state),
 
                 BadgeColumn::make('deleted_at')
                     ->label('Vi phạm')
@@ -119,13 +120,10 @@ class ReviewsTable
                 SelectFilter::make('status')
                     ->label('Trạng thái')
                     ->placeholder('Tất cả trạng thái')
-                    ->options([
-                        'published' => 'Hiển thị',
-                        'hidden' => 'Đã ẩn',
-                        'deleted' => 'Đã gỡ',
-                    ]),
+                    ->options(self::STATUS_LABELS)
+                    ->visibleOn(ListCourseRatedReviews::class),
             ], layout: FiltersLayout::AboveContent)
-            ->filtersFormColumns(['md' => 2, 'xl' => 4])
+            ->filtersFormColumns(['md' => 2, 'xl' => 3])
             ->deferFilters(false)
             ->actions([
                 ActionGroup::make([

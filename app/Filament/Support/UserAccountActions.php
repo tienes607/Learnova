@@ -40,6 +40,10 @@ class UserAccountActions
             ->modalCancelActionLabel('Đóng')
             ->schema([
                 Tabs::make('Chi tiết')
+                    ->extraAlpineAttributes([
+                        'x-on:livewire:navigating.document' => '$el.dataset.historyTab = tab',
+                        'x-init' => 'if (getTabs().includes($el.dataset.historyTab)) tab = $el.dataset.historyTab',
+                    ])
                     ->contained(false)
                     ->dense()
                     ->tabs([
