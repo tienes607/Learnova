@@ -6,7 +6,9 @@ use App\Http\Requests\ReceiveVnpayNotificationRequest;
 use App\Models\EnrollmentGrant;
 use App\Models\Order;
 use App\Services\ApplyVnpayNotification;
+use App\Services\ReconcileVnpayPayments;
 use App\Services\VnpayCheckout;
+use App\Services\VnpayGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,7 +16,7 @@ use Illuminate\Http\Response;
 
 class OrderPaymentController extends Controller
 {
-    public function show(Order $order, VnpayCheckout $checkout): Response
+    public function show(Order $order, VnpayCheckout $checkout, VnpayGateway $gateway): Response
     {
         $order->expireIfDue(now());
 
@@ -28,8 +30,19 @@ class OrderPaymentController extends Controller
             'order' => $order,
             'paymentStatus' => $order->paymentStatusLabel(),
             'hasLearningAccess' => $hasLearningAccess,
+            'canCheck' => $order->status !== 'paid' && $order->latestPayment !== null && $gateway->canQuery($order->latestPayment),
             ...$checkout->paymentOptions($order),
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
+    }
+
+    public function check(Order $order, ReconcileVnpayPayments $reconciliation): RedirectResponse
+    {
+        $redirect = to_route('orders.payment.show', $order->order_number);
+        if ($order->status !== 'paid' && $order->latestPayment !== null && ! $reconciliation->check($order->latestPayment)) {
+            $redirect->with('payment_check', 'Chưa có kết quả mới từ VNPAY. Bạn có thể kiểm tra lại sau một phút.');
+        }
+
+        return $redirect;
     }
 
     public function store(Request $request, Order $order, VnpayCheckout $checkout): RedirectResponse

@@ -53,16 +53,16 @@
             'upcoming' => 'Chờ hiệu lực',
         ],
         default => [
-            'eligible' => 'Đủ điều kiện',
+            'eligible' => 'Qua thời gian chờ',
             'held' => 'Chờ đối soát',
             'pending' => 'Có tiền chờ chi',
-            'paid' => 'Đã chi trả',
+            'paid' => 'Có tiền đã chi',
             'disputed' => 'Đang tranh chấp',
         ],
     };
 
     $infoBannerText = match ($activeTab) {
-        'payouts' => 'Mỗi khoản chỉ được phân bổ một lần. Khi thay đổi bộ lọc, số tiền hiển thị theo đúng phạm vi được chọn.',
+        'payouts' => 'Khi lọc theo khóa học, bảng hiển thị phần tiền của khóa học đó. Mở chi tiết để xem tổng tiền của lệnh.',
         'adjustments' => 'Các bút toán điều chỉnh tham chiếu giao dịch gốc. Lịch sử thanh toán không bị xóa hoặc ghi đè.',
         default => 'Số dư = doanh thu được hưởng + điều chỉnh hợp lệ − đã chi trả. Các khoản đang đối soát hoặc đã phân bổ không được chi trả trùng.',
     };
@@ -214,12 +214,22 @@
                 <h2 class="font-heading text-lg font-bold text-ink">Điều kiện chi trả</h2>
                 <ul class="mt-3 flex flex-col gap-2 text-[13px] leading-5 text-ink">
                     <li class="flex items-start gap-2">
-                        <span class="text-success" aria-hidden="true">✓</span>
-                        <span>{{ $overview['payouts_blocked'] ? 'Tài khoản đang bị hạn chế chi trả' : 'Trạng thái chi trả đang hoạt động' }}</span>
+                        @if ($overview['payouts_blocked'] || ! $overview['can_receive_payouts'])
+                            <span class="text-warning" aria-hidden="true">!</span>
+                            <span>Tài khoản đang bị hạn chế chi trả</span>
+                        @else
+                            <span class="text-success" aria-hidden="true">✓</span>
+                            <span>Trạng thái chi trả đang hoạt động</span>
+                        @endif
                     </li>
                     <li class="flex items-start gap-2">
-                        <span class="{{ $hasSavedAccount ? 'text-success' : 'text-warning' }}" aria-hidden="true">{{ $hasSavedAccount ? '✓' : '!' }}</span>
-                        <span>{{ $hasSavedAccount ? 'Tài khoản nhận tiền đã thiết lập' : 'Chưa thiết lập tài khoản nhận tiền' }}</span>
+                        @if ($overview['demo_wallet_code'] !== null)
+                            <span class="text-success" aria-hidden="true">✓</span>
+                            <span>Ví demo đã kích hoạt</span>
+                        @else
+                            <span class="{{ $hasSavedAccount ? 'text-success' : 'text-warning' }}" aria-hidden="true">{{ $hasSavedAccount ? '✓' : '!' }}</span>
+                            <span>{{ $hasSavedAccount ? 'Tài khoản nhận tiền đã thiết lập' : 'Chưa thiết lập tài khoản nhận tiền' }}</span>
+                        @endif
                     </li>
                     <li class="flex items-start gap-2">
                         <span class="text-success" aria-hidden="true">✓</span>
@@ -237,13 +247,25 @@
                 @endif
             </div>
 
-            <div class="mt-4">
-                <a
-                    href="{{ route('instructor.courses.index') }}"
-                    class="inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-line bg-canvas px-4 text-xs font-semibold text-ink transition-colors hover:bg-tint hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                >
-                    {{ $hasSavedAccount ? 'Cập nhật tài khoản nhận tiền' : 'Thiết lập tài khoản nhận tiền' }}
-                </a>
+            <div class="mt-4 flex flex-col gap-3">
+                @if ($overview['sandbox'])
+                    <p class="text-xs leading-5 text-muted">Số dư thử nghiệm. Mọi khoản chi trả tại đây đều là giao dịch mô phỏng.</p>
+                    @if ($overview['can_receive_payouts'] && $overview['demo_wallet_code'] === null)
+                        <form method="post" action="{{ route('instructor.demo-wallet.activate') }}">
+                            @csrf
+                            <input type="hidden" name="return_to" value="payouts">
+                            <button type="submit" class="learnova-primary w-full">Kích hoạt ví demo</button>
+                        </form>
+                    @endif
+                @endif
+                @if ($overview['can_receive_payouts'])
+                    <a
+                        href="{{ route('instructor.courses.index') }}#instructor-revenue-heading"
+                        class="inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-line bg-canvas px-4 text-xs font-semibold text-ink transition-colors hover:bg-tint hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                    >
+                        {{ $hasSavedAccount ? 'Cập nhật tài khoản nhận tiền' : 'Thiết lập tài khoản nhận tiền' }}
+                    </a>
+                @endif
             </div>
         </section>
     </div>
@@ -299,11 +321,15 @@
                                     $splitBase = (string) BigDecimal::of($allocation->basis_amount)->minus($allocation->fee_before_split);
                                     $rateLabel = rtrim(rtrim(number_format((float) $allocation->instructor_rate * 100, 4, ',', '.'), '0'), ',').'%';
                                     $feeRuleLabel = RevenuePolicy::FEE_RULES[$allocation->policy?->fee_rule ?? ''] ?? null;
+                                    $earned = BigDecimal::of($allocation->instructor_amount)->plus($allocation->effective_delta ?? 0);
+                                    $paid = BigDecimal::of($allocation->paid_amount ?? 0);
                                     $statusState = match (true) {
                                         $allocation->disputed_at !== null => ['label' => 'Đang tranh chấp', 'class' => 'bg-danger-bg text-danger'],
-                                        (int) ($allocation->paid_amount ?? 0) > 0 => ['label' => 'Đã chi trả', 'class' => 'bg-success-bg text-success'],
+                                        $allocation->payment?->reconciliation_status === 'required' => ['label' => 'Chờ đối soát', 'class' => 'bg-warning-bg text-warning'],
                                         (int) ($allocation->pending_amount ?? 0) > 0 => ['label' => 'Chờ chi trả', 'class' => 'bg-warning-bg text-warning'],
-                                        $allocation->eligible_at->lte(now()) => ['label' => 'Đủ điều kiện', 'class' => 'bg-canvas text-ink border border-line'],
+                                        $paid->isPositive() && $paid->isLessThan($earned) => ['label' => 'Đã chi một phần', 'class' => 'bg-tint text-brand'],
+                                        $paid->isPositive() => ['label' => 'Đã chi trả', 'class' => 'bg-success-bg text-success'],
+                                        $allocation->eligible_at->lte(now()) => ['label' => 'Qua thời gian chờ', 'class' => 'bg-canvas text-ink border border-line'],
                                         default => ['label' => 'Chờ đối soát', 'class' => 'bg-warning-bg text-warning'],
                                     };
                                 @endphp
@@ -341,6 +367,15 @@
                                         <span class="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold {{ $statusState['class'] }}">
                                             {{ $statusState['label'] }}
                                         </span>
+                                        @if ($paid->isPositive())
+                                            <p class="mt-1 text-xs text-muted">Đã chi {{ $formatter->formatAmount((string) $paid) }}</p>
+                                        @endif
+                                        @if ($allocation->pending_amount !== null)
+                                            <p class="mt-1 text-xs text-muted">Đang giữ {{ $formatter->formatAmount($allocation->pending_amount) }}</p>
+                                        @endif
+                                        @if ($allocation->eligible_at->isFuture())
+                                            <p class="mt-1 text-xs text-muted">Hết hạn chờ {{ $allocation->eligible_at->timezone($timezone)->format('H:i d/m/Y') }}</p>
+                                        @endif
                                     </td>
                                 </tr>
                             @endforeach

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\PaymentNotification;
+use App\Models\Payout;
 use App\Models\User;
 use App\VnpayAcknowledgement;
 use Illuminate\Support\Facades\DB;
@@ -24,11 +25,10 @@ class ApplyVnpayNotification
     }
 
     /** @param array<string, string> $fields */
-    public function handleQuery(Payment $payment, array $fields): VnpayAcknowledgement
+    public function handleQuery(Payment|Payout $transaction, array $fields): VnpayAcknowledgement
     {
-        if ($payment->provider !== 'vnpay' || $payment->environment !== VnpayGateway::ENVIRONMENT
-            || $payment->merchant_account !== $this->gateway->merchantAccount()
-            || $payment->provider_order_id !== $fields['vnp_TxnRef']) {
+        $reference = $transaction instanceof Payout ? $transaction->vnpayReference() : $transaction->provider_order_id;
+        if (! $this->gateway->canQuery($transaction) || $reference !== $fields['vnp_TxnRef']) {
             return VnpayAcknowledgement::InvalidRequest;
         }
 
@@ -84,7 +84,7 @@ class ApplyVnpayNotification
                 || ! preg_match('/\A[0-9]{1,15}\z/', $fields['vnp_TransactionNo']))) {
                 return $this->reject($notification, VnpayAcknowledgement::InvalidRequest, 'Query did not confirm a payment result.');
             }
-            if (! $isQuery && preg_match('/\APAYOUT[0-9A-HJKMNP-TV-Z]{26}\z/', $fields['vnp_TxnRef'])) {
+            if (preg_match('/\APAYOUT[0-9A-HJKMNP-TV-Z]{26}\z/', $fields['vnp_TxnRef'])) {
                 $result = $this->payouts->handle($notification, $fields, $status);
                 if (! in_array($result, [VnpayAcknowledgement::Confirmed, VnpayAcknowledgement::AlreadyConfirmed], true)) {
                     return $this->reject($notification, $result, 'Payout: '.$result->name);

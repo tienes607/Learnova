@@ -82,6 +82,8 @@ Route::get('/orders/{order:order_number}/payment', [OrderPaymentController::clas
     ->can('viewPayment', 'order')->name('orders.payment.show');
 Route::post('/orders/{order:order_number}/payments/vnpay', [OrderPaymentController::class, 'store'])
     ->can('viewPayment', 'order')->name('orders.payment.vnpay');
+Route::post('/orders/{order:order_number}/payments/vnpay/check', [OrderPaymentController::class, 'check'])
+    ->can('viewPayment', 'order')->name('orders.payment.check');
 Route::get('/payments/vnpay/ipn', [OrderPaymentController::class, 'receiveNotification'])
     ->name('payments.vnpay.ipn');
 

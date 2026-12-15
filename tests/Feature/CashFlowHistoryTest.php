@@ -130,6 +130,23 @@ test('allocation history separates partial paid and pending amounts and releases
         ->assertMountedActionModalSee('Ngân hàng từ chối');
 });
 
+test('both instructor histories separate real transfers from sandbox earnings and receipts', function (): void {
+    config(['course-basic.enabled' => true]);
+    $own = cashFlowHistoryFixture('SANDBOX');
+    $real = cashFlowHistoryFixture('REAL', instructor: $own['Instructor']);
+    $real['Payment']->forceFill(['environment' => 'production'])->saveOrFail();
+    $real['Payout']->forceFill(['environment' => 'production'])->saveOrFail();
+
+    $this->actingAs($own['Instructor'])->get(route('filament.instructor.pages.instructor-cash-flow-history'))
+        ->assertSee('VNPAY-SANDBOX')->assertSee('Điều chỉnh SANDBOX')->assertSee('PAY-SANDBOX')
+        ->assertDontSee('VNPAY-REAL')->assertDontSee('Điều chỉnh REAL')->assertDontSee('PAY-REAL');
+    $this->get(route('instructor.payouts.index', ['tab' => 'adjustments']))
+        ->assertSee('Điều chỉnh SANDBOX')->assertDontSee('Điều chỉnh REAL');
+    $this->get(route('instructor.payouts.index', ['status' => 'pending']))
+        ->assertSee('Đang giữ 2 ₫')->assertDontSee('VNPAY-REAL');
+    $this->get(route('instructor.payouts.evidence.download', $real['Payout']))->assertForbidden();
+});
+
 test('instructors can only see their own cash flow and cannot open another payout', function (): void {
     $own = cashFlowHistoryFixture('OWN');
     $other = cashFlowHistoryFixture('OTHER');

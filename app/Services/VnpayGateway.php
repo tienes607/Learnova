@@ -36,7 +36,8 @@ class VnpayGateway
 
     public function hasCredentials(): bool
     {
-        return preg_match('/\A[A-Za-z0-9]{8}\z/', $this->merchantAccount()) === 1
+        return Payment::usesSandbox()
+            && preg_match('/\A[A-Za-z0-9]{8}\z/', $this->merchantAccount()) === 1
             && filled(config('services.vnpay.hash_secret'));
     }
 
@@ -50,6 +51,11 @@ class VnpayGateway
             && ! isset($url['user']) && ! isset($url['pass']) && ! isset($url['query']) && ! isset($url['fragment']);
     }
 
+    public function ipnUrl(): ?string
+    {
+        return $this->canCreatePayment() ? $this->callbackBaseUrl().route('payments.vnpay.ipn', absolute: false) : null;
+    }
+
     public function createPayment(Order $order, Payment $payment, string $ipAddress): string
     {
         return $this->checkoutUrl($payment->merchant_account, $payment->amount, $payment->provider_order_id,
@@ -59,7 +65,7 @@ class VnpayGateway
 
     public function createPayoutPayment(Payout $payout, string $ipAddress): string
     {
-        return $this->checkoutUrl($payout->channel_account, $payout->amount, str_replace('-', '', $payout->payout_number),
+        return $this->checkoutUrl($payout->channel_account, $payout->amount, $payout->vnpayReference(),
             'Chi tra demo giang vien '.$payout->getKey(), route('filament.admin.resources.revenue.payouts.view', $payout, absolute: false),
             $ipAddress, $payout->approved_at->addHour());
     }
@@ -101,16 +107,37 @@ class VnpayGateway
         return hash_equals($this->signature($this->canonicalQuery($fields)), strtolower($signature));
     }
 
-    /** @return array<string, string>|null */
-    public function queryPayment(Payment $payment): ?array
+    public function canQuery(Payment|Payout $transaction): bool
     {
-        if (! $this->isHostedPaymentUrl($payment->pay_url ?? '')) {
+        if (! $this->hasCredentials() || $transaction->environment !== self::ENVIRONMENT) {
+            return false;
+        }
+
+        if ($transaction instanceof Payout) {
+            return $transaction->method === Payout::VNPAY_SANDBOX && $transaction->approved_at !== null
+                && in_array($transaction->status, ['processing', 'unknown'], true)
+                && $transaction->channel_account === $this->merchantAccount()
+                && $this->isHostedPaymentUrl((string) $transaction->vnpay_checkout_url);
+        }
+
+        return $transaction->provider === 'vnpay' && $transaction->merchant_account === $this->merchantAccount()
+            && in_array($transaction->status, ['pending', 'processing', 'unknown'], true)
+            && $transaction->reconciliation_status !== 'resolved' && $this->isHostedPaymentUrl((string) $transaction->pay_url);
+    }
+
+    /** @return array<string, string>|null */
+    public function queryPayment(Payment|Payout $transaction): ?array
+    {
+        if (! $this->canQuery($transaction)) {
             return null;
         }
 
-        parse_str((string) parse_url($payment->pay_url, PHP_URL_QUERY), $checkout);
+        $url = $transaction instanceof Payout ? $transaction->vnpay_checkout_url : $transaction->pay_url;
+        $reference = $transaction instanceof Payout ? $transaction->vnpayReference() : $transaction->provider_order_id;
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $checkout);
         $transactionDate = $checkout['vnp_CreateDate'] ?? null;
-        if (! is_string($transactionDate) || $this->paymentDate($transactionDate) === null) {
+        if (! is_string($transactionDate) || $this->paymentDate($transactionDate) === null
+            || ($checkout['vnp_TxnRef'] ?? null) !== $reference || ($checkout['vnp_TmnCode'] ?? null) !== $this->merchantAccount()) {
             return null;
         }
 
@@ -118,12 +145,12 @@ class VnpayGateway
             'vnp_RequestId' => (string) Str::ulid(),
             'vnp_Version' => '2.1.0',
             'vnp_Command' => 'querydr',
-            'vnp_TmnCode' => $payment->merchant_account,
-            'vnp_TxnRef' => $payment->provider_order_id,
+            'vnp_TmnCode' => $this->merchantAccount(),
+            'vnp_TxnRef' => $reference,
             'vnp_TransactionDate' => $transactionDate,
             'vnp_CreateDate' => now(self::TIMEZONE)->format('YmdHis'),
             'vnp_IpAddr' => (string) config('services.vnpay.query_ip_address'),
-            'vnp_OrderInfo' => 'Tra cuu giao dich '.$payment->provider_order_id,
+            'vnp_OrderInfo' => 'Tra cuu giao dich '.$reference,
         ];
         $fields['vnp_SecureHash'] = $this->signature(implode('|', $fields));
 
@@ -199,6 +226,14 @@ class VnpayGateway
 
     private function callbackBaseUrl(): string
     {
-        return rtrim((string) (config('services.vnpay.callback_base_url') ?: config('app.url')), '/');
+        $callback = config('services.vnpay.callback_base_url');
+        $appUrl = (string) config('app.url');
+        $domain = (string) config('services.vnpay.railway_public_domain');
+        if (blank($callback) && ! str_starts_with($appUrl, 'https://')
+            && filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
+            return 'https://'.$domain;
+        }
+
+        return rtrim((string) ($callback ?: $appUrl), '/');
     }
 }

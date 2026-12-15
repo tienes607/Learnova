@@ -32,7 +32,8 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
             ->description('Mỗi dòng là một giao dịch. Số tiền chờ chi và đã chi được tính theo trạng thái hiện tại của các lệnh chi trả.')
             ->queryStringIdentifier('revenueAllocations')
             ->query(fn (): Builder => $this->filterDateRange(RevenueAllocation::query(), 'recognized_at')
-                ->when($instructorId, fn (Builder $query): Builder => $query->where('instructor_id', $instructorId))
+                ->when($instructorId, fn (Builder $query): Builder => $query->where('instructor_id', $instructorId)
+                    ->whereRelation('payment', 'environment', Payment::revenueEnvironment()))
                 ->when($this->courseId(), fn (Builder $query, int $courseId): Builder => $query->whereHas(
                     'payment.order', fn (Builder $orders): Builder => $orders->where('course_id', $courseId),
                 ))

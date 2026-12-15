@@ -9,6 +9,8 @@ use App\Filament\Support\DownloadPayoutEvidenceAction;
 use App\Models\Payout;
 use App\Services\InstructorRevenueSummary;
 use App\Services\ManageInstructorPayouts;
+use App\Services\ReconcileVnpayPayments;
+use App\Services\VnpayGateway;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
@@ -35,12 +37,15 @@ class ViewPayout extends ViewRecord
                 ->authorize('confirm')
                 ->visible(fn (Payout $record): bool => $record->canStartBankTransfer() && $record->hasRegisteredDestination())
                 ->requiresConfirmation()
-                ->modalDescription('Kiểm tra sao kê trước. Nếu đã chuyển hoặc chưa rõ kết quả, hãy chọn Đối soát ngân hàng. Chỉ chuyển tiền tại ngân hàng sau khi Learnova ghi nhận bước này.')
+                ->modalDescription(fn (Payout $record): string => $record->environment === 'sandbox'
+                    ? 'Đây là lệnh thử nghiệm. Chỉ mô phỏng thao tác chuyển khoản, không chuyển tiền thật.'
+                    : 'Kiểm tra sao kê trước. Nếu đã chuyển hoặc chưa rõ kết quả, hãy chọn Đối soát ngân hàng. Chỉ chuyển tiền tại ngân hàng sau khi Learnova ghi nhận bước này.')
                 ->modalSubmitActionLabel('Ghi nhận bắt đầu')
                 ->action(fn (Action $action, Payout $record, ManageInstructorPayouts $payouts) => $this->runPayoutAction(
                     $action,
                     fn () => $payouts->startBankTransfer(auth()->user(), $record),
-                    'Đã ghi nhận bắt đầu. Khi chuyển tại ngân hàng, dùng mã chi trả làm nội dung chuyển khoản.',
+                    $record->environment === 'sandbox' ? 'Đã bắt đầu mô phỏng chuyển khoản.'
+                        : 'Đã ghi nhận bắt đầu. Khi chuyển tại ngân hàng, dùng mã chi trả làm nội dung chuyển khoản.',
                 )),
             Action::make('request_bank_reconciliation')
                 ->label('Đối soát ngân hàng')
@@ -66,6 +71,23 @@ class ViewPayout extends ViewRecord
                     fn () => $payouts->sendConfirmationCode(auth()->user(), $record),
                     'Đã gửi mã xác nhận qua email.',
                 )),
+            Action::make('check_vnpay')
+                ->label('Kiểm tra kết quả với VNPAY')
+                ->icon(Heroicon::OutlinedArrowPath)
+                ->authorize('confirm')
+                ->visible(fn (Payout $record, VnpayGateway $gateway): bool => $gateway->canQuery($record))
+                ->action(function (Payout $record, ReconcileVnpayPayments $reconciliation): void {
+                    $reconciliation->check($record);
+                    $record->refresh();
+                    if ($record->isOpen()) {
+                        Notification::make()->warning()->title('Chưa thể xác nhận chi trả. Số tiền vẫn được giữ.')
+                            ->body('Bạn có thể kiểm tra lại sau một phút.')->send();
+                    } elseif ($record->status === 'succeeded') {
+                        Notification::make()->success()->title('Đã xác nhận chi trả vào ví demo.')->send();
+                    } else {
+                        Notification::make()->danger()->title('Giao dịch không thành công.')->send();
+                    }
+                }),
             Action::make('pay_vnpay')
                 ->label(fn (Payout $record): string => $record->approved_at ? 'Tiếp tục thanh toán VNPAY' : 'Thanh toán qua VNPAY')
                 ->icon(Heroicon::OutlinedCreditCard)
@@ -171,6 +193,8 @@ class ViewPayout extends ViewRecord
                         ->visible(fn (Payout $record): bool => $record->method === Payout::MANUAL_BANK_TRANSFER && $record->isOpen())
                         ->state(fn (Payout $record): string => match (true) {
                             $record->status === 'unknown' => 'Không chuyển tiền lần nữa. Nếu ngân hàng chưa xác nhận kết quả cuối cùng, giữ nguyên lệnh. Chỉ người tạo lệnh được ghi nhận kết quả đối soát.',
+                            $record->environment === 'sandbox' && $record->status === 'requested' => 'Đây là lệnh thử nghiệm. Chỉ dùng biên nhận mô phỏng, không chuyển tiền thật.',
+                            $record->environment === 'sandbox' => 'Không chuyển tiền lần nữa. Lệnh thử nghiệm vẫn giữ số dư cho đến khi người tạo xác nhận kết quả mô phỏng.',
                             $record->canStartBankTransfer() && $record->hasRegisteredDestination() => 'Chỉ người tạo lệnh được thao tác. Kiểm tra sao kê và chọn Bắt đầu chuyển khoản trước khi chuyển tại ngân hàng. Nếu có thể đã chuyển, chọn Đối soát ngân hàng.',
                             default => 'Không chuyển tiền lần nữa. Learnova vẫn giữ số tiền này. Người tạo lệnh cần kiểm tra sao kê, xác nhận nếu đã chi hoặc chọn Đối soát ngân hàng nếu chưa rõ kết quả.',
                         })

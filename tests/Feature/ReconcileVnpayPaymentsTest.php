@@ -1,14 +1,20 @@
 <?php
 
 use App\Filament\Pages\VnpayPayments;
+use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Filament\Support\PaymentDisplayStatus;
 use App\Models\Payment;
+use App\Models\Payout;
 use App\Models\User;
+use App\Services\InstructorPayoutAccount;
+use App\Services\InstructorRevenueSummary;
+use App\Services\ManageInstructorPayouts;
 use App\Services\PublishRevenuePolicy;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../Support/VnpayPurchase.php';
@@ -48,6 +54,91 @@ function vnpayQueryResponse(Payment $payment, array $overrides = []): array
 
     return [...$fields, 'vnp_SecureHash' => hash_hmac('sha512', implode('|', $fields), 'test-secret-key')];
 }
+
+test('only the buyer can request a signed status check without starting a second charge', function (): void {
+    $order = vnpayOrder();
+    $this->actingAs($order->buyer)->post(route('orders.payment.vnpay', $order->order_number))->assertStatus(303);
+    $payment = $order->payments()->sole();
+    $check = route('orders.payment.check', $order->order_number);
+    $status = route('orders.payment.show', $order->order_number);
+    $success = vnpayQueryResponse($payment);
+    Http::fake(['https://sandbox.vnpayment.vn/merchant_webapi/api/transaction' => Http::sequence()
+        ->push([...$success, 'vnp_SecureHash' => str_repeat('0', 128)])->push($success)]);
+    $this->get($status)->assertSee($check)->assertSee('Tiếp tục phiên VNPAY');
+    $this->actingAs(User::factory()->create())->post($check)->assertNotFound();
+    Http::assertNothingSent();
+
+    $this->actingAs($order->buyer)->post($check, ['vnp_ResponseCode' => '00'])->assertRedirect($status);
+    $this->post($check)->assertRedirect($status);
+    Http::assertSentCount(1);
+    expect($order->refresh()->status)->toBe('pending');
+    $this->assertDatabaseMissing('enrollment_grants', ['payment_id' => $payment->id]);
+
+    $this->travel(61)->seconds();
+    $this->post($check)->assertRedirect($status);
+    $this->get($status)->assertSee('Vào học ngay')->assertDontSee($check);
+    $this->post($check)->assertRedirect($status);
+    Http::assertSentCount(2);
+    expect($order->payments()->sole()->verification_source)->toBe('query');
+});
+
+test('a payout stays reserved until a verified query confirms its final result', function (
+    string $transactionStatus, string $ipnCode, string $payoutStatus, int $balance, string $available
+): void {
+    $admin = User::factory()->admin()->create();
+    app(PublishRevenuePolicy::class)->publish($admin, [
+        'effective_from' => '2050-03-01 00:00:00', 'instructor_share_pct' => 70, 'waiting_period_days' => 0,
+    ]);
+    $order = vnpayOrder();
+    $payment = vnpayAttempt($order);
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertJsonPath('RspCode', '00');
+    $wallet = app(InstructorPayoutAccount::class)->activateDemoWallet($order->instructor);
+    $payouts = app(ManageInstructorPayouts::class);
+    $payout = $payouts->create($admin, $order->instructor, [
+        'request_key' => (string) Str::uuid(), 'amount' => '5000', 'channel_account' => Payout::VNPAY_SANDBOX,
+    ]);
+    $payouts->startVnpay($admin, $payout, '127.0.0.1');
+    $fields = [
+        'vnp_TxnRef' => str_replace('-', '', $payout->payout_number), 'vnp_TransactionNo' => '12345678',
+        'vnp_Amount' => '500000', 'vnp_OrderInfo' => 'Chi tra demo giang vien '.$payout->id,
+        'vnp_TransactionStatus' => $transactionStatus,
+    ];
+    $result = vnpayQueryResponse($payment, $fields);
+    Http::fake(['https://sandbox.vnpayment.vn/merchant_webapi/api/transaction' => Http::sequence()
+        ->push(vnpayQueryResponse($payment, [...$fields, 'vnp_Amount' => '100']))
+        ->push([...$result, 'vnp_SecureHash' => str_repeat('0', 128)])
+        ->push($result)]);
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ViewPayout::class, ['record' => $payout->id])
+        ->assertActionHidden('check_vnpay');
+    $page = Livewire::actingAs($admin)->test(ViewPayout::class, ['record' => $payout->id]);
+    $page->callAction('check_vnpay')->callAction('check_vnpay');
+    Http::assertSentCount(1);
+    $this->travel(61)->seconds();
+    $page->callAction('check_vnpay');
+    expect($payout->refresh()->status)->toBe('processing');
+    expect(app(InstructorRevenueSummary::class)->calculate($order->instructor)['pending_payout'])->toBe('5000');
+    expect((int) $wallet->balance())->toBe(0);
+
+    $this->travel(2)->minutes();
+    $this->artisan('payments:vnpay-reconcile')->assertSuccessful();
+    $this->artisan('payments:vnpay-reconcile')->assertSuccessful();
+    Http::assertSentCount(3);
+    Http::assertSent(fn (Request $request): bool => $request['vnp_TxnRef'] === $fields['vnp_TxnRef']
+        && $request['vnp_TransactionDate'] === '20500301080000');
+    $this->assertDatabaseHas('payment_notifications', [
+        'payout_id' => $payout->id, 'payment_id' => null, 'source' => 'query', 'processing_status' => 'applied',
+    ]);
+    $ipn = vnpayIpn($payment, [...$fields, 'vnp_ResponseCode' => $ipnCode]);
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '02');
+    expect($payout->refresh()->status)->toBe($payoutStatus);
+    expect((int) $wallet->balance())->toBe($balance);
+    expect(app(InstructorRevenueSummary::class)->calculate($order->instructor))
+        ->toMatchArray(['available' => $available, 'pending_payout' => '0']);
+})->with([
+    'success credits the wallet only once' => ['00', '00', 'succeeded', 5000, '344304'],
+    'failure releases the reservation without crediting the wallet' => ['02', '24', 'failed', 0, '349304'],
+]);
 
 test('scheduled VNPAY queries settle a purchase even when the buyer never returns and a late IPN is idempotent', function (): void {
     $admin = User::factory()->admin()->create();

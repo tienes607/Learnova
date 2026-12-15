@@ -15,6 +15,7 @@ use Brick\Math\BigInteger;
 use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
@@ -59,7 +60,7 @@ class RevenueHistoryController extends Controller
             ->get(['id', 'title']);
 
         $summary = $this->revenueSummary->calculate($instructor);
-        $demoWallet = app()->isProduction() ? null : $instructor->demoWallet()->first();
+        $demoWallet = Payment::usesSandbox() ? $instructor->demoWallet()->first() : null;
 
         $pendingBalance = null;
         if (! $summary['requires_review']) {
@@ -70,6 +71,7 @@ class RevenueHistoryController extends Controller
         }
 
         $overview = [
+            'sandbox' => Payment::usesSandbox(),
             'requires_review' => $summary['requires_review'],
             'payouts_blocked' => $summary['payouts_blocked'],
             'can_receive_payouts' => $instructor->hasPermission('payouts.receive'),
@@ -89,7 +91,8 @@ class RevenueHistoryController extends Controller
 
         if ($activeTab === 'allocations') {
             $allocationsQuery = CashFlowHistoryFilters::applyDateRange(
-                RevenueAllocation::query()->where('instructor_id', $instructor->id),
+                RevenueAllocation::query()->where('instructor_id', $instructor->id)
+                    ->whereRelation('payment', 'environment', Payment::revenueEnvironment()),
                 'recognized_at',
                 $dateFilters,
             )
@@ -101,15 +104,19 @@ class RevenueHistoryController extends Controller
                     'pending' => $query->whereHas('payoutItems', $this->payoutItemsWithStatuses(Payout::OPEN_STATUSES)),
                     'paid' => $query->whereHas('payoutItems', $this->payoutItemsWithStatuses(['succeeded'])),
                     'disputed' => $query->whereNotNull('disputed_at'),
-                    'eligible' => $query->whereNull('disputed_at')->where('eligible_at', '<=', now()),
-                    'held' => $query->whereNull('disputed_at')->where('eligible_at', '>', now()),
+                    'eligible' => $query->whereNull('disputed_at')->where('eligible_at', '<=', now())
+                        ->whereRelation('payment', 'reconciliation_status', '!=', 'required'),
+                    'held' => $query->whereNull('disputed_at')->where(fn (Builder $held): Builder => $held
+                        ->where('eligible_at', '>', now())->orWhereRelation('payment', 'reconciliation_status', 'required')),
                     default => $query,
                 })
                 ->withSum(['payoutItems as pending_amount' => $this->payoutItemsWithStatuses(Payout::OPEN_STATUSES)], 'amount')
                 ->withSum(['payoutItems as paid_amount' => $this->payoutItemsWithStatuses(['succeeded'])], 'amount')
+                ->withSum(['adjustments as effective_delta' => fn (Builder $query): Builder => $query
+                    ->where('effective_at', '<=', now()->format('Y-m-d H:i:s.u'))], 'instructor_delta')
                 ->with([
                     'policy:id,fee_rule',
-                    'payment:id,order_id,provider_transaction_id,environment',
+                    'payment:id,order_id,provider_transaction_id,environment,reconciliation_status',
                     'payment.order:id,course_title,order_number',
                 ])
                 ->orderByDesc('recognized_at');
@@ -124,7 +131,7 @@ class RevenueHistoryController extends Controller
                 ));
 
             $payoutsQuery = CashFlowHistoryFilters::applyDateRange(
-                Payout::query()->where('instructor_id', $instructor->id),
+                Payout::query()->where('instructor_id', $instructor->id)->where('environment', Payment::revenueEnvironment()),
                 'created_at',
                 $dateFilters,
             )
@@ -144,7 +151,7 @@ class RevenueHistoryController extends Controller
                 ->with([
                     'creator:id,name',
                     'confirmer:id,name',
-                    'items' => fn ($items) => $filterItems($items)->with([
+                    'items' => fn (HasMany $items): Builder => $filterItems($items->getQuery())->with([
                         'allocation:id,payment_id',
                         'allocation.payment:id,order_id,provider_transaction_id',
                         'allocation.payment.order:id,course_title,order_number',
@@ -157,7 +164,8 @@ class RevenueHistoryController extends Controller
             $adjustmentsQuery = CashFlowHistoryFilters::applyDateRange(
                 FinancialAdjustment::query()->whereHas(
                     'allocation',
-                    fn (Builder $allocs): Builder => $allocs->where('instructor_id', $instructor->id),
+                    fn (Builder $allocs): Builder => $allocs->where('instructor_id', $instructor->id)
+                        ->whereRelation('payment', 'environment', Payment::revenueEnvironment()),
                 ),
                 'effective_at',
                 $dateFilters,

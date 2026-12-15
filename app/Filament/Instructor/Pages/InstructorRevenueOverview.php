@@ -4,6 +4,7 @@ namespace App\Filament\Instructor\Pages;
 
 use App\Filament\Instructor\Widgets\InstructorRevenueSummaryWidget;
 use App\Models\Course;
+use App\Models\Payment;
 use App\Models\User;
 use App\Services\InstructorPayoutAccount;
 use App\Services\InstructorRevenueSummary;
@@ -53,7 +54,7 @@ class InstructorRevenueOverview extends Dashboard
         return [
             Action::make('activate_demo_wallet')
                 ->label('Kích hoạt ví demo')
-                ->visible(fn (): bool => ! app()->isProduction() && auth()->user()->hasPermission('payouts.receive') && auth()->user()->demoWallet === null)
+                ->visible(fn (): bool => Payment::usesSandbox() && auth()->user()->hasPermission('payouts.receive') && auth()->user()->demoWallet === null)
                 ->modalHeading('Kích hoạt ví demo Learnova')
                 ->modalDescription('Ví này nhận tiền mô phỏng khi Learnova chi trả doanh thu trong môi trường thử nghiệm.')
                 ->requiresConfirmation()
@@ -82,7 +83,7 @@ class InstructorRevenueOverview extends Dashboard
 
     public function getSubheading(): ?string
     {
-        $wallet = app()->isProduction() ? null : auth()->user()->demoWallet;
+        $wallet = Payment::usesSandbox() ? auth()->user()->demoWallet : null;
 
         return $wallet === null ? $this->subheading
             : 'Ví demo '.$wallet->code.' · Số dư mô phỏng '.app(InstructorRevenueSummary::class)->formatAmount($wallet->balance());

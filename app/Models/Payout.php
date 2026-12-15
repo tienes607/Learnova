@@ -119,6 +119,11 @@ class Payout extends Model
         return in_array($this->method, [self::DEMO_WALLET, self::VNPAY_SANDBOX], true);
     }
 
+    public function vnpayReference(): string
+    {
+        return str_replace('-', '', $this->payout_number);
+    }
+
     public function canCancel(): bool
     {
         return $this->paysDemoWallet() && $this->isOpen() && ($this->method !== self::VNPAY_SANDBOX || $this->approved_at === null

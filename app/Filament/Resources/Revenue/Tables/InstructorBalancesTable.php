@@ -38,9 +38,9 @@ class InstructorBalancesTable
                 TextColumn::make('name')->label('Họ và tên')->searchable()->sortable(),
                 TextColumn::make('email')->label('Email')->searchable()->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('recipient')->label('Tài khoản nhận tiền')
-                    ->state(function (User $record): ?string {
+                    ->state(function (User $record) use ($summary): ?string {
                         $account = $record->payout_account;
-                        if (! app()->isProduction() && $record->demoWallet !== null) {
+                        if ($summary->environment() === 'sandbox' && $record->demoWallet !== null) {
                             return 'Ví demo '.$record->demoWallet->code;
                         }
 

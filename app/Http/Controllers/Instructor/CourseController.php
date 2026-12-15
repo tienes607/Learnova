@@ -64,14 +64,15 @@ class CourseController extends Controller
 
         if ($canViewRevenue) {
             $summary = $this->revenueSummary->calculate($instructor);
-            $demoWallet = app()->isProduction() ? null : $instructor->demoWallet()->first();
+            $sandbox = $this->revenueSummary->environment() === 'sandbox';
+            $demoWallet = $sandbox ? $instructor->demoWallet()->first() : null;
 
             $revenueOverview = [
                 'visible' => true,
                 'requires_review' => $summary['requires_review'],
                 'payouts_blocked' => $summary['payouts_blocked'],
                 'can_receive_payouts' => $canReceivePayouts,
-                'can_activate_demo_wallet' => ! app()->isProduction() && $canReceivePayouts && $demoWallet === null,
+                'can_activate_demo_wallet' => $sandbox && $canReceivePayouts && $demoWallet === null,
                 'demo_wallet_code' => $demoWallet?->code,
                 'demo_wallet_balance' => $demoWallet !== null ? $this->revenueSummary->formatAmount($demoWallet->balance()) : null,
                 'payout_account' => Arr::only($instructor->payout_account ?? [], ['bank_name', 'account_number', 'account_holder']),

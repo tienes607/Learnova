@@ -13,9 +13,12 @@ use App\Filament\Widgets\TopRevenueCoursesWidget;
 use App\Models\Course;
 use App\Models\CourseRevision;
 use App\Models\DemoWallet;
+use App\Models\Payout;
 use App\Models\User;
 use App\Notifications\PayoutConfirmationCode;
 use App\Services\InstructorPayoutAccount;
+use App\Services\InstructorRevenueSummary;
+use App\Services\ManageInstructorPayouts;
 use App\Services\PublishRevenuePolicy;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -37,6 +40,73 @@ beforeEach(function (): void {
         'services.vnpay.hash_secret' => 'test-secret-key',
         'services.vnpay.callback_base_url' => 'https://learnova.example.test',
     ]);
+});
+
+test('an explicitly enabled Railway sandbox carries a signed purchase through to the instructor wallet', function (): void {
+    $this->app->detectEnvironment(fn (): string => 'production');
+    config([
+        'app.url' => 'http://localhost',
+        'services.vnpay.callback_base_url' => '',
+        'services.vnpay.railway_public_domain' => 'learnova.up.railway.app',
+        'services.vnpay.allow_sandbox_in_production' => true,
+        'course-basic.enabled' => true,
+    ]);
+    $admin = User::factory()->admin()->create();
+    app(PublishRevenuePolicy::class)->publish($admin, [
+        'effective_from' => '2050-03-01 00:00:00', 'instructor_share_pct' => 70, 'waiting_period_days' => 0,
+    ]);
+    $order = vnpayOrder();
+    $instructor = $order->instructor;
+    $this->actingAs($order->buyer)->withSession(['_token' => 'csrf'])
+        ->post(route('orders.payment.vnpay', $order->order_number), ['_token' => 'csrf'])->assertStatus(303);
+    $payment = $order->payments()->sole();
+    parse_str(parse_url($payment->pay_url, PHP_URL_QUERY), $checkout);
+    expect($checkout['vnp_ReturnUrl'])->toBe('https://learnova.up.railway.app/orders/'.$order->order_number.'/payment');
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertJsonPath('RspCode', '00');
+    $this->get(route('orders.payment.show', $order->order_number))->assertSee('Vào học ngay');
+
+    $this->actingAs($instructor)->get(route('instructor.payouts.index'))
+        ->assertSee('Kích hoạt ví demo')->assertSee('349.304 ₫');
+    $this->withSession(['_token' => 'csrf'])->post(route('instructor.demo-wallet.activate'), ['_token' => 'csrf'])
+        ->assertSessionHas('status', 'Đã kích hoạt ví demo.');
+    $service = app(ManageInstructorPayouts::class);
+    $payout = $service->create($admin, $instructor, [
+        'request_key' => (string) Str::uuid(), 'amount' => '5000', 'channel_account' => Payout::VNPAY_SANDBOX,
+    ]);
+    $service->startVnpay($admin, $payout, '127.0.0.1');
+    $ipn = vnpayIpn($payment, [
+        'vnp_TxnRef' => str_replace('-', '', $payout->payout_number),
+        'vnp_Amount' => '500000', 'vnp_TransactionNo' => '987654321', 'vnp_OrderInfo' => 'Chi tra demo giang vien '.$payout->id,
+    ]);
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '00');
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '02');
+
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor))
+        ->toMatchArray(['earned' => '349304', 'paid' => '5000', 'available' => '344304', 'pending_payout' => '0']);
+    $this->get(route('instructor.payouts.index', ['tab' => 'payouts', 'course_id' => $order->course_id]))
+        ->assertSee($payout->payout_number)->assertSee('5.000 ₫')->assertSee($payment->refresh()->provider_transaction_id);
+    $this->get(route('instructor.payouts.index'))->assertSee('Đã chi một phần')->assertSee($order->order_number);
+    $this->actingAs($admin)->get(VnpayPayments::getUrl(panel: 'admin'))
+        ->assertSee('https://learnova.up.railway.app/payments/vnpay/ipn')->assertDontSee('test-secret-key');
+
+    config(['services.vnpay.allow_sandbox_in_production' => false]);
+    $this->actingAs($instructor)->get(route('instructor.payouts.index', ['tab' => 'payouts']))
+        ->assertSee('Chưa có lệnh chi trả.')->assertDontSee($payout->payout_number)->assertDontSee('Ví demo');
+    $this->get(route('instructor.payouts.index'))->assertSee('Chưa có khoản doanh thu được chia.')->assertDontSee($order->order_number);
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor))
+        ->toMatchArray(['earned' => '0', 'paid' => '0', 'available' => '0']);
+});
+
+test('production never grants course access through an unconfigured sandbox', function (): void {
+    $this->app->detectEnvironment(fn (): string => 'production');
+    $order = vnpayOrder();
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))
+        ->assertDontSee('Thanh toán bằng VNPAY');
+    $payment = vnpayAttempt($order);
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertJsonPath('RspCode', '99');
+
+    expect($order->refresh()->status)->toBe('pending');
+    $this->assertDatabaseMissing('enrollment_grants', ['payment_id' => $payment->id]);
 });
 
 test('a late success on the first attempt cannot double count a purchase settled by a retry', function (): void {

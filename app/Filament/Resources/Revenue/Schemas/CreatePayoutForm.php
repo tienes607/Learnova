@@ -30,9 +30,11 @@ class CreatePayoutForm
             ] + ($recipient ? $sourceAccounts : []);
         }
         $useWallet = fn (Get $get): bool => in_array($get('channel_account'), [DemoWallet::PLATFORM, Payout::VNPAY_SANDBOX], true);
-        $bankHint = $sourceAccounts === []
-            ? 'Chưa có tài khoản chuyển tiền. Hãy cấu hình tài khoản nguồn cho môi trường này.'
-            : 'Tạo lệnh sẽ giữ số dư. Mở chi tiết và bấm Bắt đầu chuyển khoản trước khi chuyển tại ngân hàng.';
+        $bankHint = match (true) {
+            $sourceAccounts === [] => 'Chưa có tài khoản chuyển tiền. Hãy cấu hình tài khoản nguồn cho môi trường này.',
+            $summary->environment() === 'sandbox' => 'Đây là lệnh thử nghiệm. Chỉ dùng thông tin và biên nhận mô phỏng, không chuyển tiền thật.',
+            default => 'Tạo lệnh sẽ giữ số dư. Mở chi tiết và bấm Bắt đầu chuyển khoản trước khi chuyển tại ngân hàng.',
+        };
 
         return $schema->columns(2)->components([
             Hidden::make('request_key')->default(fn (): string => (string) Str::uuid())->required()->rules(['uuid']),

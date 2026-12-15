@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Payment;
 use App\Models\PaymentNotification;
 use App\Models\Payout;
 use App\VnpayAcknowledgement;
@@ -18,7 +19,7 @@ class ApplyVnpayPayout
             ->where('channel_account', $fields['vnp_TmnCode'])
             ->where('payout_number', 'PAYOUT-'.substr($fields['vnp_TxnRef'], strlen('PAYOUT')))
             ->lockForUpdate()->first();
-        if (app()->isProduction() || $payout === null) {
+        if (! Payment::usesSandbox() || $payout === null) {
             return VnpayAcknowledgement::OrderNotFound;
         }
         $notification->payout_id = $payout->id;
@@ -62,7 +63,9 @@ class ApplyVnpayPayout
             $payout->forceFill([
                 'status' => $status,
                 'failure_reason' => match ($status) {
-                    'failed' => 'Thanh toán VNPAY thất bại (mã '.$fields['vnp_ResponseCode'].').',
+                    'failed' => $notification->source === 'query'
+                        ? 'VNPAY xác nhận giao dịch thất bại.'
+                        : 'Thanh toán VNPAY thất bại (mã '.$fields['vnp_ResponseCode'].').',
                     'unknown' => 'Đang chờ VNPAY xác nhận kết quả cuối cùng.',
                     default => null,
                 },
