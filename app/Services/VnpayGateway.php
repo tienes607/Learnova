@@ -49,7 +49,9 @@ class VnpayGateway
         $errors = [];
         $merchant = $this->merchantAccount();
         if ($merchant === '') {
-            $errors[] = 'Chưa cấu hình VNPAY_TMN_CODE.';
+            $errors[] = config('services.vnpay.tmn_code') === null
+                ? 'Chưa cấu hình VNPAY_TMN_CODE.'
+                : 'VNPAY_TMN_CODE đang trống.';
         } elseif (! preg_match('/\A[A-Za-z0-9]{8}\z/', $merchant)) {
             $errors[] = 'VNPAY_TMN_CODE phải gồm đúng 8 ký tự chữ hoặc số.';
         }

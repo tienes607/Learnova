@@ -11,6 +11,7 @@ use App\Services\InstructorRevenueSummary;
 use App\Services\PublishRevenuePolicy;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 require_once __DIR__.'/../Support/VnpayPurchase.php';
@@ -130,6 +131,55 @@ test('an unresolved legacy charge keeps its provider and cannot be resumed or se
         ->and($legacy->fresh()->status)->toBe('processing')
         ->and($order->fresh()->settled_payment_id)->toBeNull();
 });
+
+test('a Railway checkout uses the process merchant code when the PHP server entry is blank', function (): void {
+    $this->app->detectEnvironment(fn (): string => 'production');
+    $server = $_SERVER;
+    $previous = getenv('VNPAY_TMN_CODE', true);
+    try {
+        $_SERVER['VNPAY_ALLOW_SANDBOX_IN_PRODUCTION'] = 'true';
+        $_SERVER['VNPAY_TMN_CODE'] = '';
+        putenv('VNPAY_TMN_CODE=TESTLN02');
+        $services = require config_path('services.php');
+    } finally {
+        $_SERVER = $server;
+        putenv($previous === false ? 'VNPAY_TMN_CODE' : 'VNPAY_TMN_CODE='.$previous);
+    }
+    config([
+        'services.vnpay.tmn_code' => $services['vnpay']['tmn_code'],
+        'services.vnpay.allow_sandbox_in_production' => $services['vnpay']['allow_sandbox_in_production'],
+        'services.vnpay.railway_public_domain' => 'learnova.up.railway.app',
+        'services.vnpay.callback_base_url' => 'learnova.up.railway.app',
+    ]);
+    $order = vnpayOrder();
+
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))
+        ->assertSee('Thanh toán bằng VNPAY')->assertDontSee('Cổng thanh toán VNPAY chưa sẵn sàng.');
+    $this->withSession(['_token' => 'csrf'])->post(route('orders.payment.vnpay', $order->order_number), ['_token' => 'csrf'])
+        ->assertStatus(303);
+
+    $payment = $order->payments()->sole();
+    parse_str(parse_url($payment->pay_url, PHP_URL_QUERY), $checkout);
+    expect($payment->merchant_account)->toBe('TESTLN02')
+        ->and($checkout['vnp_TmnCode'])->toBe('TESTLN02')
+        ->and($checkout['vnp_ReturnUrl'])->toBe('https://learnova.up.railway.app/orders/'.$order->order_number.'/payment');
+});
+
+test('a blocked checkout logs the merchant configuration error without exposing settings to the buyer', function (?string $code, string $reason): void {
+    Log::spy();
+    config(['services.vnpay.tmn_code' => $code]);
+    $order = vnpayOrder();
+
+    $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))
+        ->assertSee('Cổng thanh toán VNPAY chưa sẵn sàng.')
+        ->assertDontSee('VNPAY_TMN_CODE')->assertDontSee('private-value')->assertDontSee('test-secret-key');
+
+    Log::shouldHaveReceived('warning')->once()->with('VNPAY checkout unavailable.', ['reason' => $reason]);
+})->with([
+    'missing' => [null, 'Chưa cấu hình VNPAY_TMN_CODE.'],
+    'blank' => ['  ', 'VNPAY_TMN_CODE đang trống.'],
+    'invalid' => ['private-value', 'VNPAY_TMN_CODE phải gồm đúng 8 ký tự chữ hoặc số.'],
+]);
 
 test('checkout requires a configured merchant and an HTTPS callback base', function (string $setting, string $value): void {
     $order = vnpayOrder();

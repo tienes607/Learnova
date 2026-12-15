@@ -1,5 +1,11 @@
 <?php
 
+$vnpayTmnCode = env('VNPAY_TMN_CODE');
+if (blank($vnpayTmnCode)) {
+    // An empty server entry can shadow the container variable when Laravel caches configuration.
+    $vnpayTmnCode = getenv('VNPAY_TMN_CODE', local_only: true) ?: $vnpayTmnCode;
+}
+
 return [
 
     /*
@@ -31,7 +37,7 @@ return [
     'vnpay' => [
         'allow_sandbox_in_production' => env('VNPAY_ALLOW_SANDBOX_IN_PRODUCTION', false),
         'railway_public_domain' => env('RAILWAY_PUBLIC_DOMAIN'),
-        'tmn_code' => env('VNPAY_TMN_CODE'),
+        'tmn_code' => $vnpayTmnCode,
         'hash_secret' => env('VNPAY_HASH_SECRET'),
         'callback_base_url' => env('VNPAY_CALLBACK_BASE_URL'),
         'query_ip_address' => env('VNPAY_QUERY_IP_ADDRESS', '127.0.0.1'),
