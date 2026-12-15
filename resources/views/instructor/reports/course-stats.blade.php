@@ -71,7 +71,12 @@
                                 <td class="px-4 py-4 text-right font-medium text-ink">{{ number_format($course->learners_count, 0, ',', '.') }}</td>
                                 <td class="px-4 py-4 text-right text-ink">{{ number_format($course->reviews_count, 0, ',', '.') }}</td>
                                 <td class="px-4 py-4 text-right font-semibold text-ink">{{ $course->average_rating === null ? '—' : number_format((float) $course->average_rating, 1, ',', '.').' / 5' }}</td>
-                                <td class="px-4 py-4 text-right"><a class="font-semibold text-brand hover:underline" href="{{ route('instructor.courses.edit', $course) }}">Quản lý</a></td>
+                                <td class="px-4 py-4 text-right">
+                                    <div class="flex flex-wrap justify-end gap-3">
+                                        <a class="font-semibold text-brand hover:underline" href="{{ route('instructor.courses.rating', $course) }}">Rating</a>
+                                        <a class="font-semibold text-ink hover:text-brand hover:underline" href="{{ route('instructor.courses.edit', $course) }}">Quản lý</a>
+                                    </div>
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>

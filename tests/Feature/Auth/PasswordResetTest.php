@@ -18,7 +18,10 @@ test('forgot password screen can be rendered', function () {
         ->assertOk()
         ->assertSee('Quên mật khẩu?')
         ->assertSee('Email đăng ký')
-        ->assertSee(route('login'));
+        ->assertSee(route('login'))
+        ->assertSee('data-theme="learnova"', false)
+        ->assertSee('learnova-control', false)
+        ->assertSee('learnova-primary', false);
 });
 
 test('the reset link is delivered to the registered mailbox', function (): void {

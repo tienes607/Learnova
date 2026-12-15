@@ -94,6 +94,8 @@ Route::prefix('instructor')->name('instructor.')
         Route::resource('courses', CourseController::class)->only(['index', 'create', 'store', 'edit', 'update']);
         Route::get('courses/statistics', [InstructorReportController::class, 'courseStats'])
             ->name('courses.statistics');
+        Route::get('courses/{course}/rating', [InstructorReportController::class, 'courseRating'])
+            ->name('courses.rating');
         Route::get('courses/{course}/curriculum', [CourseController::class, 'curriculum'])
             ->name('courses.curriculum');
         Route::get('courses/{course}/publication', [CourseController::class, 'publication'])
@@ -111,8 +113,7 @@ Route::prefix('instructor')->name('instructor.')
         Route::get('courses/{course}/thumbnail', [CourseController::class, 'thumbnail'])
             ->name('courses.thumbnail');
         Route::get('students', [InstructorReportController::class, 'students'])->name('students.index');
-        Route::get('reviews', PlaceholderSectionController::class)
-            ->defaults('section', 'reviews')
+        Route::get('reviews', [InstructorReportController::class, 'reviews'])
             ->name('reviews.index');
         Route::get('revenue', [InstructorReportController::class, 'revenue'])
             ->name('revenue.index');
