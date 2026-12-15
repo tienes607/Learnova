@@ -4,6 +4,7 @@ namespace App\Filament\Support;
 
 use App\Models\Course;
 use App\Models\CourseSubmission;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
@@ -40,7 +41,7 @@ class CourseReportMetrics
     }
 
     /** @return EloquentBuilder<Course> */
-    private function courses(?array $filters): EloquentBuilder
+    private function courses(?array $filters, ?ReportDateRange $period = null): EloquentBuilder
     {
         $categoryId = $filters['categoryId'] ?? null;
         $courses = Course::query();
@@ -49,7 +50,7 @@ class CourseReportMetrics
             $courses->where('courses.category_id', filter_var($categoryId, FILTER_VALIDATE_INT) ?: 0);
         }
 
-        return $courses;
+        return ($period ?? ReportDateRange::fromFilters($filters))->apply($courses, 'courses.created_at');
     }
 
     public function categoryCount(?array $filters): int
@@ -60,18 +61,25 @@ class CourseReportMetrics
     /** @return array{labels: list<string>, counts: list<int>} */
     public function monthlyCreations(?array $filters): array
     {
-        $now = now()->toImmutable();
-        $firstMonth = $now->startOfMonth()->subMonths(11);
-        $counts = $this->courses($filters)
-            ->where('created_at', '>=', $firstMonth)
-            ->where('created_at', '<=', $now->format('Y-m-d H:i:s.u'))
+        $period = ReportDateRange::fromFilters($filters);
+        $end = $period->end?->toImmutable() ?? now()->toImmutable();
+        $allTime = ReportDateRange::isAllTime($filters);
+        $firstMonth = $period->start?->toImmutable()->startOfMonth() ?? $end->startOfMonth()->subMonths(11);
+        $counts = $this->courses($filters, $period)
+            ->when(! $allTime && $period->start === null, fn (EloquentBuilder $query): EloquentBuilder => $query->where('created_at', '>=', $firstMonth))
+            ->when($period->end === null, fn (EloquentBuilder $query): EloquentBuilder => $query->where('created_at', '<=', $end->format('Y-m-d H:i:s.u')))
             ->selectRaw("DATE_FORMAT(created_at, '%Y-%m') AS month_key, COUNT(*) AS total")
             ->groupBy('month_key')
+            ->orderBy('month_key')
             ->pluck('total', 'month_key');
+
+        if ($allTime && $counts->isNotEmpty()) {
+            $firstMonth = CarbonImmutable::parse($counts->keys()->first().'-01');
+        }
 
         $labels = [];
         $values = [];
-        for ($month = $firstMonth; $month <= $now; $month = $month->addMonth()) {
+        for ($month = $firstMonth; $month <= $end; $month = $month->addMonth()) {
             $labels[] = $month->format('m/Y');
             $values[] = (int) ($counts[$month->format('Y-m')] ?? 0);
         }

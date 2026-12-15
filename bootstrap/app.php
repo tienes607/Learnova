@@ -16,6 +16,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->trustProxies(at: '*');
+
         $middleware->redirectUsersTo(fn (Request $request): string => app(AuthService::class)->homeUrl($request->user()));
         $middleware->web(append: [
             EnsureUserIsActive::class,

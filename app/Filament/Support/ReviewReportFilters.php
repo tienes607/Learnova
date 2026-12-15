@@ -3,7 +3,6 @@
 namespace App\Filament\Support;
 
 use Carbon\Carbon;
-use DateTimeImmutable;
 
 class ReviewReportFilters
 {
@@ -14,22 +13,12 @@ class ReviewReportFilters
     public static function fromFilters(?array $filters): array
     {
         $categoryId = $filters['categoryId'] ?? null;
+        $period = ReportDateRange::fromFilters($filters);
 
         return [
-            self::date($filters['startDate'] ?? null)?->startOfDay(),
-            self::date($filters['endDate'] ?? null)?->endOfDay(),
+            $period->start,
+            $period->end,
             is_int($categoryId) || (is_string($categoryId) && ctype_digit($categoryId)) ? $categoryId : null,
         ];
-    }
-
-    private static function date(mixed $value): ?Carbon
-    {
-        if (! is_string($value) || ! preg_match('/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/D', $value)) {
-            return null;
-        }
-
-        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-
-        return $date && $date->format('Y-m-d') === $value ? Carbon::instance($date) : null;
     }
 }

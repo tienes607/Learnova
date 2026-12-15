@@ -54,7 +54,7 @@ class AlertsGovernanceWidget extends Widget
             ->get();
 
         $pendingPayouts = Payout::query()
-            ->whereIn('status', ['requested', 'unknown'])
+            ->awaitingAdminAction()
             ->with('instructor:id,name')
             ->orderByDesc('amount')
             ->limit(2)

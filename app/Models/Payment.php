@@ -17,6 +17,10 @@ class Payment extends Model
 
     public const EXTERNAL_REFUND = 'reversal_resolved_external';
 
+    public const DUPLICATE_EXTERNAL_REFUND = 'duplicate_resolved_external';
+
+    public const EXTERNAL_REFUND_OUTCOMES = [self::EXTERNAL_REFUND, self::DUPLICATE_EXTERNAL_REFUND];
+
     protected $guarded = ['*'];
 
     protected $hidden = ['pay_url'];
@@ -41,24 +45,48 @@ class Payment extends Model
     public function scopeBlockingRetry(Builder $query): Builder
     {
         return $query->where(fn (Builder $query): Builder => $query->whereNull('reconciliation_outcome')
-            ->orWhere('reconciliation_outcome', '!=', self::EXTERNAL_REFUND))
+            ->orWhereNotIn('reconciliation_outcome', self::EXTERNAL_REFUND_OUTCOMES))
             ->where(fn (Builder $query): Builder => $query->where('status', '!=', 'failed')
                 ->orWhereNull('verified_at')
-                ->orWhereNull('verification_source')
-                ->orWhere('verification_source', '!=', 'ipn')
+                ->orWhereNot(fn (Builder $query): Builder => $query->whereNotNull('verification_source')->withGatewayEvidence())
                 ->orWhere('reconciliation_status', 'required'));
     }
 
-    public function hasVerifiedIpn(): bool
+    public function scopeWithGatewayEvidence(Builder $query): Builder
     {
-        return $this->verification_source === 'ipn' && $this->verified_at !== null;
+        return $query->where(fn (Builder $query): Builder => $query->where('verification_source', 'ipn')
+            ->orWhere(fn (Builder $query): Builder => $query->where('verification_source', 'query')->has('verifiedQueryNotifications')));
+    }
+
+    public function hasVerifiedGatewayResult(): bool
+    {
+        return $this->verified_at !== null && match ($this->verification_source) {
+            'ipn' => true,
+            'query' => $this->verified_query_notifications_exists ?? $this->verifiedQueryNotifications()->exists(),
+            default => false,
+        };
     }
 
     public function requiresLateReconciliation(Order $order): bool
     {
-        return $order->id === $this->order_id && $order->status === 'expired' && $order->settled_payment_id === null
+        return $order->status === 'expired' && $order->settled_payment_id === null
+            && $this->requiresVerifiedReconciliation($order);
+    }
+
+    public function requiresExternalRefundReconciliation(Order $order): bool
+    {
+        return $this->requiresVerifiedReconciliation($order) && match ($order->status) {
+            'expired', 'cancelled' => $order->settled_payment_id === null,
+            'paid' => $order->settled_payment_id !== null && $order->settled_payment_id !== $this->id,
+            default => false,
+        };
+    }
+
+    private function requiresVerifiedReconciliation(Order $order): bool
+    {
+        return $order->id === $this->order_id
             && $this->provider === 'vnpay' && $this->environment === self::revenueEnvironment()
-            && $this->status === 'succeeded' && $this->hasVerifiedIpn()
+            && $this->status === 'succeeded' && $this->hasVerifiedGatewayResult()
             && $this->reconciliation_status === 'required'
             && $this->amount === $order->amount && $this->currency === $order->currency;
     }
@@ -84,10 +112,15 @@ class Payment extends Model
         return $query->where('payments.provider', 'vnpay')
             ->where('payments.environment', self::revenueEnvironment())
             ->where('payments.status', 'succeeded')
-            ->where('payments.verification_source', 'ipn')
+            ->withGatewayEvidence()
             ->whereNotNull('payments.verified_at')
             ->where('payments.reconciliation_status', 'resolved')
-            ->where('payments.reconciliation_outcome', self::EXTERNAL_REFUND);
+            ->whereIn('payments.reconciliation_outcome', self::EXTERNAL_REFUND_OUTCOMES);
+    }
+
+    public function wasRefundedExternally(): bool
+    {
+        return in_array($this->reconciliation_outcome, self::EXTERNAL_REFUND_OUTCOMES, true);
     }
 
     public function settledOrder(): HasOne
@@ -102,12 +135,17 @@ class Payment extends Model
 
     public function reconciler(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'reconciled_by', 'id');
+        return $this->belongsTo(User::class, 'reconciled_by', 'id')->withTrashed();
     }
 
     public function notifications(): HasMany
     {
         return $this->hasMany(PaymentNotification::class, 'payment_id', 'id');
+    }
+
+    public function verifiedQueryNotifications(): HasMany
+    {
+        return $this->notifications()->where('source', 'query')->where('verification_status', 'valid')->where('processing_status', 'applied');
     }
 
     public function grant(): HasOne

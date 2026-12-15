@@ -1,8 +1,14 @@
 <?php
 
 use App\Http\Controllers\CourseRevisionController;
+use App\Http\Controllers\FreeEnrollmentController;
 use App\Http\Controllers\Instructor\CourseController;
+use App\Http\Controllers\Instructor\InstructorDashboardController;
+use App\Http\Controllers\Instructor\InstructorReportController;
+use App\Http\Controllers\Instructor\PayoutAccountController;
 use App\Http\Controllers\Instructor\PlaceholderSectionController;
+use App\Http\Controllers\Instructor\RevenueHistoryController;
+use App\Http\Controllers\LessonCompletionController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderPaymentController;
 use App\Http\Controllers\PurchaseHistoryController;
@@ -21,14 +27,22 @@ Route::get('/courses', [CatalogController::class, 'index'])->name('catalog.index
 Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumbnail'])->name('catalog.courses.thumbnail');
 Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->withTrashed()->name('catalog.courses.show');
 Route::post('/courses/{course:slug}/orders', [OrderController::class, 'store'])->withTrashed()->name('orders.store');
+Route::post('/courses/{course:slug}/enroll-free', [FreeEnrollmentController::class, 'store'])->withTrashed()->name('courses.enroll-free');
+Route::post('/revisions/courses/{course}/lessons/{lesson}/complete', LessonCompletionController::class)
+    ->middleware('auth')->scopeBindings()->name('courses.lessons.complete');
 
 Route::middleware('auth')->controller(CourseRevisionController::class)->group(function (): void {
+    Route::get('/revisions/courses/{course}/learn', 'learn')->name('courses.learn');
     Route::get('/revisions/{revision}/preview', 'preview')->name('revisions.preview');
     Route::get('/revisions/{revision}/assets/{asset}', 'asset')->whereNumber('asset')->name('revisions.asset');
 });
 
 Route::post('/reviews/{review}/reports', [ReviewReportController::class, 'store'])
     ->middleware('auth')->name('reviews.reports.store');
+Route::post('/courses/{course:slug}/reviews', [ReviewController::class, 'store'])
+    ->middleware('auth')->name('reviews.store');
+Route::put('/reviews/{review}', [ReviewController::class, 'update'])
+    ->middleware('auth')->name('reviews.update');
 Route::delete('/reviews/{review}', [ReviewController::class, 'destroy'])
     ->middleware('auth')->name('reviews.destroy');
 
@@ -74,10 +88,10 @@ Route::get('/payments/vnpay/ipn', [OrderPaymentController::class, 'receiveNotifi
 Route::prefix('instructor')->name('instructor.')
     ->middleware(EnsureCourseInstructor::class)
     ->group(function (): void {
-        Route::get('dashboard', PlaceholderSectionController::class)
-            ->defaults('section', 'dashboard')
-            ->name('dashboard');
+        Route::get('dashboard', InstructorDashboardController::class)->name('dashboard');
         Route::resource('courses', CourseController::class)->only(['index', 'create', 'store', 'edit', 'update']);
+        Route::get('courses/statistics', [InstructorReportController::class, 'courseStats'])
+            ->name('courses.statistics');
         Route::get('courses/{course}/curriculum', [CourseController::class, 'curriculum'])
             ->name('courses.curriculum');
         Route::get('courses/{course}/publication', [CourseController::class, 'publication'])
@@ -94,18 +108,20 @@ Route::prefix('instructor')->name('instructor.')
             ->name('courses.lessons.assets.show');
         Route::get('courses/{course}/thumbnail', [CourseController::class, 'thumbnail'])
             ->name('courses.thumbnail');
-        Route::get('students', PlaceholderSectionController::class)
-            ->defaults('section', 'students')
-            ->name('students.index');
+        Route::get('students', [InstructorReportController::class, 'students'])->name('students.index');
         Route::get('reviews', PlaceholderSectionController::class)
             ->defaults('section', 'reviews')
             ->name('reviews.index');
-        Route::get('revenue', PlaceholderSectionController::class)
-            ->defaults('section', 'revenue')
+        Route::get('revenue', [InstructorReportController::class, 'revenue'])
             ->name('revenue.index');
-        Route::get('payouts', PlaceholderSectionController::class)
-            ->defaults('section', 'payouts')
+        Route::get('payouts', [RevenueHistoryController::class, 'index'])
             ->name('payouts.index');
+        Route::get('payouts/{payout}/evidence', [RevenueHistoryController::class, 'downloadEvidence'])
+            ->name('payouts.evidence.download');
+        Route::put('payout-account', [PayoutAccountController::class, 'update'])
+            ->name('payout-account.update');
+        Route::post('demo-wallet', [PayoutAccountController::class, 'activateDemoWallet'])
+            ->name('demo-wallet.activate');
         Route::get('profile', PlaceholderSectionController::class)
             ->defaults('section', 'profile')
             ->name('profile.edit');

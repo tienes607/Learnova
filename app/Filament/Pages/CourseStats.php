@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Support\HasQuickReportPeriods;
 use App\Filament\Widgets\CourseCategoryDistributionWidget;
 use App\Filament\Widgets\CourseCategoryStatusChartWidget;
 use App\Filament\Widgets\CourseCreationChartWidget;
@@ -10,7 +11,6 @@ use App\Filament\Widgets\CourseStatsWidget;
 use App\Models\Category;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Dashboard;
-use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\Widget;
@@ -21,7 +21,7 @@ use UnitEnum;
  */
 class CourseStats extends Dashboard
 {
-    use HasFiltersForm;
+    use HasQuickReportPeriods;
 
     protected static string $routePath = '/reports/courses';
 
@@ -48,12 +48,13 @@ class CourseStats extends Dashboard
     public function filtersForm(Schema $schema): Schema
     {
         return $schema->components([
-            Select::make('categoryId')
-                ->label('Danh mục khóa học')
-                ->placeholder('Tất cả danh mục')
-                ->options(fn (): array => Category::query()->orderBy('name')->pluck('name', 'id')->all())
-                ->searchable()
-                ->live(),
+            $this->reportFiltersSection([
+                Select::make('categoryId')
+                    ->label('Danh mục khóa học')
+                    ->placeholder('Tất cả danh mục')
+                    ->options(fn (): array => Category::query()->orderBy('name')->pluck('name', 'id')->all())
+                    ->searchable(),
+            ], defaultPeriod: null),
         ]);
     }
 

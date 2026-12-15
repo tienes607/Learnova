@@ -7,7 +7,6 @@ use App\Models\Payment;
 use App\Models\PaymentNotification;
 use App\Models\User;
 use App\VnpayAcknowledgement;
-use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 class ApplyVnpayNotification
@@ -20,6 +19,24 @@ class ApplyVnpayNotification
 
     /** @param array<string, string> $fields */
     public function handle(array $fields, string $rawQuery): VnpayAcknowledgement
+    {
+        return $this->apply($fields, $rawQuery, 'ipn');
+    }
+
+    /** @param array<string, string> $fields */
+    public function handleQuery(Payment $payment, array $fields): VnpayAcknowledgement
+    {
+        if ($payment->provider !== 'vnpay' || $payment->environment !== VnpayGateway::ENVIRONMENT
+            || $payment->merchant_account !== $this->gateway->merchantAccount()
+            || $payment->provider_order_id !== $fields['vnp_TxnRef']) {
+            return VnpayAcknowledgement::InvalidRequest;
+        }
+
+        return $this->apply($fields, json_encode($fields, JSON_THROW_ON_ERROR), 'query');
+    }
+
+    /** @param array<string, string> $fields */
+    private function apply(array $fields, string $rawPayload, string $source): VnpayAcknowledgement
     {
         if (! $this->gateway->hasCredentials()) {
             return VnpayAcknowledgement::InvalidRequest;
@@ -35,31 +52,39 @@ class ApplyVnpayNotification
             ...$account,
             'delivery_key' => $this->gateway->deliveryKey($fields),
         ], [
-            'source' => 'ipn',
+            'source' => $source,
             'payload' => $fields,
-            'payload_hash' => hash('sha256', $rawQuery),
+            'payload_hash' => hash('sha256', $rawPayload),
             'received_at' => now(),
         ]));
 
-        return DB::transaction(function () use ($notification, $account, $fields): VnpayAcknowledgement {
+        return DB::transaction(function () use ($notification, $account, $fields, $source): VnpayAcknowledgement {
             $notification = PaymentNotification::query()->lockForUpdate()->findOrFail($notification->getKey());
 
             if ($notification->processing_status === 'applied') {
                 return VnpayAcknowledgement::AlreadyConfirmed;
             }
 
-            if ($fields['vnp_TmnCode'] !== $account['merchant_account'] || ! $this->gateway->verifyNotification($fields)) {
+            $isQuery = $source === 'query';
+            $validSignature = $isQuery ? $this->gateway->verifyQueryResponse($fields) : $this->gateway->verifyNotification($fields);
+            if ($fields['vnp_TmnCode'] !== $account['merchant_account'] || ! $validSignature) {
                 return $this->reject($notification, VnpayAcknowledgement::InvalidSignature, 'Invalid terminal code or signature.');
             }
 
             $code = $fields['vnp_ResponseCode'];
             $status = match ($fields['vnp_TransactionStatus']) {
                 '00' => $code === '00' ? 'succeeded' : 'unknown',
-                '02' => $code === '00' ? 'unknown' : 'failed',
+                '02' => $isQuery || $code !== '00' ? 'failed' : 'unknown',
                 '01' => 'processing',
                 default => 'unknown',
             };
-            if (preg_match('/\APAYOUT[0-9A-HJKMNP-TV-Z]{26}\z/', $fields['vnp_TxnRef'])) {
+            if ($isQuery && ($code !== '00' || ! in_array($status, ['succeeded', 'failed'], true)
+                || ! in_array($fields['vnp_Command'], ['', 'querydr'], true) || $fields['vnp_TransactionType'] !== '01'
+                || ! preg_match('/\A[A-Za-z0-9-]{1,36}\z/', $fields['vnp_ResponseId'])
+                || ! preg_match('/\A[0-9]{1,15}\z/', $fields['vnp_TransactionNo']))) {
+                return $this->reject($notification, VnpayAcknowledgement::InvalidRequest, 'Query did not confirm a payment result.');
+            }
+            if (! $isQuery && preg_match('/\APAYOUT[0-9A-HJKMNP-TV-Z]{26}\z/', $fields['vnp_TxnRef'])) {
                 $result = $this->payouts->handle($notification, $fields, $status);
                 if (! in_array($result, [VnpayAcknowledgement::Confirmed, VnpayAcknowledgement::AlreadyConfirmed], true)) {
                     return $this->reject($notification, $result, 'Payout: '.$result->name);
@@ -95,7 +120,7 @@ class ApplyVnpayNotification
             }
 
             $alreadyConfirmed = $payment->status === 'succeeded'
-                || ($payment->status === 'failed' && $payment->hasVerifiedIpn() && $status !== 'succeeded');
+                || ($payment->status === 'failed' && $payment->hasVerifiedGatewayResult() && $status !== 'succeeded');
             if (! $alreadyConfirmed) {
                 if ($status === 'succeeded') {
                     $paidAt = $this->gateway->paymentDate($fields['vnp_PayDate'] ?? null);
@@ -106,7 +131,7 @@ class ApplyVnpayNotification
                     $payment->provider_paid_at = $paidAt;
                 }
 
-                $this->applyResult($order, $payment, $status, $code, $transactionId, $notification->received_at);
+                $this->applyResult($order, $payment, $status, $transactionId, $notification);
             }
 
             $this->markApplied($notification);
@@ -137,17 +162,21 @@ class ApplyVnpayNotification
         return $code;
     }
 
-    private function applyResult(Order $order, Payment $payment, string $status, string $resultCode, string $transactionId, CarbonInterface $receivedAt): void
+    private function applyResult(Order $order, Payment $payment, string $status, string $transactionId, PaymentNotification $notification): void
     {
         $verifiedAt = now();
-        $order->expireIfDue($receivedAt);
+        $order->expireIfDue($notification->received_at);
 
         $payment->forceFill([
             'status' => $status,
-            'result_code' => $resultCode,
+            'result_code' => $notification->payload['vnp_ResponseCode'],
             'verified_at' => $verifiedAt,
-            'verification_source' => 'ipn',
+            'verification_source' => $notification->source,
         ]);
+
+        if (in_array($status, ['succeeded', 'failed'], true)) {
+            $payment->next_reconcile_at = null;
+        }
 
         if ($status === 'succeeded') {
             $payment->forceFill([
@@ -155,7 +184,7 @@ class ApplyVnpayNotification
                 'succeeded_at' => $verifiedAt,
             ])->save();
 
-            $this->purchases->fromIpn($order, $payment, $verifiedAt);
+            $this->purchases->fromVerifiedPayment($order, $payment, $verifiedAt);
 
             return;
         }

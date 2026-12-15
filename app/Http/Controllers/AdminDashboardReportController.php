@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Filament\Support\ReportDateRange;
 use App\Http\Requests\ExportDashboardReportRequest;
 use App\Models\Category;
 use App\Services\AdminDashboardMetrics;
@@ -29,9 +30,11 @@ class AdminDashboardReportController extends Controller
                 ? Category::query()->findOrFail($filters['categoryId'])->name
                 : 'Tất cả',
         ];
-        $enrollmentLabel = $request->filled('startDate') || $request->filled('endDate')
-            ? 'Lượt ghi danh trong kỳ'
-            : 'Lượt ghi danh trong tháng '.$generatedAt->format('m/Y');
+        $enrollmentLabel = match (true) {
+            ReportDateRange::isAllTime($filters) => 'Lượt ghi danh toàn thời gian',
+            $request->filled('startDate') || $request->filled('endDate') => 'Lượt ghi danh trong kỳ',
+            default => 'Lượt ghi danh trong tháng '.$generatedAt->format('m/Y'),
+        };
         $rows = [
             ['Tổng tiền thanh toán xác minh', $summary['verifiedRevenue'], 'VND'],
             ['Hoàn tiền và điều chỉnh', $summary['adjustments'], 'VND'],

@@ -20,27 +20,23 @@ test('active instructor can open every unimplemented sidebar section and sees an
         ->assertSee($heading)
         ->assertSee('Chưa có nội dung');
 })->with([
-    'dashboard' => ['instructor.dashboard', 'Tổng quan'],
-    'students' => ['instructor.students.index', 'Học viên'],
     'reviews' => ['instructor.reviews.index', 'Đánh giá'],
-    'revenue' => ['instructor.revenue.index', 'Báo cáo doanh thu'],
-    'payouts' => ['instructor.payouts.index', 'Số dư & chi trả'],
     'profile' => ['instructor.profile.edit', 'Cài đặt tài khoản'],
 ]);
 
 test('placeholder instructor sections enforce rollout flag authentication and instructor access', function (): void {
     config(['course-basic.enabled' => false]);
-    $this->get(route('instructor.dashboard'))->assertServiceUnavailable();
+    $this->get(route('instructor.reviews.index'))->assertServiceUnavailable();
 
     config(['course-basic.enabled' => true]);
-    $this->get(route('instructor.dashboard'))->assertUnauthorized();
+    $this->get(route('instructor.reviews.index'))->assertUnauthorized();
 
     $student = User::factory()->create();
-    $this->actingAs($student)->get(route('instructor.dashboard'))->assertForbidden();
+    $this->actingAs($student)->get(route('instructor.reviews.index'))->assertForbidden();
 
     $lockedInstructor = User::factory()->instructor()->locked()->create();
     $this->actingAs($lockedInstructor)
-        ->get(route('instructor.dashboard'))
+        ->get(route('instructor.reviews.index'))
         ->assertRedirectToRoute('login')
         ->assertSessionHasErrors(['email' => 'Tài khoản của bạn đã bị khóa.']);
     $this->assertGuest();

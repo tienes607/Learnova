@@ -40,7 +40,8 @@ class FormatAdminDashboardAlerts
             $alerts[] = [
                 'code' => '#PAY-'.str_pad((string) $payout->id, 4, '0', STR_PAD_LEFT),
                 'title' => 'Lệnh chi trả thù lao '.number_format((float) $payout->amount, 0, ',', '.').' đ',
-                'description' => 'Yêu cầu chi trả giảng viên '.($payout->instructor?->name ?? 'N/A').' ('.$payout->payout_number.')',
+                'description' => ($payout->status === 'requested' ? 'Yêu cầu chi trả giảng viên ' : 'Cần đối soát, không chuyển lại cho ')
+                    .($payout->instructor?->name ?? 'N/A').' ('.$payout->payout_number.')',
                 'actionLabel' => 'Kiểm tra',
                 'url' => route('filament.admin.resources.revenue.payouts.view', ['record' => $payout->id]),
                 'variant' => 'neutral',

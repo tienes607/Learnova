@@ -45,6 +45,8 @@ class PublicCourseDetailService
      *         breakdown: array<int, int>
      *     },
      *     reviews: Collection<int, Review>,
+     *     viewer_review: ?Review,
+     *     can_review: bool,
      *     cta_state: string,
      *     is_free: bool
      * }
@@ -90,6 +92,22 @@ class PublicCourseDetailService
 
         $reviewSummary = $this->buildReviewSummary($course);
 
+        $viewerEnrollment = $viewer === null ? null : Enrollment::query()
+            ->where('user_id', $viewer->getKey())
+            ->where('course_id', $course->getKey())
+            ->with(['grant:id,enrollment_id,source,revoked_at', 'review'])
+            ->first();
+        $viewerReview = $viewerEnrollment?->review;
+        if ($viewerEnrollment !== null && $viewerReview === null) {
+            $viewerReview = Review::withTrashed()
+                ->where('enrollment_id', $viewerEnrollment->getKey())
+                ->first();
+        }
+        $viewerGrant = $viewerEnrollment?->grant;
+        $canReview = $viewer !== null && $viewer->isActive() && ! $viewer->trashed()
+            && $viewerGrant?->source === 'paid' && $viewerGrant->revoked_at === null
+            && ($viewerReview === null || ! $viewerReview->trashed());
+
         $reviews = Review::query()
             ->select('reviews.*')
             ->join('enrollments as e', 'e.id', '=', 'reviews.enrollment_id')
@@ -123,7 +141,7 @@ class PublicCourseDetailService
             ->whereNull('c.deleted_at')
             ->count();
 
-        $isFree = (int) $course->effective_price === 0;
+        $isFree = $course->isFree();
 
         $ctaState = $this->resolveCtaState($course, $viewer, $isFree);
 
@@ -150,6 +168,8 @@ class PublicCourseDetailService
             'active_learners_count' => $activeLearnersCount,
             'review_summary' => $reviewSummary,
             'reviews' => $reviews,
+            'viewer_review' => $viewerReview,
+            'can_review' => $canReview,
             'cta_state' => $ctaState,
             'is_free' => $isFree,
         ];
@@ -297,7 +317,7 @@ class PublicCourseDetailService
         }
 
         if ($isFree) {
-            return 'can_enroll_free';
+            return $viewer->can('enrollFree', $course) ? 'can_enroll_free' : 'account_restricted';
         }
 
         if (! $payable) {

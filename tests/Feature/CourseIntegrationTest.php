@@ -199,11 +199,15 @@ test('integrated navigation exposes both My Courses and Purchase History for stu
     $this->actingAs($instructor)
         ->get(route('instructor.courses.index'))
         ->assertOk()
-        ->assertSee(route('filament.instructor.pages.instructor-revenue-overview'), false)
-        ->assertSee(route('filament.instructor.pages.instructor-cash-flow-history'), false);
+        ->assertSee('Số dư &amp; doanh thu', false)
+        ->assertSee(route('instructor.revenue.index'), false);
 
     $this->actingAs($instructor)
         ->get(route('filament.instructor.pages.instructor-revenue-overview'))
+        ->assertRedirect(route('instructor.courses.index'));
+
+    $this->actingAs($instructor)
+        ->get(route('instructor.revenue.index'))
         ->assertOk()
         ->assertSee(route('instructor.courses.index'), false);
 });

@@ -95,13 +95,22 @@ test('a cancelled bank transfer releases the sale for a replacement with a downl
     ])->assertHasNoActionErrors()->assertNotified('Đã lưu tài khoản nhận tiền.');
 
     $cancelled = reserveInstructorBalance($admin, $instructor, 'SOURCE-01');
+    Notification::fake();
     Livewire::test(ViewPayout::class, ['record' => $cancelled->id])
-        ->callAction('cancel_payout', data: ['reason' => 'Ngân hàng từ chối giao dịch.'])
+        ->callAction('request_bank_reconciliation')
+        ->mountAction('cancel_after_bank_review')
+        ->callAction(TestAction::make('send_cancellation_code')->schemaComponent('code'))
+        ->setActionData([
+            'reason' => 'Đối chiếu sao kê, chưa chuyển tiền.',
+            'verified_unpaid' => true,
+            'code' => Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code,
+        ])->callMountedAction()
         ->assertNotified('Đã hủy lệnh và giải phóng số dư đang giữ.');
     $this->assertDatabaseHas('payouts', ['id' => $cancelled->id, 'status' => 'cancelled']);
     $replacement = reserveInstructorBalance($admin, $instructor, 'SOURCE-01');
     Notification::fake();
-    $page = Livewire::test(ViewPayout::class, ['record' => $replacement->id])->callAction('send_confirmation_code');
+    $page = Livewire::test(ViewPayout::class, ['record' => $replacement->id])
+        ->callAction('start_bank_transfer')->callAction('send_confirmation_code');
     $notice = Notification::sent($admin, PayoutConfirmationCode::class)->sole();
     $page->mountAction('confirm_payout')
         ->set('mountedActions.0.data.external_reference', 'BANK-TRANSFER-01')

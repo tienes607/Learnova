@@ -13,6 +13,8 @@
     $totals = $detail['totals'];
     $reviewSummary = $detail['review_summary'];
     $reviews = $detail['reviews'];
+    $viewerReview = $detail['viewer_review'];
+    $canReview = $detail['can_review'];
     $instructor = $detail['instructor'];
     $ctaState = $detail['cta_state'];
     $isFree = $detail['is_free'];
@@ -26,7 +28,9 @@
     $hasManagedThumbnail = is_string($detail['thumbnail']) && CourseThumbnailStorage::isManagedPath($detail['thumbnail']);
     $effectivePriceText = Course::formatVnd($course->effective_price);
     $showPurchase = $ctaState === 'can_buy' || ($ctaState === 'guest' && ! $isFree);
+    $showFreeEnroll = $ctaState === 'can_enroll_free' || ($ctaState === 'guest' && $isFree);
     $purchaseLabel = $confirmPurchase ? 'Xác nhận mua khóa học' : 'Mua khóa học ngay';
+    $freeEnrollLabel = $confirmPurchase ? 'Xác nhận đăng ký miễn phí' : 'Đăng ký học miễn phí';
 
     $durationMinutes = (int) $totals['duration_minutes'];
     $durationText = match (true) {
@@ -50,6 +54,11 @@
                 @if ($checkoutKey !== null)
                     <input type="hidden" name="checkout_key" value="{{ $checkoutKey }}">
                 @endif
+            </form>
+        @endif
+        @if ($showFreeEnroll)
+            <form id="course-free-enroll" method="post" action="{{ route('courses.enroll-free', $course) }}">
+                @csrf
             </form>
         @endif
         @if ($errors->hasAny(['order', 'checkout_key']))
@@ -227,25 +236,15 @@
                                 {{ $ctaState === 'guest' ? 'Đăng nhập để mua khóa học' : $purchaseLabel }}
                             </button>
                             <p class="mt-2 text-center text-xs text-muted">Thanh toán qua VNPAY trong 60 phút kể từ khi tạo đơn.</p>
-                        @elseif ($ctaState === 'guest')
-                            <a
-                                href="{{ route('login') }}"
+                        @elseif ($showFreeEnroll)
+                            <button
+                                type="submit" form="course-free-enroll"
                                 class="btn btn-primary min-h-[46px] w-full rounded-xl border-0 bg-brand text-sm font-semibold text-white shadow-none hover:bg-brand-hover"
                             >
-                                Đăng nhập để đăng ký miễn phí
-                            </a>
-                        @elseif ($ctaState === 'can_enroll_free')
-                            <button
-                                type="button"
-                                disabled
-                                aria-disabled="true"
-                                title="Chức năng đăng ký miễn phí đang được hoàn thiện"
-                                class="btn btn-primary min-h-[46px] w-full cursor-not-allowed rounded-xl border-0 bg-brand/70 text-sm font-semibold text-white shadow-none"
-                            >
-                                Đăng ký học miễn phí
+                                {{ $ctaState === 'guest' ? 'Đăng nhập để đăng ký miễn phí' : $freeEnrollLabel }}
                             </button>
-                            <p class="mt-2 text-center text-[11px] text-muted">
-                                Chức năng đăng ký miễn phí đang được hoàn thiện.
+                            <p class="mt-2 text-center text-xs text-muted">
+                                Đăng ký ngay không cần thanh toán · Truy cập bài học trọn đời.
                             </p>
                         @elseif ($ctaState === 'unavailable')
                             <p class="rounded-xl bg-warning-bg px-4 py-3 text-xs text-warning">VNPAY chưa hỗ trợ thanh toán số tiền này.</p>
@@ -494,6 +493,96 @@
                             @if (session('review_deleted'))
                                 <p role="status" class="mt-3 text-sm font-medium text-success">Đã xóa đánh giá.</p>
                             @endif
+                            @if (session('review_saved'))
+                                <p role="status" class="mt-3 text-sm font-medium text-success">Đã lưu đánh giá của bạn.</p>
+                            @endif
+                            @if ($viewerReview?->trashed())
+                                <p role="status" class="mt-3 text-sm text-muted">
+                                    Bạn đã xóa đánh giá cho khóa học này. Đánh giá đã xóa không thể gửi lại.
+                                </p>
+                            @endif
+
+                            @if ($canReview)
+                                <section aria-labelledby="your-review-heading" class="mt-5 rounded-xl border border-line bg-canvas p-5">
+                                    <h3 id="your-review-heading" class="font-heading text-lg font-bold text-ink">
+                                        {{ $viewerReview === null ? 'Viết đánh giá khóa học' : 'Đánh giá của bạn' }}
+                                    </h3>
+                                    @if ($viewerReview?->status === 'hidden')
+                                        <p role="status" class="mt-2 rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning">
+                                            Đánh giá đang được ẩn để quản trị viên xem xét. Khi cập nhật, đánh giá vẫn giữ trạng thái ẩn.
+                                        </p>
+                                    @else
+                                        <p class="mt-1 text-sm text-muted">Chia sẻ nhận xét và chấm từ 1 đến 5 sao.</p>
+                                    @endif
+
+                                    <form
+                                        method="post"
+                                        action="{{ $viewerReview === null ? route('reviews.store', $course) : route('reviews.update', $viewerReview) }}"
+                                        class="mt-4 flex flex-col gap-4"
+                                    >
+                                        @csrf
+                                        @if ($viewerReview !== null)
+                                            @method('PUT')
+                                        @endif
+
+                                        <fieldset>
+                                            <legend class="text-sm font-semibold text-ink">Bạn đánh giá khóa học này thế nào?</legend>
+                                            <div class="mt-2 flex flex-wrap gap-2">
+                                                @foreach ([1, 2, 3, 4, 5] as $star)
+                                                    <label class="cursor-pointer">
+                                                        <input
+                                                            type="radio"
+                                                            name="rating"
+                                                            value="{{ $star }}"
+                                                            class="peer sr-only"
+                                                            @checked((int) old('rating', $viewerReview?->rating) === $star)
+                                                        >
+                                                        <span class="inline-flex min-h-11 items-center gap-1 rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-muted transition-colors peer-checked:border-amber-400 peer-checked:bg-warning-bg peer-checked:text-amber-700 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand">
+                                                            <span aria-hidden="true">★</span>
+                                                            <span>{{ $star }}</span>
+                                                        </span>
+                                                    </label>
+                                                @endforeach
+                                            </div>
+                                            @error('rating')
+                                                <p role="alert" class="mt-2 text-sm text-danger">{{ $message }}</p>
+                                            @enderror
+                                        </fieldset>
+
+                                        <div>
+                                            <label for="review-comment" class="text-sm font-semibold text-ink">Nhận xét</label>
+                                            <textarea
+                                                id="review-comment"
+                                                name="comment"
+                                                rows="4"
+                                                placeholder="Chia sẻ trải nghiệm học tập của bạn (không bắt buộc)"
+                                                class="learnova-control mt-2"
+                                            >{{ old('comment', $viewerReview?->comment ?? '') }}</textarea>
+                                            @error('comment')
+                                                <p role="alert" class="mt-2 text-sm text-danger">{{ $message }}</p>
+                                            @enderror
+                                        </div>
+
+                                        @error('review')
+                                            <p role="alert" class="text-sm text-danger">{{ $message }}</p>
+                                        @enderror
+
+                                        <button type="submit" class="learnova-primary self-start">
+                                            {{ $viewerReview === null ? 'Gửi đánh giá' : 'Lưu thay đổi' }}
+                                        </button>
+                                    </form>
+
+                                    @if ($viewerReview?->status === 'hidden')
+                                        <form method="post" action="{{ route('reviews.destroy', $viewerReview) }}" class="mt-3">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="rounded py-2 text-sm font-medium text-danger hover:underline">
+                                                Xóa đánh giá của tôi
+                                            </button>
+                                        </form>
+                                    @endif
+                                </section>
+                            @endif
 
                             @if ($reviewSummary['total'] === 0)
                                 <p class="mt-3 text-sm text-muted">
@@ -600,13 +689,13 @@
                     >
                         {{ $ctaState === 'guest' ? 'Đăng nhập để mua' : $purchaseLabel }}
                     </button>
-                @elseif ($ctaState === 'guest')
-                    <a
-                        href="{{ route('login') }}"
+                @elseif ($showFreeEnroll)
+                    <button
+                        type="submit" form="course-free-enroll"
                         class="btn btn-primary min-h-11 rounded-xl border-0 bg-brand px-5 text-xs font-semibold text-white shadow-none hover:bg-brand-hover"
                     >
-                        Đăng nhập để đăng ký
-                    </a>
+                        {{ $ctaState === 'guest' ? 'Đăng nhập để đăng ký' : $freeEnrollLabel }}
+                    </button>
                 @elseif ($ctaState === 'enrolled')
                     <a
                         href="{{ route('learning.show', $course) }}"
@@ -622,15 +711,6 @@
                     <span class="rounded-full bg-danger-bg px-3.5 py-2 text-xs font-semibold text-danger">
                         Quyền học bị thu hồi
                     </span>
-                @elseif ($ctaState === 'can_enroll_free')
-                    <button
-                        type="button"
-                        disabled
-                        aria-disabled="true"
-                        class="btn btn-primary min-h-11 cursor-not-allowed rounded-xl border-0 bg-brand/70 px-5 text-xs font-semibold text-white shadow-none"
-                    >
-                        Đăng ký học miễn phí
-                    </button>
                 @elseif ($ctaState === 'unavailable')
                     <span class="text-xs text-warning">VNPAY chưa hỗ trợ số tiền này.</span>
                 @else

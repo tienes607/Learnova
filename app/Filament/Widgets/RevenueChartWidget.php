@@ -2,8 +2,8 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\RevenueReportDateRange;
 use App\Models\Payment;
-use Carbon\Carbon;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
 class RevenueChartWidget extends DashboardChartWidget
@@ -20,20 +20,10 @@ class RevenueChartWidget extends DashboardChartWidget
 
     protected static bool $isLazy = true;
 
-    public ?string $filter = 'month';
-
-    protected function getFilters(): ?array
-    {
-        return [
-            'month' => '30 ngày',
-            'quarter' => '3 tháng',
-            'year' => '12 tháng',
-        ];
-    }
-
     protected function getData(): array
     {
-        [$start, $end, $groupBy] = $this->getDateRange();
+        [$start, $end] = RevenueReportDateRange::fromFilters($this->pageFilters ?? []);
+        $groupBy = RevenueReportDateRange::grouping($start, $end);
         $orderStatus = $this->pageFilters['orderStatus'] ?? null;
         $categoryId = $this->pageFilters['categoryId'] ?? null;
 
@@ -124,7 +114,7 @@ class RevenueChartWidget extends DashboardChartWidget
                     'tension' => 0.4,
                 ],
                 [
-                    'label' => $this->filter === 'year' ? '12 tháng trước (₫)' : 'Cùng kỳ năm trước (₫)',
+                    'label' => 'Cùng kỳ năm trước (₫)',
                     'data' => $previousRevenueAmounts,
                     'fill' => false,
                     'borderColor' => 'rgb(148, 163, 184)',
@@ -180,38 +170,5 @@ class RevenueChartWidget extends DashboardChartWidget
                 'intersect' => false,
             ],
         ];
-    }
-
-    /**
-     * @return array{Carbon, Carbon, string}
-     */
-    private function getDateRange(): array
-    {
-        $startDate = $this->pageFilters['startDate'] ?? null;
-        $endDate = $this->pageFilters['endDate'] ?? null;
-
-        if (filled($startDate) || filled($endDate)) {
-            $end = filled($endDate) ? Carbon::parse((string) $endDate)->endOfDay() : Carbon::now();
-            $start = filled($startDate)
-                ? Carbon::parse((string) $startDate)->startOfDay()
-                : $end->copy()->subDays(29)->startOfDay();
-            $days = $start->diffInDays($end);
-
-            $groupBy = match (true) {
-                $days > 180 => 'month',
-                $days > 45 => 'week',
-                default => 'day',
-            };
-
-            return [$start, $end, $groupBy];
-        }
-
-        $end = Carbon::now();
-
-        return match ($this->filter) {
-            'quarter' => [Carbon::today()->subDays(89)->startOfDay(), $end, 'week'],
-            'year' => [Carbon::today()->subDays(364)->startOfDay(), $end, 'month'],
-            default => [Carbon::today()->subDays(29)->startOfDay(), $end, 'day'],
-        };
     }
 }

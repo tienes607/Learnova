@@ -6,6 +6,7 @@ use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Filament\Support\PaymentDisplayStatus;
 use App\Filament\Support\RevenueReportMetrics;
 use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
+use App\Models\Payment;
 use App\Models\RevenuePolicy;
 use App\Models\User;
 use App\Services\AdminSystemStatsMetrics;
@@ -266,3 +267,72 @@ test('a duplicate late charge can only be recorded as refunded and requires matc
     expect($payment->grant()->exists())->toBeFalse()->and($payment->allocation()->exists())->toBeFalse()
         ->and($paid->grant()->exists())->toBeTrue()->and($paidOrder->fresh()->status)->toBe('paid');
 });
+
+test('an admin can record a refund for an unsettled charge on a closed order', function (string $status, string $outcome): void {
+    $admin = User::factory()->admin()->create(['name' => 'Admin Đối Soát VNPAY']);
+    $order = vnpayOrder();
+    $payment = vnpayAttempt($order);
+    $settled = null;
+
+    if ($status === 'paid') {
+        app(PublishRevenuePolicy::class)->publish($admin, [
+            'effective_from' => '2050-03-01 01:00:00', 'instructor_share_pct' => 70, 'waiting_period_days' => 7,
+        ]);
+        $settled = vnpayAttempt($order);
+        $this->getJson(route('payments.vnpay.ipn', vnpayIpn($settled)))->assertJsonPath('RspCode', '00');
+    } else {
+        $order->forceFill(['status' => 'cancelled', 'cancelled_at' => now()])->saveOrFail();
+    }
+
+    $request = route('payments.vnpay.ipn', vnpayIpn($payment));
+    $this->getJson($request)->assertJsonPath('RspCode', '00');
+    $this->assertDatabaseHas('payments', ['id' => $payment->id, 'reconciliation_status' => 'required']);
+
+    $purchases = app(SettlePurchase::class);
+    expect(fn () => $purchases->settleLatePayment($admin, $payment))->toThrow(DomainException::class)
+        ->and(fn () => $purchases->recordExternalRefund($order->buyer, $payment, 'RF-EXTRA'))->toThrow(AuthorizationException::class);
+
+    $this->travel(5)->minutes();
+    $refund = TestAction::make('record_external_refund')->table($payment);
+    $page = Livewire::actingAs($admin)->test(VnpayPayments::class)
+        ->assertActionVisible($refund)
+        ->assertActionHidden(TestAction::make('settle_late_payment')->table($payment))
+        ->assertActionHidden(TestAction::make('allocate_revenue')->table($payment));
+
+    if ($settled !== null) {
+        $page->assertActionHidden(TestAction::make('record_external_refund')->table($settled));
+        expect(fn () => $purchases->recordExternalRefund($admin, $settled, 'RF-SETTLED'))->toThrow(DomainException::class);
+    }
+
+    $page->callAction($refund, ['reference' => ' RF-EXTRA '])->assertHasNoActionErrors()
+        ->assertNotified('Đã ghi nhận hoàn tiền bên ngoài.')->assertActionHidden($refund)
+        ->assertTableColumnStateSet('status', PaymentDisplayStatus::Refunded, $payment->refresh());
+    Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+        ->assertSee('RF-EXTRA')->assertSee('Admin Đối Soát VNPAY')->assertSee('Đã hoàn tiền bên ngoài');
+
+    $this->getJson($request)->assertJsonPath('RspCode', '02');
+    expect(fn () => $purchases->recordExternalRefund($admin, $payment, 'RF-AGAIN'))->toThrow(DomainException::class)
+        ->and($order->fresh()->status)->toBe($status)
+        ->and($order->fresh()->settled_payment_id)->toBe($settled?->id)
+        ->and($payment->grant()->exists())->toBeFalse()
+        ->and($payment->allocation()->exists())->toBeFalse()
+        ->and($payment->auditLogs()->where('action', 'payment.refunded_external')->count())->toBe(1);
+
+    if ($settled !== null) {
+        expect($settled->grant()->exists())->toBeTrue()->and($settled->allocation()->exists())->toBeTrue();
+    }
+
+    $this->assertDatabaseHas('payments', [
+        'id' => $payment->id, 'status' => 'succeeded', 'reconciliation_status' => 'resolved', 'reconciled_by' => $admin->id,
+        'reconciled_at' => '2050-03-01 01:05:00', 'reconciliation_outcome' => $outcome, 'reconciliation_reference' => 'RF-EXTRA',
+    ]);
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'payment.refunded_external', 'payment_id' => $payment->id, 'actor_id' => $admin->id, 'evidence_key' => 'RF-EXTRA',
+    ]);
+    expect(app(RevenueReportMetrics::class)->summary(now()->startOfDay(), now()->endOfDay()))->toMatchArray([
+        'payment_total' => $settled === null ? 0.0 : 499005.0, 'external_refund_total' => 499005.0,
+    ]);
+})->with([
+    'duplicate on a paid order' => ['paid', Payment::DUPLICATE_EXTERNAL_REFUND],
+    'charge on a cancelled order' => ['cancelled', Payment::EXTERNAL_REFUND],
+]);

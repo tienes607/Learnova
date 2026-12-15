@@ -49,7 +49,7 @@ class CategoryDistributionWidget extends DashboardChartWidget
             ->join('categories', 'courses.category_id', '=', 'categories.id')
             ->whereNull('courses.deleted_at')
             ->where('courses.status', 'published')
-            ->when($this->alwaysFilterByDate || $hasDateFilter, fn ($query) => $query->whereBetween('enrollments.enrolled_at', [$start, $end]))
+            ->when($this->alwaysFilterByDate || $hasDateFilter, fn ($query) => $query->enrolledBetween($start, $end))
             ->when(filled($categoryId), fn ($query) => $query->where('categories.id', $categoryId))
             ->selectRaw('categories.id as category_id, categories.name as category_name, COUNT(enrollments.id) as total_enrollments')
             ->groupBy('categories.id', 'categories.name')

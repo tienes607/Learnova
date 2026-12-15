@@ -91,7 +91,7 @@ new class extends Component {
                                     @break
                                 @case('payout')
                                     <strong class="block">Chi trả {{ number_format((float) $alert->amount, 0, ',', '.') }} ₫ cho {{ $alert->detail }}</strong>
-                                    <span>Lệnh {{ $alert->subject }} đang chờ xử lý.</span>
+                                    <span>Lệnh {{ $alert->subject }} {{ $alert->status === 'requested' ? 'đang chờ xử lý.' : 'cần đối soát. Không chuyển tiền lần nữa.' }}</span>
                                     @break
                             @endswitch
                             <time datetime="{{ $sentAt->toIso8601String() }}" class="mt-1 block text-xs font-normal text-gray-500 tabular-nums dark:text-gray-400">

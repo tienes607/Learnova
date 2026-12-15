@@ -71,6 +71,33 @@ test('system totals and their timestamp use the same five minute cache', functio
     expect($updated['generated_at'])->toBe(now()->timestamp);
 });
 
+test('system totals are scoped to the selected dates even when unfiltered totals are cached', function (): void {
+    travelTo('2030-02-03 12:00:00');
+    $fixture = modelFixture('FinancialAdjustment');
+    $fixture['models']['Course']->forceFill(['created_at' => '2030-02-03 09:00:00'])->saveOrFail();
+    $fixture['models']['Payment']->forceFill(['succeeded_at' => now(), 'verified_at' => now()])->saveOrFail();
+    $fixture['root']->replicate()->forceFill([
+        'idempotency_key' => (string) Str::uuid(),
+        'kind' => 'manual',
+        'basis_delta' => '-2.00',
+        'instructor_delta' => '-2.00',
+        'effective_at' => '2030-02-02 09:00:00',
+    ])->saveOrFail();
+    $metrics = app(AdminSystemStatsMetrics::class);
+    $metrics->getMetrics();
+
+    $today = $metrics->getMetrics(['startDate' => '2030-02-03', 'endDate' => '2030-02-03']);
+    $yesterday = $metrics->getMetrics(['startDate' => '2030-02-02', 'endDate' => '2030-02-02']);
+
+    expect($today['total_courses'])->toBe(1)
+        ->and($today['total_orders'])->toBe(0)
+        ->and($today['verified_payment_count'])->toBe(1)
+        ->and($today['manual_adjustment_count'])->toBe(0)
+        ->and($yesterday['total_courses'])->toBe(0)
+        ->and($yesterday['verified_payment_count'])->toBe(0)
+        ->and($yesterday['manual_adjustment_count'])->toBe(1);
+});
+
 test('system payment totals keep every dong when the decimal sum exceeds floating point precision', function (): void {
     $order = modelFixture('Order')['root'];
     $order->forceFill(['list_price' => '9007199254740993.00', 'amount' => '9007199254740993.00'])->saveOrFail();

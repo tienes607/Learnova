@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Support\CourseReportMetrics;
+use App\Filament\Support\ReportDateRange;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 
@@ -12,10 +13,6 @@ class CourseCreationChartWidget extends ChartWidget
 
     protected ?string $heading = 'Khóa học mới theo tháng';
 
-    protected ?string $description = 'Số khóa học hiện còn trong hệ thống, theo tháng tạo trong 12 tháng gần nhất.';
-
-    protected ?string $emptyStateHeading = 'Chưa có khóa học mới trong 12 tháng gần nhất.';
-
     protected ?string $maxHeight = '320px';
 
     protected static ?int $sort = 3;
@@ -24,6 +21,20 @@ class CourseCreationChartWidget extends ChartWidget
         'scales' => ['y' => ['beginAtZero' => true, 'ticks' => ['precision' => 0]]],
         'plugins' => ['legend' => ['display' => false]],
     ];
+
+    public function getDescription(): string
+    {
+        return $this->hasDateFilter()
+            ? 'Số khóa học được tạo theo tháng trong khoảng đã chọn.'
+            : 'Số khóa học hiện còn trong hệ thống, theo tháng tạo trong 12 tháng gần nhất.';
+    }
+
+    public function getEmptyStateHeading(): string
+    {
+        return $this->hasDateFilter()
+            ? 'Chưa có khóa học mới trong khoảng đã chọn.'
+            : 'Chưa có khóa học mới trong 12 tháng gần nhất.';
+    }
 
     protected function getData(): array
     {
@@ -46,5 +57,12 @@ class CourseCreationChartWidget extends ChartWidget
     protected function getType(): string
     {
         return 'line';
+    }
+
+    private function hasDateFilter(): bool
+    {
+        return ReportDateRange::isAllTime($this->pageFilters)
+            || filled($this->pageFilters['startDate'] ?? null)
+            || filled($this->pageFilters['endDate'] ?? null);
     }
 }

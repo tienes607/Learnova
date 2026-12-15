@@ -18,6 +18,7 @@ use App\Models\Payment;
 use App\Models\RevenuePolicy;
 use App\Models\User;
 use App\Services\AdminDashboardMetrics;
+use Filament\Actions\Testing\TestAction;
 use Filament\Widgets\WidgetConfiguration;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -101,6 +102,10 @@ test('admin layout places search and the authenticated name in the sidebar witho
 });
 
 test('sidebar links preload the selected panel page on hover', function (string $role, string $page, string $destination): void {
+    if ($role === 'instructor') {
+        config(['course-basic.enabled' => false]);
+    }
+
     $user = User::factory()->create(['role' => $role]);
 
     $response = $this->actingAs($user)->get($page)->assertOk();
@@ -467,6 +472,21 @@ test('dashboard export links carry the current filters and update when cleared',
         ->assertSee(route('filament.admin.dashboard.report', ['format' => 'print'] + $filters))
         ->call('clearFilters')
         ->assertDontSee(route('filament.admin.dashboard.report', ['format' => 'xlsx'] + $filters));
+});
+
+test('the all time dashboard and its export include enrollments before this month', function (): void {
+    $this->travelTo(now()->parse('2030-01-03 12:00:00'));
+    modelFixture('Enrollment');
+    $this->actingAs(User::factory()->admin()->create());
+
+    $report = Livewire::test(AdminDashboard::class)
+        ->callAction(TestAction::make('allTime')->schemaComponent('quickPeriods', schema: 'filtersForm'));
+    $filters = $report->get('filters');
+    $url = route('filament.admin.dashboard.report', ['format' => 'print'] + $filters);
+
+    $report->assertSee($url);
+    expect(app(AdminDashboardMetrics::class)->summary($filters)['newEnrollments'])->toBe(1);
+    $this->get($url)->assertSeeTextInOrder(['Lượt ghi danh toàn thời gian', '1', 'lượt']);
 });
 
 test('admin can export the same filtered dashboard figures to print and Excel', function () {

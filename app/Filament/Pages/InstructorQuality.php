@@ -3,9 +3,12 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Resources\Reviews\ReviewResource;
+use App\Filament\Support\HasQuickReportPeriods;
+use App\Filament\Support\ReportDateRange;
 use App\Models\User;
 use App\Services\InstructorQualityReportMetrics;
 use Filament\Actions\Action;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
@@ -22,7 +25,9 @@ use UnitEnum;
 
 class InstructorQuality extends AdminPlaceholderPage implements HasTable
 {
-    use InteractsWithTable {
+    use HasQuickReportPeriods, InteractsWithTable {
+        InteractsWithTable::normalizeTableFilterValuesFromQueryString insteadof HasQuickReportPeriods;
+        updatedFilters as protected persistReportFilters;
         paginateTableQuery as protected paginateRanking;
     }
 
@@ -49,10 +54,25 @@ class InstructorQuality extends AdminPlaceholderPage implements HasTable
         $this->mountInteractsWithTable();
     }
 
+    public function filtersForm(Schema $schema): Schema
+    {
+        return $schema->components([
+            $this->reportFiltersSection(),
+        ]);
+    }
+
+    public function updatedFilters(): void
+    {
+        $this->persistReportFilters();
+        $this->resetPage();
+        $this->flushCachedTableRecords();
+    }
+
     public function table(Table $table): Table
     {
         return $table
-            ->query(app(InstructorQualityReportMetrics::class)->getInstructorQualityQuery())
+            ->query(fn (): Builder => app(InstructorQualityReportMetrics::class)
+                ->getInstructorQualityQuery(ReportDateRange::fromFilters($this->filters)))
             ->heading('Bảng xếp hạng chất lượng giảng viên')
             ->searchPlaceholder('Tìm theo tên giảng viên')
             ->columns([
@@ -102,8 +122,9 @@ class InstructorQuality extends AdminPlaceholderPage implements HasTable
                     ->modal()
                     ->modalHeading(fn (User $record): string => 'Đánh giá của '.$record->name)
                     ->modalContent(fn (User $record): View => view('filament.widgets.review-stats-distribution', [
-                        'report' => app(InstructorQualityReportMetrics::class)->ratingDistribution($record),
-                        'hasFilters' => false,
+                        'report' => app(InstructorQualityReportMetrics::class)
+                            ->ratingDistribution($record, ReportDateRange::fromFilters($this->filters)),
+                        'hasFilters' => filled($this->filters['startDate'] ?? null) || filled($this->filters['endDate'] ?? null),
                     ]))
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Đóng'),

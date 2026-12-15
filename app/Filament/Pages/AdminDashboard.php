@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Support\HasQuickReportPeriods;
 use App\Filament\Widgets\AdminKpiOverview;
 use App\Filament\Widgets\AlertsGovernanceWidget;
 use App\Filament\Widgets\AlertsWidget;
@@ -16,17 +17,12 @@ use App\Services\CreateAdminAnnouncement;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Dashboard;
-use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\Alignment;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\Widget;
 use Filament\Widgets\WidgetConfiguration;
@@ -40,7 +36,7 @@ use Illuminate\Support\Facades\Gate;
  */
 class AdminDashboard extends Dashboard
 {
-    use HasFiltersForm;
+    use HasQuickReportPeriods;
 
     protected static string $routePath = '/admin-dashboard';
 
@@ -66,57 +62,19 @@ class AdminDashboard extends Dashboard
 
     public function filtersForm(Schema $schema): Schema
     {
-        return $schema
-            ->components([
-                Section::make()
-                    ->schema([
-                        DatePicker::make('startDate')
-                            ->label('Từ ngày')
-                            ->maxDate(fn (Get $get): mixed => $get('endDate') ?: now()),
-                        DatePicker::make('endDate')
-                            ->label('Đến ngày')
-                            ->minDate(fn (Get $get): mixed => $get('startDate') ?: null)
-                            ->maxDate(now()),
-                        Select::make('orderStatus')
-                            ->label('Trạng thái đơn hàng')
-                            ->placeholder('Chọn trạng thái')
-                            ->options(AdminDashboardMetrics::ORDER_STATUSES),
-                        Select::make('categoryId')
-                            ->label('Danh mục khóa học')
-                            ->placeholder('Chọn danh mục')
-                            ->options(fn (): array => Category::query()
-                                ->orderBy('name')
-                                ->pluck('name', 'id')
-                                ->all())
-                            ->searchable(),
-                    ])
-                    ->columns([
-                        'md' => 2,
-                        'xl' => 4,
-                    ])
-                    ->footerActions([
-                        Action::make('clearFilters')
-                            ->label('Xóa bộ lọc')
-                            ->icon(Heroicon::OutlinedXMark)
-                            ->color('gray')
-                            ->size('sm')
-                            ->disabled(fn (): bool => collect($this->filters ?? [])->filter(fn (mixed $value): bool => filled($value))->isEmpty())
-                            ->action(fn () => $this->clearFilters()),
-                    ])
-                    ->footerActionsAlignment(Alignment::End)
-                    ->columnSpanFull(),
-            ]);
-    }
-
-    public function clearFilters(): void
-    {
-        $this->filters = null;
-
-        if ($this->persistsFiltersInSession()) {
-            session()->forget($this->getFiltersSessionKey());
-        }
-
-        $this->getFiltersForm()->fill();
+        return $schema->components([
+            $this->reportFiltersSection([
+                Select::make('orderStatus')
+                    ->label('Trạng thái đơn hàng')
+                    ->placeholder('Chọn trạng thái')
+                    ->options(AdminDashboardMetrics::ORDER_STATUSES),
+                Select::make('categoryId')
+                    ->label('Danh mục khóa học')
+                    ->placeholder('Chọn danh mục')
+                    ->options(fn (): array => Category::query()->orderBy('name')->pluck('name', 'id')->all())
+                    ->searchable(),
+            ], defaultPeriod: null),
+        ]);
     }
 
     /**

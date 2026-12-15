@@ -57,7 +57,7 @@ class Order extends Model
 
     public function settledPayment(): BelongsTo
     {
-        return $this->belongsTo(Payment::class, 'settled_payment_id', 'id');
+        return $this->belongsTo(Payment::class, 'settled_payment_id', 'id')->withExists('verifiedQueryNotifications');
     }
 
     public function payments(): HasMany
@@ -106,9 +106,9 @@ class Order extends Model
         $payment = $this->reconciliationPayment ?? $this->latestPayment;
 
         return match (true) {
-            $payment?->reconciliation_outcome === Payment::EXTERNAL_REFUND => 'Giao dịch đã được hoàn tiền bên ngoài hệ thống.',
-            $payment?->status === 'succeeded' && $payment->hasVerifiedIpn() && $payment->reconciliation_status === 'required' => 'Cổng thanh toán đã xác nhận giao dịch. Đơn hàng đang được đối soát.',
-            $payment?->status === 'failed' && $payment->hasVerifiedIpn() && $payment->reconciliation_status !== 'required' => 'Thanh toán thất bại.',
+            $payment?->wasRefundedExternally() => 'Giao dịch đã được hoàn tiền bên ngoài hệ thống.',
+            $payment?->status === 'succeeded' && $payment->hasVerifiedGatewayResult() && $payment->reconciliation_status === 'required' => 'Cổng thanh toán đã xác nhận giao dịch. Đơn hàng đang được đối soát.',
+            $payment?->status === 'failed' && $payment->hasVerifiedGatewayResult() && $payment->reconciliation_status !== 'required' => 'Thanh toán thất bại.',
             $payment !== null => 'Đang xử lý thanh toán.',
             default => 'Chưa thanh toán.',
         };
@@ -134,7 +134,7 @@ class Order extends Model
     public function latestPayment(): HasOne
     {
         return $this->hasOne(Payment::class, 'order_id', 'id')
-            ->ofMany(['created_at' => 'max', 'id' => 'max']);
+            ->ofMany(['created_at' => 'max', 'id' => 'max'])->withExists('verifiedQueryNotifications');
     }
 
     /** An earlier attempt can be confirmed after the learner has already retried. */
@@ -142,9 +142,9 @@ class Order extends Model
     {
         return $this->hasOne(Payment::class, 'order_id', 'id')
             ->where('status', 'succeeded')
-            ->where('verification_source', 'ipn')
+            ->withGatewayEvidence()->withExists('verifiedQueryNotifications')
             ->where(fn (Builder $query): Builder => $query->where('reconciliation_status', 'required')
-                ->orWhere('reconciliation_outcome', Payment::EXTERNAL_REFUND))
+                ->orWhereIn('reconciliation_outcome', Payment::EXTERNAL_REFUND_OUTCOMES))
             ->orderByRaw("CASE WHEN reconciliation_status = 'required' THEN 0 ELSE 1 END")
             ->latest('id');
     }

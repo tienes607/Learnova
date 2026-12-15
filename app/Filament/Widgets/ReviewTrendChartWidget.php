@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\ReportDateRange;
 use App\Filament\Support\ReviewReportFilters;
 use App\Services\ReviewStatsMetrics;
 use Carbon\Carbon;
@@ -87,6 +88,12 @@ class ReviewTrendChartWidget extends ChartWidget
     {
         [$start, $end, $categoryId] = ReviewReportFilters::fromFilters($this->pageFilters);
         $end ??= today()->endOfDay();
+
+        if (ReportDateRange::isAllTime($this->pageFilters)) {
+            $first = once(fn (): ?string => app(ReviewStatsMetrics::class)->firstReviewDate($categoryId));
+            $start = Carbon::parse($first ?? $end)->startOfDay();
+        }
+
         $start ??= $end->copy()->subDays(29)->startOfDay();
 
         return [$start, $end, $categoryId];

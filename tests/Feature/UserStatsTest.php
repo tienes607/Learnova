@@ -21,7 +21,7 @@ test('admins can view the user report with its filters and widgets', function ()
         ->assertOk()
         ->assertSee('Thống kê người dùng')
         ->assertSee('Áp dụng bộ lọc 30 ngày gần nhất.')
-        ->assertSee('Khoảng nhanh')
+        ->assertSee('Khoảng thời gian')
         ->assertSee('7 ngày');
 });
 
