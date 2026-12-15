@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class VnpayCheckout
@@ -83,7 +84,12 @@ class VnpayCheckout
     /** @return array{canPay: bool, gatewayReady: bool, courseAvailable: bool, otherOrderNumber: ?string} */
     private function evaluateCheckout(Order $order, ?User $buyer, ?Payment $payment): array
     {
-        $gatewayReady = $this->gateway->canCreatePayment();
+        $configurationError = $this->gateway->checkoutConfigurationError();
+        if ($configurationError !== null && $order->status === 'pending') {
+            Log::warning('VNPAY checkout unavailable.', ['reason' => $configurationError]);
+        }
+
+        $gatewayReady = $configurationError === null;
         $courseAvailable = $order->course?->isPubliclyAvailable() ?? false;
         $eligible = $gatewayReady
             && VnpayGateway::supportsAmount($order->amount)
