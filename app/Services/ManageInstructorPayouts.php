@@ -78,8 +78,9 @@ class ManageInstructorPayouts
             }
 
             if ($method === Payout::VNPAY_SANDBOX) {
-                if (! $this->gateway->canCreatePayment()) {
-                    throw new DomainException('Kiểm tra cấu hình merchant và URL nhận kết quả VNPAY Sandbox.');
+                $configurationError = $this->gateway->checkoutConfigurationError();
+                if ($configurationError !== null) {
+                    throw new DomainException($configurationError);
                 }
                 if (! VnpayGateway::supportsAmount((string) $amount)) {
                     throw new DomainException('Số tiền thử nghiệm qua VNPAY phải từ 5.000 đến 1.000.000.000 VND.');
