@@ -1,5 +1,6 @@
 <?php
 
+use App\Filament\Pages\VnpayPayments;
 use App\Filament\Resources\Revenue\Pages\ViewInstructorBalance;
 use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Models\DemoWallet;
@@ -64,12 +65,12 @@ function vnpayPayoutIpn(Payout $payout, array $overrides = []): array
     return [...$fields, 'vnp_SecureHash' => hash_hmac('sha512', http_build_query($fields), 'test-payout-key')];
 }
 
-test('Railway sandbox lets an admin start a VNPAY payout for an instructor with only a bank account', function (): void {
+test('Railway sandbox lets an admin start a VNPAY payout for an instructor with only a bank account', function (string $callback): void {
     $this->app->detectEnvironment(fn (): string => 'production');
     config([
         'app.url' => 'http://localhost',
         'services.vnpay.allow_sandbox_in_production' => true,
-        'services.vnpay.callback_base_url' => '',
+        'services.vnpay.callback_base_url' => $callback,
         'services.vnpay.railway_public_domain' => 'learnova.up.railway.app',
         'services.payouts.source_accounts.sandbox' => 'demo-bank-source',
     ]);
@@ -101,6 +102,73 @@ test('Railway sandbox lets an admin start a VNPAY payout for an instructor with 
     expect($checkout['vnp_ReturnUrl'])->toBe('https://learnova.up.railway.app/admin/revenue/payouts/'.$payout->id);
     $this->getJson(route('payments.vnpay.ipn', vnpayPayoutIpn($payout)))->assertJsonPath('RspCode', '00');
     expect((int) $wallet->balance())->toBe(5000);
+})->with([
+    'empty callback' => '',
+    'Railway public domain without a scheme' => 'learnova.up.railway.app',
+    'pasted HTTPS URL with surrounding whitespace' => " https://learnova.up.railway.app/\r\n",
+]);
+
+test('admins see which VNPAY setting blocks a payout before any funds are reserved', function (string $setting, ?string $value, string $message): void {
+    $this->app->detectEnvironment(fn (): string => 'production');
+    config([
+        'services.vnpay.allow_sandbox_in_production' => true,
+        'services.vnpay.railway_public_domain' => 'learnova.up.railway.app',
+        'services.vnpay.'.$setting => $value,
+    ]);
+    [$admin, $instructor] = vnpayPayoutWithoutWallet();
+    app(InstructorPayoutAccount::class)->save($instructor, [
+        'bank_name' => 'ACB', 'account_number' => '0009876543', 'account_holder' => $instructor->name,
+    ]);
+
+    Livewire::actingAs($admin)->test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->mountAction('create_payout')
+        ->set('mountedActions.0.data.channel_account', Payout::VNPAY_SANDBOX)
+        ->assertMountedActionModalSee($message)
+        ->assertMountedActionModalDontSee('test-payout-key')
+        ->set('mountedActions.0.data.amount', '5000')->callMountedAction()
+        ->assertNotified($message);
+
+    $this->assertDatabaseMissing('demo_wallets', ['instructor_id' => $instructor->id]);
+    $this->assertDatabaseMissing('payouts', ['instructor_id' => $instructor->id]);
+})->with([
+    'invalid merchant' => ['tmn_code', 'INVALID!', 'VNPAY_TMN_CODE phải gồm đúng 8 ký tự chữ hoặc số.'],
+    'missing signing key' => ['hash_secret', null, 'Chưa cấu hình VNPAY_HASH_SECRET.'],
+    'insecure callback' => ['callback_base_url', 'http://learnova.up.railway.app', 'Hãy đặt VNPAY_CALLBACK_BASE_URL thành địa chỉ HTTPS công khai của ứng dụng.'],
+    'different bare domain' => ['callback_base_url', 'other.example.test', 'Hãy đặt VNPAY_CALLBACK_BASE_URL thành địa chỉ HTTPS công khai của ứng dụng.'],
+    'callback with query' => ['callback_base_url', 'https://learnova.up.railway.app/?test=1', 'VNPAY_CALLBACK_BASE_URL không được chứa thông tin đăng nhập, chuỗi truy vấn hoặc dấu #.'],
+]);
+
+test('the admin payment page identifies missing VNPAY settings without exposing the configured URL', function (): void {
+    config([
+        'services.vnpay.tmn_code' => null,
+        'services.vnpay.callback_base_url' => 'https://learnova.example.test/?token=private-value',
+    ]);
+
+    $this->actingAs(User::factory()->admin()->create())->get(VnpayPayments::getUrl(panel: 'admin'))
+        ->assertSee('Chưa cấu hình VNPAY_TMN_CODE.')
+        ->assertSee('VNPAY_CALLBACK_BASE_URL')
+        ->assertDontSee('private-value')
+        ->assertDontSee('test-payout-key');
+});
+
+test('a blank callback uses the configured HTTPS app URL and trims the merchant code', function (): void {
+    config([
+        'app.url' => 'https://learnova.example.test',
+        'services.vnpay.callback_base_url' => '  ',
+        'services.vnpay.railway_public_domain' => 'learnova.up.railway.app',
+        'services.vnpay.tmn_code' => " TESTLN01\n",
+    ]);
+    [$admin, $instructor] = vnpayPayoutRecipients();
+    $service = app(ManageInstructorPayouts::class);
+
+    $payout = $service->create($admin, $instructor, [
+        'request_key' => (string) Str::uuid(), 'amount' => '5000', 'channel_account' => Payout::VNPAY_SANDBOX,
+    ]);
+    $url = $service->startVnpay($admin, $payout, '127.0.0.1');
+
+    parse_str(parse_url($url, PHP_URL_QUERY), $checkout);
+    expect($checkout['vnp_TmnCode'])->toBe('TESTLN01')
+        ->and($checkout['vnp_ReturnUrl'])->toBe('https://learnova.example.test/admin/revenue/payouts/'.$payout->id);
 });
 
 test('a rejected payout leaves the instructor without a new demo wallet or reserved funds', function (): void {

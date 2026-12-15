@@ -62,10 +62,11 @@ class VnpayPayments extends Page implements HasTable
         }
 
         $wallet = DemoWallet::query()->findOrFail(DemoWallet::PLATFORM);
-        $ipnUrl = app(VnpayGateway::class)->ipnUrl();
+        $gateway = app(VnpayGateway::class);
+        $ipnUrl = $gateway->ipnUrl();
 
         return 'Ví demo Learnova · Số dư mô phỏng '.app(InstructorRevenueSummary::class)->formatAmount($wallet->balance())
-            .($ipnUrl === null ? ' · Kiểm tra mã website, khóa VNPAY và địa chỉ HTTPS của ứng dụng.'
+            .($ipnUrl === null ? ' · '.$gateway->checkoutConfigurationError()
                 : ' · Địa chỉ IPN cần đăng ký với VNPAY Sandbox là '.$ipnUrl);
     }
 

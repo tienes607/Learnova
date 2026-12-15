@@ -31,24 +31,55 @@ class VnpayGateway
 
     public function merchantAccount(): string
     {
-        return (string) config('services.vnpay.tmn_code');
+        return trim((string) config('services.vnpay.tmn_code'));
     }
 
     public function hasCredentials(): bool
     {
-        return Payment::usesSandbox()
-            && preg_match('/\A[A-Za-z0-9]{8}\z/', $this->merchantAccount()) === 1
-            && filled(config('services.vnpay.hash_secret'));
+        return $this->credentialErrors() === [];
+    }
+
+    /** @return list<string> */
+    private function credentialErrors(): array
+    {
+        if (! Payment::usesSandbox()) {
+            return ['VNPAY Sandbox đang tắt.'];
+        }
+
+        $errors = [];
+        $merchant = $this->merchantAccount();
+        if ($merchant === '') {
+            $errors[] = 'Chưa cấu hình VNPAY_TMN_CODE.';
+        } elseif (! preg_match('/\A[A-Za-z0-9]{8}\z/', $merchant)) {
+            $errors[] = 'VNPAY_TMN_CODE phải gồm đúng 8 ký tự chữ hoặc số.';
+        }
+
+        $secret = config('services.vnpay.hash_secret');
+        if (! is_string($secret) || blank($secret)) {
+            $errors[] = 'Chưa cấu hình VNPAY_HASH_SECRET.';
+        }
+
+        return $errors;
     }
 
     public function canCreatePayment(): bool
     {
+        return $this->checkoutConfigurationError() === null;
+    }
+
+    public function checkoutConfigurationError(): ?string
+    {
+        $errors = $this->credentialErrors();
         $base = $this->callbackBaseUrl();
         $url = parse_url($base);
 
-        return $this->hasCredentials() && filter_var($base, FILTER_VALIDATE_URL) !== false
-            && ($url['scheme'] ?? null) === 'https' && isset($url['host'])
-            && ! isset($url['user']) && ! isset($url['pass']) && ! isset($url['query']) && ! isset($url['fragment']);
+        if (! filter_var($base, FILTER_VALIDATE_URL) || ($url['scheme'] ?? null) !== 'https' || ! isset($url['host'])) {
+            $errors[] = 'Hãy đặt VNPAY_CALLBACK_BASE_URL thành địa chỉ HTTPS công khai của ứng dụng.';
+        } elseif (isset($url['user']) || isset($url['pass']) || isset($url['query']) || isset($url['fragment'])) {
+            $errors[] = 'VNPAY_CALLBACK_BASE_URL không được chứa thông tin đăng nhập, chuỗi truy vấn hoặc dấu #.';
+        }
+
+        return $errors === [] ? null : implode(' ', $errors);
     }
 
     public function ipnUrl(): ?string
@@ -226,14 +257,14 @@ class VnpayGateway
 
     private function callbackBaseUrl(): string
     {
-        $callback = config('services.vnpay.callback_base_url');
-        $appUrl = (string) config('app.url');
-        $domain = (string) config('services.vnpay.railway_public_domain');
-        if (blank($callback) && ! str_starts_with($appUrl, 'https://')
-            && filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
+        $callback = trim((string) config('services.vnpay.callback_base_url'));
+        $appUrl = trim((string) config('app.url'));
+        $domain = trim((string) config('services.vnpay.railway_public_domain'));
+        if (filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+            && ($callback === $domain || ($callback === '' && ! str_starts_with($appUrl, 'https://')))) {
             return 'https://'.$domain;
         }
 
-        return rtrim((string) ($callback ?: $appUrl), '/');
+        return rtrim($callback !== '' ? $callback : $appUrl, '/');
     }
 }

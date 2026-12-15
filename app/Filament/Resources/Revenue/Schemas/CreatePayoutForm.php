@@ -6,6 +6,7 @@ use App\Models\DemoWallet;
 use App\Models\Payout;
 use App\Models\User;
 use App\Services\InstructorRevenueSummary;
+use App\Services\VnpayGateway;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
@@ -59,9 +60,10 @@ class CreatePayoutForm
                 ->options($sourceAccounts + $bankAccounts)
                 ->live()
                 ->default($wallet !== null ? DemoWallet::PLATFORM : null)
-                ->helperText(fn (Get $get): string => match ($get('channel_account')) {
+                ->helperText(fn (Get $get, VnpayGateway $gateway): string => match ($get('channel_account')) {
                     DemoWallet::PLATFORM => 'Chuyển số dư mô phỏng trong Learnova.',
-                    Payout::VNPAY_SANDBOX => 'Thanh toán bằng thẻ test trên VNPAY để ghi có vào ví demo của giảng viên.',
+                    Payout::VNPAY_SANDBOX => $gateway->checkoutConfigurationError()
+                        ?? 'Thanh toán bằng thẻ test trên VNPAY để ghi có vào ví demo của giảng viên.',
                     default => $bankHint,
                 })
                 ->required(),
