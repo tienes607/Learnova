@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Instructor;
 
 use App\Http\Controllers\Controller;
+use App\Models\Course;
 use App\Models\User;
 use App\Services\InstructorReportMetrics;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class InstructorReportController extends Controller
@@ -24,6 +26,24 @@ class InstructorReportController extends Controller
     {
         return view('instructor.reports.students', [
             'report' => $this->metrics->studentStats($this->instructor($request)),
+        ]);
+    }
+
+    public function reviews(Request $request): View
+    {
+        return view('instructor.reviews.index', [
+            'report' => $this->metrics->reviews($this->instructor($request)),
+        ]);
+    }
+
+    public function courseRating(Request $request, Course $course): View
+    {
+        $instructor = $this->instructor($request);
+        Gate::forUser($instructor)->authorize('viewRatingsAsInstructor', $course);
+
+        return view('instructor.reports.course-rating', [
+            'course' => $course,
+            'report' => $this->metrics->courseRating($course),
         ]);
     }
 

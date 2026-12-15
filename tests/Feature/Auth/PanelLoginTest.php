@@ -11,7 +11,12 @@ test('staff return to their requested panel page after signing in through the sh
 
     $this->get($destination)->assertRedirectToRoute("filament.$panel.auth.login");
     $this->get(route("filament.$panel.auth.login"))->assertRedirectToRoute('login');
-    $this->get(route('login'))->assertOk()->assertViewIs('auth.login');
+    $this->get(route('login'))
+        ->assertOk()
+        ->assertViewIs('auth.login')
+        ->assertSee('data-theme="learnova"', false)
+        ->assertSee('learnova-control', false)
+        ->assertSee('learnova-primary', false);
 
     $this->post(route('login.store'), ['email' => $user->email, 'password' => 'ValidPass123!'])
         ->assertRedirect($destination);

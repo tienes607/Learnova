@@ -71,7 +71,9 @@ test('a learner with a paid active grant can submit a review and its rating appe
 
     $this->actingAs($context['learner'])->get($courseUrl)
         ->assertSee('Viết đánh giá khóa học')
-        ->assertSee('Chia sẻ nhận xét và chấm từ 1 đến 5 sao.');
+        ->assertSee('Chia sẻ nhận xét và chấm từ 1 đến 5 sao.')
+        ->assertSee('learnova-control', false)
+        ->assertSee('learnova-primary', false);
 
     $this->post(route('reviews.store', $context['course']), [
         'rating' => '5',

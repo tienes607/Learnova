@@ -54,7 +54,10 @@ test('registration screen can be rendered', function () {
         ->assertSee('Đăng ký tài khoản mới')
         ->assertSee('Email')
         ->assertSee('Mật khẩu')
-        ->assertSee('Xác nhận mật khẩu');
+        ->assertSee('Xác nhận mật khẩu')
+        ->assertSee('data-theme="learnova"', false)
+        ->assertSee('learnova-control', false)
+        ->assertSee('learnova-primary', false);
 });
 
 test('new users can register and see success alert', function () {

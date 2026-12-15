@@ -99,6 +99,19 @@ class CoursePolicy
         return Response::allow();
     }
 
+    public function viewRatingsAsInstructor(User $user, Course $course): Response
+    {
+        if (! $this->isActiveInstructor($user)) {
+            return Response::deny('Tài khoản không có quyền xem đánh giá khóa học.');
+        }
+
+        if ((string) $course->instructor_id !== (string) $user->id || $course->trashed()) {
+            return Response::denyAsNotFound();
+        }
+
+        return Response::allow();
+    }
+
     public function updateAsInstructor(User $user, Course $course): Response
     {
         if (! $this->isActiveInstructor($user)) {

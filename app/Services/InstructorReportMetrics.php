@@ -11,6 +11,7 @@ use App\Models\RevenueAllocation;
 use App\Models\Review;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -62,6 +63,77 @@ class InstructorReportMetrics
         ];
     }
 
+    /**
+     * @return array{summary: array{total: int, average: ?float}, reviews: LengthAwarePaginator<int, Review>}
+     */
+    public function reviews(User $instructor): array
+    {
+        $query = $this->instructorReviewsQuery($instructor);
+        $summary = (clone $query)
+            ->selectRaw('COUNT(reviews.id) as total_reviews')
+            ->selectRaw('AVG(reviews.rating) as average_rating')
+            ->first();
+
+        $reviews = $query
+            ->with([
+                'enrollment.learner:id,name',
+                'enrollment.course:id,title,instructor_id',
+            ])
+            ->orderByDesc('reviews.created_at')
+            ->orderByDesc('reviews.id')
+            ->paginate(10)
+            ->withQueryString();
+
+        return [
+            'summary' => [
+                'total' => (int) ($summary?->total_reviews ?? 0),
+                'average' => $summary?->average_rating === null ? null : round((float) $summary->average_rating, 1),
+            ],
+            'reviews' => $reviews,
+        ];
+    }
+
+    /**
+     * @return array{summary: array{total: int, average: ?float, rating_counts: array<int, int>}, reviews: LengthAwarePaginator<int, Review>}
+     */
+    public function courseRating(Course $course): array
+    {
+        $query = Review::query()
+            ->published()
+            ->whereHas('enrollment', fn (Builder $enrollment): Builder => $enrollment
+                ->where('course_id', $course->getKey()));
+        $summary = (clone $query)
+            ->selectRaw('COUNT(reviews.id) as total_reviews')
+            ->selectRaw('AVG(reviews.rating) as average_rating')
+            ->first();
+        $counts = (clone $query)
+            ->toBase()
+            ->selectRaw('reviews.rating, COUNT(*) as review_count')
+            ->groupBy('reviews.rating')
+            ->pluck('review_count', 'rating');
+        $ratingCounts = [];
+
+        foreach (range(1, 5) as $rating) {
+            $ratingCounts[$rating] = (int) $counts->get($rating, 0);
+        }
+
+        $reviews = $query
+            ->with('enrollment.learner:id,name')
+            ->orderByDesc('reviews.created_at')
+            ->orderByDesc('reviews.id')
+            ->paginate(10)
+            ->withQueryString();
+
+        return [
+            'summary' => [
+                'total' => (int) ($summary?->total_reviews ?? 0),
+                'average' => $summary?->average_rating === null ? null : round((float) $summary->average_rating, 1),
+                'rating_counts' => $ratingCounts,
+            ],
+            'reviews' => $reviews,
+        ];
+    }
+
     /** @param array{startDate?: ?string, endDate?: ?string, period?: ?string} $filters */
     public function revenue(User $instructor, array $filters): array
     {
@@ -106,6 +178,17 @@ class InstructorReportMetrics
     {
         return Enrollment::query()->whereHas('course', fn (Builder $course): Builder => $course->where('instructor_id', $instructor->getKey()))
             ->whereHas('grant', fn (Builder $grant): Builder => $grant->whereNull('revoked_at'));
+    }
+
+    /**
+     * @return Builder<Review>
+     */
+    private function instructorReviewsQuery(User $instructor): Builder
+    {
+        return Review::query()
+            ->published()
+            ->whereHas('enrollment.course', fn (Builder $course): Builder => $course
+                ->where('courses.instructor_id', $instructor->getKey()));
     }
 
     /** @return Builder<Review> */

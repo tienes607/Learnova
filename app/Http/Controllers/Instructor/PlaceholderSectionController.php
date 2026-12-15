@@ -15,12 +15,6 @@ class PlaceholderSectionController extends Controller
             'activeNav' => 'students',
             'description' => 'Phần quản lý học viên hiện chưa có nội dung.',
         ],
-        'reviews' => [
-            'title' => 'Đánh giá',
-            'heading' => 'Đánh giá',
-            'activeNav' => 'reviews',
-            'description' => 'Phần quản lý đánh giá hiện chưa có nội dung.',
-        ],
         'revenue' => [
             'title' => 'Báo cáo doanh thu',
             'heading' => 'Báo cáo doanh thu',
