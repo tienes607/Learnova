@@ -102,6 +102,10 @@ test('admin layout places search and the authenticated name in the sidebar witho
 });
 
 test('sidebar links preload the selected panel page on hover', function (string $role, string $page, string $destination): void {
+    if ($role === 'instructor') {
+        config(['course-basic.enabled' => false]);
+    }
+
     $user = User::factory()->create(['role' => $role]);
 
     $response = $this->actingAs($user)->get($page)->assertOk();
