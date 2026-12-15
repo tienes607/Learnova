@@ -66,6 +66,13 @@ class Course extends Model
             && $this->blocked_at === null;
     }
 
+    public function isFree(): bool
+    {
+        return (int) $this->effective_price === 0
+            && (int) $this->price === 0
+            && $this->sale_price === null;
+    }
+
     public static function formatVnd(?string $amount): string
     {
         if ($amount === null) {

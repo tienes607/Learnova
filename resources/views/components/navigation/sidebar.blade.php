@@ -48,18 +48,21 @@
         [
             'key' => 'revenue',
             'label' => 'Báo cáo doanh thu',
-            'route' => $canViewFinances ? 'filament.instructor.pages.instructor-cash-flow-history' : 'instructor.revenue.index',
+            'route' => 'instructor.revenue.index',
             'pattern' => 'instructor.revenue.*',
             'icon' => 'revenue',
         ],
-        [
+    ];
+
+    if (! $canViewFinances) {
+        $navItems[] = [
             'key' => 'payouts',
             'label' => 'Số dư & chi trả',
-            'route' => $canViewFinances ? 'filament.instructor.pages.instructor-revenue-overview' : 'instructor.payouts.index',
+            'route' => 'instructor.payouts.index',
             'pattern' => 'instructor.payouts.*',
             'icon' => 'payouts',
-        ],
-    ];
+        ];
+    }
 @endphp
 
 <aside

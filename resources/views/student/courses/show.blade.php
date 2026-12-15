@@ -26,7 +26,9 @@
     $hasManagedThumbnail = is_string($detail['thumbnail']) && CourseThumbnailStorage::isManagedPath($detail['thumbnail']);
     $effectivePriceText = Course::formatVnd($course->effective_price);
     $showPurchase = $ctaState === 'can_buy' || ($ctaState === 'guest' && ! $isFree);
+    $showFreeEnroll = $ctaState === 'can_enroll_free' || ($ctaState === 'guest' && $isFree);
     $purchaseLabel = $confirmPurchase ? 'Xác nhận mua khóa học' : 'Mua khóa học ngay';
+    $freeEnrollLabel = $confirmPurchase ? 'Xác nhận đăng ký miễn phí' : 'Đăng ký học miễn phí';
 
     $durationMinutes = (int) $totals['duration_minutes'];
     $durationText = match (true) {
@@ -50,6 +52,11 @@
                 @if ($checkoutKey !== null)
                     <input type="hidden" name="checkout_key" value="{{ $checkoutKey }}">
                 @endif
+            </form>
+        @endif
+        @if ($showFreeEnroll)
+            <form id="course-free-enroll" method="post" action="{{ route('courses.enroll-free', $course) }}">
+                @csrf
             </form>
         @endif
         @if ($errors->hasAny(['order', 'checkout_key']))
@@ -227,25 +234,15 @@
                                 {{ $ctaState === 'guest' ? 'Đăng nhập để mua khóa học' : $purchaseLabel }}
                             </button>
                             <p class="mt-2 text-center text-xs text-muted">Thanh toán qua VNPAY trong 60 phút kể từ khi tạo đơn.</p>
-                        @elseif ($ctaState === 'guest')
-                            <a
-                                href="{{ route('login') }}"
+                        @elseif ($showFreeEnroll)
+                            <button
+                                type="submit" form="course-free-enroll"
                                 class="btn btn-primary min-h-[46px] w-full rounded-xl border-0 bg-brand text-sm font-semibold text-white shadow-none hover:bg-brand-hover"
                             >
-                                Đăng nhập để đăng ký miễn phí
-                            </a>
-                        @elseif ($ctaState === 'can_enroll_free')
-                            <button
-                                type="button"
-                                disabled
-                                aria-disabled="true"
-                                title="Chức năng đăng ký miễn phí đang được hoàn thiện"
-                                class="btn btn-primary min-h-[46px] w-full cursor-not-allowed rounded-xl border-0 bg-brand/70 text-sm font-semibold text-white shadow-none"
-                            >
-                                Đăng ký học miễn phí
+                                {{ $ctaState === 'guest' ? 'Đăng nhập để đăng ký miễn phí' : $freeEnrollLabel }}
                             </button>
-                            <p class="mt-2 text-center text-[11px] text-muted">
-                                Chức năng đăng ký miễn phí đang được hoàn thiện.
+                            <p class="mt-2 text-center text-xs text-muted">
+                                Đăng ký ngay không cần thanh toán · Truy cập bài học trọn đời.
                             </p>
                         @elseif ($ctaState === 'unavailable')
                             <p class="rounded-xl bg-warning-bg px-4 py-3 text-xs text-warning">VNPAY chưa hỗ trợ thanh toán số tiền này.</p>
@@ -600,13 +597,13 @@
                     >
                         {{ $ctaState === 'guest' ? 'Đăng nhập để mua' : $purchaseLabel }}
                     </button>
-                @elseif ($ctaState === 'guest')
-                    <a
-                        href="{{ route('login') }}"
+                @elseif ($showFreeEnroll)
+                    <button
+                        type="submit" form="course-free-enroll"
                         class="btn btn-primary min-h-11 rounded-xl border-0 bg-brand px-5 text-xs font-semibold text-white shadow-none hover:bg-brand-hover"
                     >
-                        Đăng nhập để đăng ký
-                    </a>
+                        {{ $ctaState === 'guest' ? 'Đăng nhập để đăng ký' : $freeEnrollLabel }}
+                    </button>
                 @elseif ($ctaState === 'enrolled')
                     <a
                         href="{{ route('learning.show', $course) }}"
@@ -622,15 +619,6 @@
                     <span class="rounded-full bg-danger-bg px-3.5 py-2 text-xs font-semibold text-danger">
                         Quyền học bị thu hồi
                     </span>
-                @elseif ($ctaState === 'can_enroll_free')
-                    <button
-                        type="button"
-                        disabled
-                        aria-disabled="true"
-                        class="btn btn-primary min-h-11 cursor-not-allowed rounded-xl border-0 bg-brand/70 px-5 text-xs font-semibold text-white shadow-none"
-                    >
-                        Đăng ký học miễn phí
-                    </button>
                 @elseif ($ctaState === 'unavailable')
                     <span class="text-xs text-warning">VNPAY chưa hỗ trợ số tiền này.</span>
                 @else

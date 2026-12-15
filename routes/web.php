@@ -1,8 +1,11 @@
 <?php
 
 use App\Http\Controllers\CourseRevisionController;
+use App\Http\Controllers\FreeEnrollmentController;
 use App\Http\Controllers\Instructor\CourseController;
+use App\Http\Controllers\Instructor\PayoutAccountController;
 use App\Http\Controllers\Instructor\PlaceholderSectionController;
+use App\Http\Controllers\Instructor\RevenueHistoryController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderPaymentController;
 use App\Http\Controllers\PurchaseHistoryController;
@@ -21,6 +24,7 @@ Route::get('/courses', [CatalogController::class, 'index'])->name('catalog.index
 Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumbnail'])->name('catalog.courses.thumbnail');
 Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->withTrashed()->name('catalog.courses.show');
 Route::post('/courses/{course:slug}/orders', [OrderController::class, 'store'])->withTrashed()->name('orders.store');
+Route::post('/courses/{course:slug}/enroll-free', [FreeEnrollmentController::class, 'store'])->withTrashed()->name('courses.enroll-free');
 
 Route::middleware('auth')->controller(CourseRevisionController::class)->group(function (): void {
     Route::get('/revisions/{revision}/preview', 'preview')->name('revisions.preview');
@@ -100,12 +104,17 @@ Route::prefix('instructor')->name('instructor.')
         Route::get('reviews', PlaceholderSectionController::class)
             ->defaults('section', 'reviews')
             ->name('reviews.index');
-        Route::get('revenue', PlaceholderSectionController::class)
-            ->defaults('section', 'revenue')
+        Route::get('revenue', [RevenueHistoryController::class, 'index'])
             ->name('revenue.index');
         Route::get('payouts', PlaceholderSectionController::class)
             ->defaults('section', 'payouts')
             ->name('payouts.index');
+        Route::get('payouts/{payout}/evidence', [RevenueHistoryController::class, 'downloadEvidence'])
+            ->name('payouts.evidence.download');
+        Route::put('payout-account', [PayoutAccountController::class, 'update'])
+            ->name('payout-account.update');
+        Route::post('demo-wallet', [PayoutAccountController::class, 'activateDemoWallet'])
+            ->name('demo-wallet.activate');
         Route::get('profile', PlaceholderSectionController::class)
             ->defaults('section', 'profile')
             ->name('profile.edit');

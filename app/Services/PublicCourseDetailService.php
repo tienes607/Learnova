@@ -123,7 +123,7 @@ class PublicCourseDetailService
             ->whereNull('c.deleted_at')
             ->count();
 
-        $isFree = (int) $course->effective_price === 0;
+        $isFree = $course->isFree();
 
         $ctaState = $this->resolveCtaState($course, $viewer, $isFree);
 
@@ -297,7 +297,7 @@ class PublicCourseDetailService
         }
 
         if ($isFree) {
-            return 'can_enroll_free';
+            return $viewer->can('enrollFree', $course) ? 'can_enroll_free' : 'account_restricted';
         }
 
         if (! $payable) {

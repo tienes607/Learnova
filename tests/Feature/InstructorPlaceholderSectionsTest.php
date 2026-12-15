@@ -23,7 +23,6 @@ test('active instructor can open every unimplemented sidebar section and sees an
     'dashboard' => ['instructor.dashboard', 'Tổng quan'],
     'students' => ['instructor.students.index', 'Học viên'],
     'reviews' => ['instructor.reviews.index', 'Đánh giá'],
-    'revenue' => ['instructor.revenue.index', 'Báo cáo doanh thu'],
     'payouts' => ['instructor.payouts.index', 'Số dư & chi trả'],
     'profile' => ['instructor.profile.edit', 'Cài đặt tài khoản'],
 ]);

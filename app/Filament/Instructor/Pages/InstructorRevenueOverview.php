@@ -3,6 +3,7 @@
 namespace App\Filament\Instructor\Pages;
 
 use App\Filament\Instructor\Widgets\InstructorRevenueSummaryWidget;
+use App\Models\Course;
 use App\Models\User;
 use App\Services\InstructorPayoutAccount;
 use App\Services\InstructorRevenueSummary;
@@ -30,6 +31,15 @@ class InstructorRevenueOverview extends Dashboard
     protected static string|UnitEnum|null $navigationGroup = 'Tài chính';
 
     protected static ?int $navigationSort = 1;
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        if (config('course-basic.enabled') === true && auth()->user()?->can('viewAnyAsInstructor', Course::class)) {
+            return false;
+        }
+
+        return static::canAccess();
+    }
 
     public static function canAccess(): bool
     {

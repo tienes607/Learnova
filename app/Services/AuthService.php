@@ -30,6 +30,10 @@ class AuthService
             return $this->homeUrl($user);
         }
 
+        if ($path === 'instructor' && $user->role === User::ROLE_INSTRUCTOR && config('course-basic.enabled') === true) {
+            return route('instructor.courses.index');
+        }
+
         return $intendedUrl;
     }
 

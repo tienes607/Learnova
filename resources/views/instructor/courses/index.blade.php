@@ -96,6 +96,10 @@
         </div>
     @endif
 
+    @if (($revenueOverview['visible'] ?? false) === true)
+        @include('instructor.courses.partials.revenue-overview', ['revenueOverview' => $revenueOverview])
+    @endif
+
     {{-- 1. Dải trạng thái lọc nhanh (Summary Pill Strip) --}}
     <nav aria-label="Lọc theo trạng thái khóa học" class="flex flex-wrap items-center gap-3">
         @foreach ($statusTabs as $tab)

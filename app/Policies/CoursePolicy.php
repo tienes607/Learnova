@@ -31,6 +31,16 @@ class CoursePolicy
             && $user->hasPermission('orders.pay-own');
     }
 
+    public function enrollFree(User $user, Course $course): bool
+    {
+        return $course->isPubliclyAvailable()
+            && $course->isFree()
+            && $course->instructor_id !== $user->getKey()
+            && $user->isActive()
+            && ! $user->trashed()
+            && $user->hasPermission('orders.pay-own');
+    }
+
     public function update(User $user, Course $course): bool
     {
         return $user->hasPermission('courses.manage');

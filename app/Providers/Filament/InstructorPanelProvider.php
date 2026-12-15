@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use App\Filament\Instructor\Pages\InstructorCashFlowHistory;
 use App\Filament\Instructor\Pages\InstructorRevenueOverview;
 use App\Http\Middleware\EnsureUserIsActive;
+use App\Http\Middleware\RedirectInstructorOverviewToCourses;
 use App\Models\Course;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -35,6 +36,9 @@ class InstructorPanelProvider extends PanelProvider
             ->spaUrlExceptions(fn (): array => [route('instructor.courses.index')])
             ->unsavedChangesAlerts()
             ->brandName('Learnova')
+            ->homeUrl(fn (): string => config('course-basic.enabled') === true && auth()->user()?->can('viewAnyAsInstructor', Course::class)
+                ? route('instructor.courses.index')
+                : InstructorRevenueOverview::getUrl())
             ->login(fn (): RedirectResponse => to_route('login'))
             ->colors([
                 'primary' => Color::Amber,
@@ -72,6 +76,7 @@ class InstructorPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
+                RedirectInstructorOverviewToCourses::class,
             ]);
     }
 }

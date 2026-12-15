@@ -20,8 +20,23 @@ test('staff return to their requested panel page after signing in through the sh
     $this->get($destination)->assertOk();
 })->with([
     ['admin', 'filament.admin.resources.students.index'],
-    ['instructor', 'filament.instructor.pages.instructor-revenue-overview'],
+    ['instructor', 'filament.instructor.pages.instructor-cash-flow-history'],
 ]);
+
+test('instructors signing in from the root instructor link land on the unified course and revenue page', function (): void {
+    config(['course-basic.enabled' => true]);
+    $instructor = User::factory()->instructor()->create(['password' => 'ValidPass123!']);
+
+    $this->get(route('filament.instructor.pages.instructor-revenue-overview'))
+        ->assertRedirectToRoute('filament.instructor.auth.login');
+    $this->get(route('filament.instructor.auth.login'))->assertRedirectToRoute('login');
+
+    $this->post(route('login.store'), ['email' => $instructor->email, 'password' => 'ValidPass123!'])
+        ->assertRedirectToRoute('instructor.courses.index');
+
+    $this->assertAuthenticatedAs($instructor);
+    $this->get(route('instructor.courses.index'))->assertOk()->assertSee('Số dư & doanh thu');
+});
 
 test('login opens the account home when the requested panel belongs to another role', function (string $role, string $page, string $home): void {
     config(['course-basic.enabled' => true]);

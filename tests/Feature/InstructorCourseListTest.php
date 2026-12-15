@@ -46,12 +46,25 @@ test('course list enforces feature flag authentication and active instructor acc
 test('instructors can switch between their finance panel and course studio when course management is enabled', function (): void {
     $instructor = User::factory()->instructor()->create();
     $overview = route('filament.instructor.pages.instructor-revenue-overview');
+    $history = route('filament.instructor.pages.instructor-cash-flow-history');
+    $studioRevenue = route('instructor.revenue.index');
     $courses = route('instructor.courses.index');
 
-    $this->actingAs($instructor)->get($overview)->assertOk()->assertSee('href="'.$courses.'"', false);
+    $this->actingAs($instructor)->get($overview)->assertRedirect($courses);
     $this->get($courses)->assertOk()
-        ->assertSee('href="'.$overview.'"', false)
-        ->assertSee('href="'.route('filament.instructor.pages.instructor-cash-flow-history').'"', false);
+        ->assertSee('Số dư &amp; doanh thu', false)
+        ->assertSee('Tổng quan thu nhập')
+        ->assertSee('Tài khoản nhận tiền')
+        ->assertDontSee('href="'.$overview.'"', false)
+        ->assertSee('href="'.$studioRevenue.'"', false);
+    $this->get($studioRevenue)->assertOk()
+        ->assertSee('Báo cáo doanh thu')
+        ->assertSee('Lịch sử chia doanh thu')
+        ->assertSee('Lịch sử chi trả')
+        ->assertSee('Hoàn tiền &amp; điều chỉnh', false);
+    $this->get($history)->assertOk()
+        ->assertSee('href="'.$courses.'"', false)
+        ->assertDontSee('href="'.$overview.'"', false);
 });
 
 test('the finance panel hides the course studio when course management is disabled', function (): void {

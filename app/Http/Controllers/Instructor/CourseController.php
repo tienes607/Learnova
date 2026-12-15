@@ -15,11 +15,13 @@ use App\Services\CourseBasicService;
 use App\Services\CoursePublicationService;
 use App\Services\CourseThumbnailStorage;
 use App\Services\InstructorCourseListService;
+use App\Services\InstructorRevenueSummary;
 use App\Services\LessonAssetStorage;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -33,6 +35,7 @@ class CourseController extends Controller
         private InstructorCourseListService $listService,
         private LessonAssetStorage $lessonAssets,
         private CoursePublicationService $publicationService,
+        private InstructorRevenueSummary $revenueSummary,
     ) {}
 
     public function index(ListInstructorCoursesRequest $request): View
@@ -41,12 +44,50 @@ class CourseController extends Controller
 
         $filters = $request->filters();
         $instructor = $request->user('web');
+        $canViewRevenue = $instructor->hasPermission('payouts.view-own');
+        $canReceivePayouts = $instructor->hasPermission('payouts.receive');
+
+        $revenueOverview = [
+            'visible' => false,
+            'requires_review' => false,
+            'payouts_blocked' => false,
+            'can_receive_payouts' => $canReceivePayouts,
+            'can_activate_demo_wallet' => false,
+            'demo_wallet_code' => null,
+            'demo_wallet_balance' => null,
+            'payout_account' => [],
+            'earned' => null,
+            'paid' => null,
+            'available' => null,
+            'pending_payout' => null,
+        ];
+
+        if ($canViewRevenue) {
+            $summary = $this->revenueSummary->calculate($instructor);
+            $demoWallet = app()->isProduction() ? null : $instructor->demoWallet()->first();
+
+            $revenueOverview = [
+                'visible' => true,
+                'requires_review' => $summary['requires_review'],
+                'payouts_blocked' => $summary['payouts_blocked'],
+                'can_receive_payouts' => $canReceivePayouts,
+                'can_activate_demo_wallet' => ! app()->isProduction() && $canReceivePayouts && $demoWallet === null,
+                'demo_wallet_code' => $demoWallet?->code,
+                'demo_wallet_balance' => $demoWallet !== null ? $this->revenueSummary->formatAmount($demoWallet->balance()) : null,
+                'payout_account' => Arr::only($instructor->payout_account ?? [], ['bank_name', 'account_number', 'account_holder']),
+                'earned' => $this->revenueSummary->formatAmount($summary['earned']),
+                'paid' => $this->revenueSummary->formatAmount($summary['paid']),
+                'available' => $this->revenueSummary->formatAmount($summary['available']),
+                'pending_payout' => $this->revenueSummary->formatAmount($summary['pending_payout']),
+            ];
+        }
 
         return view('instructor.courses.index', [
             'courses' => $this->listService->paginate($instructor, $filters),
             'summary' => $this->listService->summary($instructor),
             'categories' => Category::query()->orderBy('name')->orderBy('id')->get(['id', 'name']),
             'filters' => $filters,
+            'revenueOverview' => $revenueOverview,
         ]);
     }
 
