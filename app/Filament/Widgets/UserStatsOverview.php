@@ -1,0 +1,107 @@
+<?php
+
+namespace App\Filament\Widgets;
+
+use App\Filament\Support\HandlesStatsLoadFailures;
+use App\Filament\Support\UserReportDateRange;
+use App\Filament\Support\UserReportMetrics;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
+use Filament\Widgets\StatsOverviewWidget;
+use Filament\Widgets\StatsOverviewWidget\Stat;
+
+class UserStatsOverview extends StatsOverviewWidget
+{
+    use HandlesStatsLoadFailures;
+    use InteractsWithPageFilters;
+
+    protected ?string $heading = 'Chỉ số người dùng';
+
+    protected static ?int $sort = 1;
+
+    protected int|string|array $columnSpan = 'full';
+
+    protected static bool $isLazy = true;
+
+    /**
+     * @return array<Stat>
+     */
+    protected function getStats(): array
+    {
+        [$start, $end] = UserReportDateRange::fromFilters($this->pageFilters ?? []);
+        [$previousStart, $previousEnd] = UserReportDateRange::previousPeriod($start, $end);
+
+        $metrics = app(UserReportMetrics::class);
+        $totals = $metrics->totals($start, $end);
+        $previousTotals = $metrics->totals($previousStart, $previousEnd);
+        $days = UserReportDateRange::days($start, $end);
+        $previousDays = UserReportDateRange::days($previousStart, $previousEnd);
+        $averagePerDay = $totals['users_count'] / $days;
+        $previousAveragePerDay = $previousTotals['users_count'] / $previousDays;
+        $userChange = $this->getComparison($totals['users_count'], $previousTotals['users_count'], 'người dùng');
+        $studentChange = $this->getComparison($totals['students_count'], $previousTotals['students_count'], 'học viên');
+        $instructorChange = $this->getComparison($totals['instructors_count'], $previousTotals['instructors_count'], 'giảng viên');
+        $averageChange = $this->getComparison($averagePerDay, $previousAveragePerDay, 'người/ngày');
+
+        return [
+            Stat::make('Người dùng mới', number_format($totals['users_count'], 0, ',', '.'))
+                ->description($userChange['description'])
+                ->descriptionIcon($userChange['icon'])
+                ->color($userChange['color']),
+            Stat::make('Học viên mới', number_format($totals['students_count'], 0, ',', '.'))
+                ->description($studentChange['description'])
+                ->descriptionIcon($studentChange['icon'])
+                ->color($studentChange['color']),
+            Stat::make('Giảng viên mới', number_format($totals['instructors_count'], 0, ',', '.'))
+                ->description($instructorChange['description'])
+                ->descriptionIcon($instructorChange['icon'])
+                ->color($instructorChange['color']),
+            Stat::make('Đăng ký trung bình mỗi ngày', number_format($averagePerDay, 1, ',', '.'))
+                ->description($averageChange['description'])
+                ->descriptionIcon($averageChange['icon'])
+                ->color($averageChange['color']),
+            Stat::make('Học viên mới đang hoạt động', number_format($totals['active_students_count'], 0, ',', '.')),
+            Stat::make('Tổng người dùng', number_format($metrics->totalThrough($end), 0, ',', '.'))
+                ->description('Lũy kế đến ngày '.$end->format('d/m/Y')),
+            Stat::make('Tổng học viên đang hoạt động', number_format($metrics->activeStudents(), 0, ',', '.'))
+                ->description('Toàn hệ thống, không phụ thuộc khoảng ngày đã chọn'),
+        ];
+    }
+
+    /**
+     * @return array{description: string, icon: string, color: string}
+     */
+    private function getComparison(int|float $current, int|float $previous, string $unit): array
+    {
+        $difference = $current - $previous;
+
+        if ($difference === 0.0 || $difference === 0) {
+            return [
+                'description' => 'Không đổi so với kỳ trước',
+                'icon' => 'heroicon-m-minus',
+                'color' => 'gray',
+            ];
+        }
+
+        $isIncrease = $difference > 0;
+
+        if ($previous === 0 || $previous === 0.0) {
+            $amount = number_format(abs($difference), 1, ',', '.');
+            $amount = rtrim(rtrim($amount, '0'), ',');
+
+            return [
+                'description' => ($isIncrease ? '+' : '−').$amount.' '.$unit.' so với kỳ trước',
+                'icon' => $isIncrease ? 'heroicon-m-arrow-trending-up' : 'heroicon-m-arrow-trending-down',
+                'color' => $isIncrease ? 'success' : 'danger',
+            ];
+        }
+
+        $percentage = abs(($difference / $previous) * 100);
+        $percentage = rtrim(rtrim(number_format($percentage, 1, ',', '.'), '0'), ',');
+
+        return [
+            'description' => ($isIncrease ? 'Tăng ' : 'Giảm ').$percentage.'% so với kỳ trước',
+            'icon' => $isIncrease ? 'heroicon-m-arrow-trending-up' : 'heroicon-m-arrow-trending-down',
+            'color' => $isIncrease ? 'success' : 'danger',
+        ];
+    }
+}

@@ -1,0 +1,13 @@
+# Verified false positives from full git history gitleaks scan:
+# 1. Dummy OIDC test fixture in tests/Feature/AwsS3ConfigurationTest.php
+2eb8cf3b706c2ad42030dc3ae286484f0103248e:tests/Feature/AwsS3ConfigurationTest.php:aws-access-token:84
+2eb8cf3b706c2ad42030dc3ae286484f0103248e:tests/Feature/AwsS3ConfigurationTest.php:aws-access-token:96
+4cff48558b7c00eecd5cdfbb20cba90e915acd63:tests/Feature/AwsS3ConfigurationTest.php:aws-access-token:84
+4cff48558b7c00eecd5cdfbb20cba90e915acd63:tests/Feature/AwsS3ConfigurationTest.php:aws-access-token:96
+
+# 2. Documentation anti-pattern example in laravel-best-practices skill
+1297fbd7970f839a50f5a2841f99533b6c0d5f55:.agents/skills/laravel-best-practices/rules/config.md:generic-api-key:35
+
+# 3. Initial .gitleaksignore comment lines that quoted the above dummy fixture strings
+077ac971094f7e1415cd89f416957cc2da002bab:.gitleaksignore:aws-access-token:2
+077ac971094f7e1415cd89f416957cc2da002bab:.gitleaksignore:generic-api-key:8

@@ -1,0 +1,79 @@
+@extends('layouts.student', ['title' => 'Trạng thái thanh toán đơn '.$order->order_number])
+
+@use('App\Models\Course')
+
+@section('content')
+    <section class="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-8 sm:px-6 sm:py-12">
+        <h1 class="font-heading text-heading-2">Trạng thái thanh toán</h1>
+        @if (session('order_created'))
+            <p role="status" class="rounded-panel bg-success-bg px-4 py-3 text-sm text-success">{{ session('order_created') }}</p>
+        @endif
+
+        <div class="flex flex-col gap-5 rounded-panel border border-line bg-surface p-5 sm:p-8">
+            <div>
+                <h2 class="font-heading text-heading-3 wrap-anywhere">{{ $order->course_title }}</h2>
+                <p class="mt-1 text-sm wrap-anywhere text-muted">Mã đơn hàng {{ $order->order_number }}</p>
+            </div>
+            <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 border-y border-line py-5 text-sm">
+                <dt class="text-muted">Trạng thái đơn hàng</dt>
+                <dd class="text-right font-semibold">{{ $order->statusLabel() }}</dd>
+                <dt class="text-muted">Trạng thái giao dịch</dt>
+                <dd class="text-right">{{ $paymentStatus }}</dd>
+                @if ($order->status === 'pending')
+                    <dt class="text-muted">Hạn thanh toán</dt>
+                    <dd class="text-right tabular-nums">
+                        <time datetime="{{ $order->expires_at->toIso8601String() }}">
+                            {{ $order->expires_at->setTimezone('Asia/Ho_Chi_Minh')->format('H:i:s d/m/Y') }} (GMT+7)
+                        </time>
+                    </dd>
+                @endif
+                @if ((int) $order->discount_amount > 0)
+                    <dt class="text-muted">Giá niêm yết</dt>
+                    <dd class="text-right tabular-nums">{{ Course::formatVnd($order->list_price) }}</dd>
+                    <dt class="text-muted">Giảm giá</dt>
+                    <dd class="text-right text-success tabular-nums">−{{ Course::formatVnd($order->discount_amount) }}</dd>
+                @endif
+            </dl>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <span class="font-semibold">Số tiền</span>
+                <strong class="font-heading text-heading-2 text-brand tabular-nums">{{ Course::formatVnd($order->amount) }}</strong>
+            </div>
+
+            @if ($hasLearningAccess)
+                <p role="status" class="rounded-panel bg-success-bg px-4 py-3 text-sm text-success">Bạn đã có quyền học khóa học này.</p>
+                @if ($order->course !== null)
+                    <a class="learnova-primary" href="{{ route('learning.show', $order->course) }}">Vào học ngay</a>
+                @endif
+            @endif
+
+            @error('payment')
+                <p role="alert" class="text-sm text-danger">{{ $message }}</p>
+            @enderror
+            @if ($canPay)
+                <form method="post" action="{{ route('orders.payment.vnpay', ['order' => $order->order_number]) }}">
+                    @csrf
+                    <button type="submit" class="learnova-primary w-full">Thanh toán bằng VNPAY</button>
+                </form>
+            @elseif ($order->status === 'pending' && ! $errors->has('payment'))
+                <p role="status" class="rounded-panel bg-warning-bg px-4 py-3 text-sm text-warning">
+                    @if (! $courseAvailable)
+                        Khóa học đã ngừng mở bán. Nếu bạn đã thanh toán, hãy chờ xác minh giao dịch.
+                    @elseif ($otherOrderNumber !== null)
+                        Khóa học này đã có giao dịch ở đơn khác. Nếu bạn đã thanh toán, hãy chờ xác minh.
+                        <a class="font-semibold underline underline-offset-2" href="{{ route('orders.payment.show', $otherOrderNumber) }}">Xem đơn có giao dịch</a>
+                    @elseif (! $gatewayReady)
+                        Cổng thanh toán VNPAY chưa sẵn sàng. Vui lòng thử lại sau.
+                    @else
+                        Hiện chưa thể thanh toán đơn này. Nếu đã thực hiện giao dịch, hãy chờ xác minh trước khi thanh toán lại.
+                    @endif
+                </p>
+            @endif
+        </div>
+        <div class="flex flex-wrap justify-between gap-4 text-sm font-semibold text-brand">
+            <a href="{{ route('orders.payment.show', ['order' => $order->order_number]) }}">Kiểm tra lại trạng thái</a>
+            @can('viewPurchaseHistory', \App\Models\Order::class)
+                <a href="{{ route('orders.index') }}">Lịch sử mua hàng</a>
+            @endcan
+        </div>
+    </section>
+@endsection

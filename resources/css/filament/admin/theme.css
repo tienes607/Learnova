@@ -1,0 +1,198 @@
+@import '../../../../vendor/filament/filament/resources/css/theme.css';
+
+@utility wrap-anywhere {
+    overflow-wrap: anywhere;
+}
+
+@utility wrap-break-word {
+    overflow-wrap: break-word;
+}
+
+@utility wrap-normal {
+    overflow-wrap: normal;
+}
+
+@layer components {
+    .fi-panel-admin {
+        & a.fi-wi-stats-overview-stat[href],
+        & a.admin-alert-card[href] {
+            @apply cursor-pointer motion-safe:transition-[background-color,box-shadow] motion-safe:duration-150;
+
+            &:not(:focus-visible) {
+                @apply hover:ring-gray-950/10 dark:hover:ring-white/20;
+            }
+        }
+
+        & a.fi-wi-stats-overview-stat[href],
+        & .fi-wi-widget .fi-collapsible > .fi-section-header {
+            @apply hover:bg-gray-50 dark:hover:bg-gray-800;
+        }
+
+        & .fi-wi-widget .fi-collapsible > .fi-section-header {
+            @apply rounded-t-[inherit] motion-safe:transition-colors motion-safe:duration-150;
+        }
+
+        & .fi-wi-widget .fi-collapsed > .fi-section-header {
+            @apply rounded-b-[inherit];
+        }
+
+        & a.admin-alert-card[href] {
+            @apply bg-gray-50 ring-1 ring-gray-950/5 hover:bg-gray-100 dark:bg-white/5 dark:ring-white/10 dark:hover:bg-white/10;
+            @apply focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:outline-none dark:focus-visible:ring-primary-500;
+        }
+    }
+
+    .fi-main:has(.table-width-toggle[aria-expanded='true']) {
+        @apply max-w-full;
+    }
+
+    .fi-main:has(.table-width-toggle[aria-expanded='false']) {
+        @apply max-w-7xl;
+    }
+
+    .fi-modal > .fi-modal-window-ctn {
+        @apply grid-rows-[1fr_auto_1fr];
+    }
+
+    .admin-alerts-modal {
+        &.fi-modal-has-sticky-header > .fi-modal-window-ctn > .fi-modal-window > .fi-modal-content {
+            @apply p-0;
+        }
+
+        & .fi-dropdown-list {
+            @apply gap-0 p-0;
+        }
+
+        & .admin-alert-row {
+            @apply border-b border-gray-200 last:border-b-0 dark:border-white/10;
+        }
+
+        & .fi-dropdown-list-item {
+            @apply w-full rounded-none px-4 pt-3 pb-2;
+        }
+
+        & .fi-dropdown-list-item-label {
+            @apply min-w-0 overflow-visible text-clip whitespace-normal wrap-anywhere;
+        }
+
+        & .fi-badge {
+            @apply shrink-0 tabular-nums;
+        }
+    }
+}
+
+/*
+ * Đảm bảo các widget chart trong cùng một hàng grid có chiều cao bằng nhau.
+ * fi-wi-chart là Livewire component nên cần target wrapper bên trong.
+ */
+.fi-wi-chart > .fi-section {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.fi-wi-chart > .fi-section > .fi-section-content-ctn {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.fi-wi-chart > .fi-section > .fi-section-content-ctn > .fi-section-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.fi-sidebar-nav {
+    scrollbar-color: rgb(120 120 130 / 45%) transparent;
+    scrollbar-width: thin;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar {
+    width: 8px;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background: rgb(120 120 130 / 45%);
+    background-clip: padding-box;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-thumb:hover {
+    background: rgb(160 160 170 / 70%);
+    background-clip: padding-box;
+}
+
+@source '../../../../app/Filament/**/*';
+@source '../../../../resources/views/filament/**/*';
+@source '../../../../resources/views/livewire/admin-alert-list.blade.php';
+
+.responsive-record-table {
+    container: record-table / inline-size;
+
+    & .fi-ta-table {
+        table-layout: fixed;
+    }
+
+    & .fi-ta-header-cell,
+    & .fi-ta-text {
+        @apply whitespace-normal wrap-anywhere;
+    }
+
+    & .fi-ta-actions-header-cell {
+        @apply w-32;
+    }
+}
+
+/* Use the table's available width, including when the panel sidebar is open. */
+@container record-table (width < 88rem) {
+    .responsive-record-table {
+        & .fi-ta-table,
+        & thead,
+        & tbody,
+        & .fi-ta-table-stacked-header-row {
+            @apply block;
+        }
+
+        & thead > tr:not(.fi-ta-table-stacked-header-row) {
+            @apply hidden;
+        }
+
+        & .fi-ta-table-stacked-sorting {
+            @apply flex-wrap gap-y-2;
+        }
+
+        & .fi-ta-row {
+            @apply grid gap-x-6 gap-y-3 px-4 py-4 sm:px-6;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+        }
+
+        & .fi-ta-cell {
+            @apply block min-w-0 p-0;
+        }
+
+        & .fi-ta-cell-label {
+            @apply block pt-0 text-xs;
+        }
+
+        & .fi-ta-text {
+            @apply p-0;
+        }
+
+        & .fi-ta-actions {
+            @apply h-full items-center justify-start;
+        }
+    }
+}
+
+@container record-table (width < 26rem) {
+    .responsive-record-table .fi-ta-cell:has(> .fi-ta-cell-label) {
+        @apply grid grid-cols-[2fr_3fr] items-baseline gap-x-3;
+    }
+}

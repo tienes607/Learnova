@@ -1,0 +1,420 @@
+erDiagram
+    users {
+        BIGINT_UNSIGNED id PK
+        VARCHAR name
+        VARCHAR email UK
+        VARCHAR password
+        VARCHAR avatar
+        VARCHAR phone
+        TEXT bio
+        TEXT experience
+        VARCHAR role
+        VARCHAR status
+        BOOLEAN payouts_blocked
+        VARCHAR remember_token
+        DATETIME email_verified_at
+        DATETIME deleted_at
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    password_reset_tokens {
+        VARCHAR email PK
+        VARCHAR token
+        DATETIME created_at
+    }
+    sessions {
+        VARCHAR id PK
+        BIGINT_UNSIGNED user_id FK
+        VARCHAR ip_address
+        TEXT user_agent
+        LONGTEXT payload
+        INT_UNSIGNED last_activity
+    }
+    categories {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED parent_id FK
+        VARCHAR name
+        VARCHAR slug UK
+        TEXT description
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    courses {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED instructor_id FK
+        BIGINT_UNSIGNED category_id FK
+        VARCHAR title
+        VARCHAR slug UK
+        TEXT short_description
+        LONGTEXT description
+        TEXT objectives
+        TEXT prerequisites
+        VARCHAR level
+        DECIMAL price
+        CHAR currency
+        VARCHAR thumbnail
+        VARCHAR status
+        INT_UNSIGNED content_version
+        DATETIME published_at
+        DATETIME deleted_at
+        BIGINT_UNSIGNED published_revision_id FK
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    sections {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED course_id FK
+        VARCHAR title
+        TEXT description
+        INT_UNSIGNED order_index
+        DATETIME archived_at
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    lessons {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED section_id FK
+        VARCHAR title
+        LONGTEXT content
+        VARCHAR media_type
+        INT_UNSIGNED duration
+        INT_UNSIGNED order_index
+        DATETIME archived_at
+        BIGINT_UNSIGNED course_id FK
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    lesson_assets {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED lesson_id FK
+        VARCHAR kind
+        VARCHAR storage_disk
+        VARCHAR object_key
+        VARCHAR object_version
+        VARCHAR original_name
+        VARCHAR mime_type
+        BIGINT_UNSIGNED size_bytes
+        CHAR sha256
+        INT_UNSIGNED order_index
+        DATETIME archived_at
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    course_submissions {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED course_id FK
+        BIGINT_UNSIGNED submitted_by FK
+        VARCHAR status
+        DATETIME submitted_at
+        BIGINT_UNSIGNED reviewed_by FK
+        DATETIME reviewed_at
+        TEXT reason
+        BIGINT_UNSIGNED revision_id FK,UK
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    course_revisions {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED course_id FK
+        INT_UNSIGNED version_no
+        INT_UNSIGNED source_edit_version
+        VARCHAR title
+        BIGINT_UNSIGNED category_id FK
+        VARCHAR level
+        VARCHAR thumbnail
+        JSON content_snapshot
+        CHAR snapshot_hash
+        BIGINT_UNSIGNED created_by FK
+        DATETIME created_at
+    }
+    enrollments {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED user_id FK
+        BIGINT_UNSIGNED course_id FK
+        DATETIME enrolled_at
+        DATETIME started_at
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    enrollment_grants {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED enrollment_id FK,UK
+        BIGINT_UNSIGNED payment_id FK,UK
+        VARCHAR source
+        VARCHAR source_key
+        DATETIME granted_at
+        BIGINT_UNSIGNED granted_revision_id FK
+        DATETIME created_at
+    }
+    lesson_progress {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED enrollment_id FK
+        BIGINT_UNSIGNED lesson_id FK
+        BOOLEAN is_completed
+        DATETIME completed_at
+        VARCHAR completion_method
+        DATETIME last_accessed_at
+        INT_UNSIGNED last_position_seconds
+        BIGINT_UNSIGNED last_revision_id FK
+        BIGINT_UNSIGNED completed_revision_id FK
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    reviews {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED enrollment_id FK,UK
+        TINYINT_UNSIGNED rating
+        TEXT comment
+        VARCHAR status
+        DATETIME deleted_at
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    review_reports {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED review_id FK
+        BIGINT_UNSIGNED user_id FK
+        TEXT reason
+        VARCHAR status
+        BIGINT_UNSIGNED resolved_by FK
+        DATETIME resolved_at
+        TEXT resolution
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    orders {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED user_id FK
+        BIGINT_UNSIGNED course_id FK
+        BIGINT_UNSIGNED instructor_id FK
+        VARCHAR order_number UK
+        VARCHAR checkout_key
+        VARCHAR course_title
+        DECIMAL list_price
+        DECIMAL discount_amount
+        DECIMAL amount
+        CHAR currency
+        VARCHAR status
+        DATETIME expires_at
+        BIGINT_UNSIGNED settled_payment_id FK,UK
+        DATETIME paid_at
+        DATETIME cancelled_at
+        DATETIME expired_at
+        BIGINT_UNSIGNED purchased_revision_id FK
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    payments {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED order_id FK
+        VARCHAR provider
+        VARCHAR environment
+        VARCHAR merchant_account
+        VARCHAR request_id
+        VARCHAR provider_order_id
+        VARCHAR provider_transaction_id
+        DECIMAL amount
+        CHAR currency
+        VARCHAR status
+        VARCHAR result_code
+        DATETIME verified_at
+        DATETIME succeeded_at
+        DATETIME provider_paid_at
+        VARCHAR verification_source
+        VARCHAR reconciliation_status
+        DATETIME next_reconcile_at
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    payment_notifications {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED payment_id FK
+        VARCHAR provider
+        VARCHAR environment
+        VARCHAR merchant_account
+        CHAR delivery_key
+        VARCHAR source
+        JSON payload
+        CHAR payload_hash
+        VARCHAR verification_status
+        VARCHAR processing_status
+        DATETIME received_at
+        DATETIME processed_at
+        TEXT error_reason
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    revenue_policies {
+        BIGINT_UNSIGNED id PK
+        VARCHAR version UK
+        DATETIME effective_from
+        DATETIME effective_to
+        DECIMAL instructor_rate
+        VARCHAR basis_rule
+        VARCHAR fee_rule
+        VARCHAR rounding_rule
+        BIGINT_UNSIGNED approved_by FK
+        DATETIME approved_at
+        INT_UNSIGNED waiting_period_days
+        VARCHAR eligibility_basis
+        DATETIME created_at
+    }
+    revenue_allocations {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED payment_id FK,UK
+        BIGINT_UNSIGNED instructor_id FK
+        BIGINT_UNSIGNED policy_id FK
+        DECIMAL basis_amount
+        DECIMAL gateway_fee_amount
+        DECIMAL instructor_rate
+        DECIMAL instructor_amount
+        DECIMAL platform_amount
+        DECIMAL rounding_delta
+        CHAR currency
+        DATETIME recognized_at
+        DATETIME eligible_at
+        DATETIME created_at
+    }
+    financial_adjustments {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED allocation_id FK
+        BIGINT_UNSIGNED reverses_id FK,UK
+        VARCHAR idempotency_key UK
+        VARCHAR kind
+        DECIMAL instructor_delta
+        DECIMAL platform_delta
+        DECIMAL basis_delta
+        DECIMAL gateway_fee_delta
+        TEXT reason
+        BIGINT_UNSIGNED approved_by FK
+        DATETIME approved_at
+        DATETIME effective_at
+        VARCHAR evidence_key
+        CHAR evidence_hash
+        DATETIME created_at
+    }
+    payouts {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED instructor_id FK
+        CHAR currency
+        VARCHAR environment
+        VARCHAR payout_number UK
+        VARCHAR idempotency_key UK
+        DECIMAL amount
+        VARCHAR method
+        VARCHAR channel_account
+        VARCHAR external_reference
+        TEXT destination_snapshot
+        VARCHAR status
+        BIGINT_UNSIGNED created_by FK
+        BIGINT_UNSIGNED confirmed_by FK
+        DATETIME confirmed_at
+        DATETIME paid_at
+        VARCHAR evidence_key
+        TEXT failure_reason
+        CHAR evidence_hash
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    payout_items {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED payout_id FK
+        BIGINT_UNSIGNED allocation_id FK
+        DECIMAL amount
+        DATETIME created_at
+    }
+    audit_logs {
+        BIGINT_UNSIGNED id PK
+        BIGINT_UNSIGNED actor_id FK
+        VARCHAR event_kind
+        VARCHAR action
+        BIGINT_UNSIGNED course_id FK
+        BIGINT_UNSIGNED submission_id FK
+        BIGINT_UNSIGNED enrollment_id FK
+        BIGINT_UNSIGNED lesson_id FK
+        BIGINT_UNSIGNED order_id FK
+        BIGINT_UNSIGNED payment_id FK
+        BIGINT_UNSIGNED payout_id FK
+        BIGINT_UNSIGNED notification_id FK
+        VARCHAR subject_type
+        VARCHAR subject_id
+        VARCHAR from_status
+        VARCHAR to_status
+        INT_UNSIGNED position_seconds
+        TEXT reason
+        VARCHAR evidence_key
+        JSON before_data
+        JSON after_data
+        VARCHAR idempotency_key UK
+        VARCHAR correlation_key
+        DATETIME occurred_at
+        BIGINT_UNSIGNED revision_id FK
+        BIGINT_UNSIGNED grant_id FK
+        BIGINT_UNSIGNED allocation_id FK
+        BIGINT_UNSIGNED adjustment_id FK
+        DATETIME created_at
+    }
+    users |o--o{ sessions : "user_id"
+    categories |o--o{ categories : "parent_id"
+    users ||--o{ courses : "instructor_id"
+    categories ||--o{ courses : "category_id"
+    course_revisions |o--o| courses : "published_revision_id"
+    courses ||--o{ sections : "course_id"
+    sections ||--o{ lessons : "section_id"
+    courses ||--o{ lessons : "course_id"
+    lessons ||--o{ lesson_assets : "lesson_id"
+    courses ||--o{ course_revisions : "course_id"
+    categories ||--o{ course_revisions : "category_id"
+    users ||--o{ course_revisions : "created_by"
+    courses ||--o{ course_submissions : "course_id"
+    users ||--o{ course_submissions : "submitted_by"
+    users |o--o{ course_submissions : "reviewed_by"
+    course_revisions ||--o| course_submissions : "revision_id"
+    users ||--o{ enrollments : "user_id"
+    courses ||--o{ enrollments : "course_id"
+    enrollments ||--o| enrollment_grants : "enrollment_id"
+    payments |o--o| enrollment_grants : "payment_id"
+    course_revisions ||--o{ enrollment_grants : "granted_revision_id"
+    enrollments ||--o{ lesson_progress : "enrollment_id"
+    lessons ||--o{ lesson_progress : "lesson_id"
+    course_revisions ||--o{ lesson_progress : "last_revision_id"
+    course_revisions |o--o{ lesson_progress : "completed_revision_id"
+    enrollments ||--o| reviews : "enrollment_id"
+    reviews ||--o{ review_reports : "review_id"
+    users ||--o{ review_reports : "user_id"
+    users |o--o{ review_reports : "resolved_by"
+    users ||--o{ orders : "user_id"
+    courses ||--o{ orders : "course_id"
+    users ||--o{ orders : "instructor_id"
+    payments |o--o| orders : "settled_payment_id"
+    course_revisions ||--o{ orders : "purchased_revision_id"
+    orders ||--o{ payments : "order_id"
+    payments |o--o{ payment_notifications : "payment_id"
+    users ||--o{ revenue_policies : "approved_by"
+    payments ||--o| revenue_allocations : "payment_id"
+    users ||--o{ revenue_allocations : "instructor_id"
+    revenue_policies ||--o{ revenue_allocations : "policy_id"
+    revenue_allocations ||--o{ financial_adjustments : "allocation_id"
+    financial_adjustments |o--o| financial_adjustments : "reverses_id"
+    users ||--o{ financial_adjustments : "approved_by"
+    users ||--o{ payouts : "instructor_id"
+    users ||--o{ payouts : "created_by"
+    users |o--o{ payouts : "confirmed_by"
+    payouts ||--o{ payout_items : "payout_id"
+    revenue_allocations ||--o{ payout_items : "allocation_id"
+    users |o--o{ audit_logs : "actor_id"
+    courses |o--o{ audit_logs : "course_id"
+    course_submissions |o--o{ audit_logs : "submission_id"
+    enrollments |o--o{ audit_logs : "enrollment_id"
+    lessons |o--o{ audit_logs : "lesson_id"
+    orders |o--o{ audit_logs : "order_id"
+    payments |o--o{ audit_logs : "payment_id"
+    payouts |o--o{ audit_logs : "payout_id"
+    payment_notifications |o--o{ audit_logs : "notification_id"
+    course_revisions |o--o{ audit_logs : "revision_id"
+    enrollment_grants |o--o{ audit_logs : "grant_id"
+    revenue_allocations |o--o{ audit_logs : "allocation_id"
+    financial_adjustments |o--o{ audit_logs : "adjustment_id"
+    %% courses(id,published_revision_id) -> course_revisions(course_id,id): composite FK
+    %% course_submissions(course_id,revision_id) -> course_revisions(course_id,id): composite FK
+    %% lessons(section_id,course_id) -> sections(id,course_id): composite FK

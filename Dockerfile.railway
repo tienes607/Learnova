@@ -1,0 +1,42 @@
+FROM php:8.3-fpm AS php-base
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libicu-dev libonig-dev libpng-dev libxml2-dev libzip-dev \
+    && docker-php-ext-install -j2 pdo_mysql mbstring exif pcntl bcmath zip gd xml opcache intl \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /var/www
+
+FROM php-base AS dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends git unzip \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+COPY . .
+RUN composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress
+
+FROM node:20-alpine AS assets
+WORKDIR /var/www
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+COPY --from=dependencies /var/www/vendor ./vendor
+RUN npm run build
+
+FROM php-base AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends nginx supervisor gettext-base \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /etc/nginx/sites-enabled/default
+COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
+COPY docker/php/opcache-production.ini /usr/local/etc/php/conf.d/zz-opcache-production.ini
+COPY . .
+COPY --from=dependencies /var/www/vendor ./vendor
+COPY --from=assets /var/www/public/build ./public/build
+COPY docker/railway/nginx.conf.template /etc/nginx/templates/learnova.conf.template
+COPY docker/railway/supervisord.conf /etc/supervisor/conf.d/learnova.conf
+COPY --chmod=755 docker/railway/entrypoint.sh /usr/local/bin/learnova-entrypoint.sh
+ENV APP_ENV=production APP_DEBUG=false PORT=8080 ENABLE_SCHEDULER=false LOG_CHANNEL=stderr
+RUN php artisan package:discover --no-interaction \
+    && php artisan filament:upgrade --no-interaction
+STOPSIGNAL SIGTERM
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/learnova-entrypoint.sh"]
+CMD ["serve"]

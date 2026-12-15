@@ -28,6 +28,20 @@ return [
         'key' => env('RESEND_KEY'),
     ],
 
+    'vnpay' => [
+        'tmn_code' => env('VNPAY_TMN_CODE'),
+        'hash_secret' => env('VNPAY_HASH_SECRET'),
+        'callback_base_url' => env('VNPAY_CALLBACK_BASE_URL'),
+        'query_ip_address' => env('VNPAY_QUERY_IP_ADDRESS', '127.0.0.1'),
+    ],
+
+    'payouts' => [
+        'source_accounts' => [
+            'sandbox' => env('PAYOUT_SANDBOX_SOURCE_ACCOUNTS', 'demo-bank-source'),
+            'production' => env('PAYOUT_PRODUCTION_SOURCE_ACCOUNTS', ''),
+        ],
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

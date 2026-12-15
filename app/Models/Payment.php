@@ -1,0 +1,165 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\PaymentFactory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+class Payment extends Model
+{
+    /** @use HasFactory<PaymentFactory> */
+    use HasFactory;
+
+    public const EXTERNAL_REFUND = 'reversal_resolved_external';
+
+    public const DUPLICATE_EXTERNAL_REFUND = 'duplicate_resolved_external';
+
+    public const EXTERNAL_REFUND_OUTCOMES = [self::EXTERNAL_REFUND, self::DUPLICATE_EXTERNAL_REFUND];
+
+    protected $guarded = ['*'];
+
+    protected $hidden = ['pay_url'];
+
+    protected $dateFormat = 'Y-m-d H:i:s.u';
+
+    protected function casts(): array
+    {
+        return [
+            'amount' => 'decimal:2',
+            'verified_at' => 'immutable_datetime',
+            'succeeded_at' => 'immutable_datetime',
+            'provider_paid_at' => 'immutable_datetime',
+            'next_reconcile_at' => 'immutable_datetime',
+            'reconciled_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
+        ];
+    }
+
+    /** @param Builder<Payment> $query */
+    public function scopeBlockingRetry(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $query): Builder => $query->whereNull('reconciliation_outcome')
+            ->orWhereNotIn('reconciliation_outcome', self::EXTERNAL_REFUND_OUTCOMES))
+            ->where(fn (Builder $query): Builder => $query->where('status', '!=', 'failed')
+                ->orWhereNull('verified_at')
+                ->orWhereNot(fn (Builder $query): Builder => $query->whereNotNull('verification_source')->withGatewayEvidence())
+                ->orWhere('reconciliation_status', 'required'));
+    }
+
+    public function scopeWithGatewayEvidence(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $query): Builder => $query->where('verification_source', 'ipn')
+            ->orWhere(fn (Builder $query): Builder => $query->where('verification_source', 'query')->has('verifiedQueryNotifications')));
+    }
+
+    public function hasVerifiedGatewayResult(): bool
+    {
+        return $this->verified_at !== null && match ($this->verification_source) {
+            'ipn' => true,
+            'query' => $this->verified_query_notifications_exists ?? $this->verifiedQueryNotifications()->exists(),
+            default => false,
+        };
+    }
+
+    public function requiresLateReconciliation(Order $order): bool
+    {
+        return $order->status === 'expired' && $order->settled_payment_id === null
+            && $this->requiresVerifiedReconciliation($order);
+    }
+
+    public function requiresExternalRefundReconciliation(Order $order): bool
+    {
+        return $this->requiresVerifiedReconciliation($order) && match ($order->status) {
+            'expired', 'cancelled' => $order->settled_payment_id === null,
+            'paid' => $order->settled_payment_id !== null && $order->settled_payment_id !== $this->id,
+            default => false,
+        };
+    }
+
+    private function requiresVerifiedReconciliation(Order $order): bool
+    {
+        return $order->id === $this->order_id
+            && $this->provider === 'vnpay' && $this->environment === self::revenueEnvironment()
+            && $this->status === 'succeeded' && $this->hasVerifiedGatewayResult()
+            && $this->reconciliation_status === 'required'
+            && $this->amount === $order->amount && $this->currency === $order->currency;
+    }
+
+    public static function revenueEnvironment(): string
+    {
+        return app()->isProduction() ? 'production' : 'sandbox';
+    }
+
+    /** @param Builder<Payment> $query */
+    public function scopeVerifiedSettlement(Builder $query, ?string $environment = null): Builder
+    {
+        return $query->where('payments.provider', 'vnpay')
+            ->where('payments.environment', $environment ?? self::revenueEnvironment())
+            ->where('payments.status', 'succeeded')
+            ->whereNotNull('payments.verified_at')
+            ->whereHas('settledOrder', fn (Builder $orders): Builder => $orders
+                ->whereColumn('orders.amount', 'payments.amount'));
+    }
+
+    public function scopeExternalRefunds(Builder $query): Builder
+    {
+        return $query->where('payments.provider', 'vnpay')
+            ->where('payments.environment', self::revenueEnvironment())
+            ->where('payments.status', 'succeeded')
+            ->withGatewayEvidence()
+            ->whereNotNull('payments.verified_at')
+            ->where('payments.reconciliation_status', 'resolved')
+            ->whereIn('payments.reconciliation_outcome', self::EXTERNAL_REFUND_OUTCOMES);
+    }
+
+    public function wasRefundedExternally(): bool
+    {
+        return in_array($this->reconciliation_outcome, self::EXTERNAL_REFUND_OUTCOMES, true);
+    }
+
+    public function settledOrder(): HasOne
+    {
+        return $this->hasOne(Order::class, 'settled_payment_id', 'id');
+    }
+
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class, 'order_id', 'id');
+    }
+
+    public function reconciler(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reconciled_by', 'id')->withTrashed();
+    }
+
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(PaymentNotification::class, 'payment_id', 'id');
+    }
+
+    public function verifiedQueryNotifications(): HasMany
+    {
+        return $this->notifications()->where('source', 'query')->where('verification_status', 'valid')->where('processing_status', 'applied');
+    }
+
+    public function grant(): HasOne
+    {
+        return $this->hasOne(EnrollmentGrant::class, 'payment_id', 'id');
+    }
+
+    public function allocation(): HasOne
+    {
+        return $this->hasOne(RevenueAllocation::class, 'payment_id', 'id');
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'payment_id', 'id');
+    }
+}

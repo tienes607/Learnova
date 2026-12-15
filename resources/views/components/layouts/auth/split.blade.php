@@ -1,43 +1,57 @@
+@props(['title' => 'Learnova'])
+
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dark">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
-        @include('partials.head')
+        @include('partials.head', ['title' => $title])
     </head>
-    <body class="min-h-screen bg-white antialiased dark:bg-linear-to-b dark:from-neutral-950 dark:to-neutral-900">
-        <div class="relative grid h-dvh flex-col items-center justify-center px-8 sm:px-0 lg:max-w-none lg:grid-cols-2 lg:px-0">
-            <div class="bg-muted relative hidden h-full flex-col p-10 text-white lg:flex dark:border-r dark:border-neutral-800">
-                <div class="absolute inset-0 bg-neutral-900"></div>
-                <a href="{{ route('home') }}" class="relative z-20 flex items-center text-lg font-medium" wire:navigate>
-                    <span class="flex h-10 w-10 items-center justify-center rounded-md">
-                        <x-app-logo-icon class="mr-2 h-7 fill-current text-white" />
+    <body class="min-h-screen bg-white text-zinc-900 antialiased">
+        <div class="grid min-h-screen lg:grid-cols-2">
+            {{-- Left Studio Panel --}}
+            <aside class="hidden flex-col justify-between border-r border-zinc-200 bg-[#efefef] px-12 py-12 lg:flex xl:px-16">
+                <a href="{{ route('home') }}" class="inline-flex w-fit items-center gap-3">
+                    <span class="flex h-11 w-11 items-center justify-center rounded-md bg-[#333333] text-white">
+                        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+                        </svg>
                     </span>
-                    {{ config('app.name', 'Laravel') }}
+                    <span class="text-lg font-semibold tracking-tight text-zinc-900">Learnova</span>
                 </a>
 
-                @php
-                    [$message, $author] = str(Illuminate\Foundation\Inspiring::quotes()->random())->explode('-');
-                @endphp
-
-                <div class="relative z-20 mt-auto">
-                    <blockquote class="space-y-2">
-                        <p class="text-lg">&ldquo;{{ trim($message) }}&rdquo;</p>
-                        <footer class="text-sm">{{ trim($author) }}</footer>
-                    </blockquote>
+                <div class="my-auto max-w-lg py-12">
+                    <h1 class="text-4xl leading-[1.18] font-bold tracking-tight text-zinc-900 xl:text-[44px]">
+                        Tri thức của bạn.<br>
+                        Khởi đầu của ai đó.
+                    </h1>
+                    <p class="mt-5 text-base leading-relaxed text-zinc-600">
+                        Một không gian để sáng tạo, giảng dạy và đồng hành cùng những người ham học hỏi.
+                    </p>
                 </div>
-            </div>
-            <div class="w-full lg:p-8">
-                <div class="mx-auto flex w-full flex-col justify-center space-y-6 sm:w-[350px]">
-                    <a href="{{ route('home') }}" class="z-20 flex flex-col items-center gap-2 font-medium lg:hidden" wire:navigate>
-                        <span class="flex h-9 w-9 items-center justify-center rounded-md">
-                            <x-app-logo-icon class="size-9 fill-current text-black dark:text-white" />
-                        </span>
 
-                        <span class="sr-only">{{ config('app.name', 'Laravel') }}</span>
+                <p class="text-xs font-medium tracking-[0.14em] text-zinc-500 uppercase">
+                    LEARNOVA STUDIO
+                </p>
+            </aside>
+
+            {{-- Right Form Panel --}}
+            <main class="flex min-h-screen flex-col items-center justify-center bg-white px-6 py-12 sm:px-12">
+                <div class="w-full max-w-[440px]">
+                    <a href="{{ route('home') }}" class="mb-8 inline-flex items-center gap-3 lg:hidden">
+                        <span class="flex h-10 w-10 items-center justify-center rounded-md bg-[#333333] text-white">
+                            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+                            </svg>
+                        </span>
+                        <span class="text-lg font-semibold tracking-tight text-zinc-900">Learnova</span>
                     </a>
+
                     {{ $slot }}
                 </div>
-            </div>
+            </main>
         </div>
+
         @fluxScripts
     </body>
 </html>

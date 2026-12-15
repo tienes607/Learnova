@@ -57,6 +57,34 @@ return [
             'throw' => false,
         ],
 
+        'course_thumbnails_s3' => [
+            'driver' => 's3',
+            'region' => env('AWS_DEFAULT_REGION', 'ap-southeast-1'),
+            'bucket' => env('AWS_BUCKET'),
+            'use_path_style_endpoint' => false,
+            'use_aws_shared_config_files' => true,
+            'throw' => true,
+
+            'options' => [
+                'ACL' => 'bucket-owner-full-control',
+                'CacheControl' => 'private, no-store',
+            ],
+        ],
+
+        'lesson_assets_s3' => [
+            'driver' => 's3',
+            'region' => env('AWS_DEFAULT_REGION', 'ap-southeast-1'),
+            'bucket' => env('AWS_LESSON_ASSETS_BUCKET'),
+            'use_path_style_endpoint' => false,
+            'use_aws_shared_config_files' => true,
+            'throw' => true,
+
+            'options' => [
+                'ACL' => 'bucket-owner-full-control',
+                'CacheControl' => 'private, no-store',
+            ],
+        ],
+
     ],
 
     /*

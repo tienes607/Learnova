@@ -1,6 +1,8 @@
 {
     "agents": [
-        "antigravity"
+        "antigravity",
+        "cursor",
+        "codex"
     ],
     "cloud": false,
     "guidelines": true,

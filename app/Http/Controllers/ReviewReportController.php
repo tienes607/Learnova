@@ -2,64 +2,27 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ReviewReport;
-use Illuminate\Http\Request;
+use App\Http\Requests\StoreReviewReportRequest;
+use App\Models\Review;
+use App\Services\SubmitReviewReport;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\RedirectResponse;
 
 class ReviewReportController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function store(StoreReviewReportRequest $request, Review $review, SubmitReviewReport $submit): RedirectResponse
     {
-        //
-    }
+        $redirect = redirect($request->getRedirectUrl());
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
-    {
-        //
-    }
+        try {
+            $submit->handle($review, $request->user(), $request->validated('reason'));
+        } catch (QueryException $exception) {
+            report($exception);
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
-    {
-        //
-    }
+            return $redirect->withInput($request->validated())
+                ->withErrors(['reason' => 'Chưa thể gửi báo cáo. Vui lòng thử lại.'], 'review-'.$review->getKey());
+        }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(ReviewReport $reviewReport)
-    {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(ReviewReport $reviewReport)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, ReviewReport $reviewReport)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(ReviewReport $reviewReport)
-    {
-        //
+        return $redirect->with('reported_review_id', $review->getKey());
     }
 }
