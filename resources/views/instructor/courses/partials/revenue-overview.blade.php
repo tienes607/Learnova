@@ -5,7 +5,7 @@
     $savedNumber = $payoutAccount['account_number'] ?? null;
     $savedHolder = $payoutAccount['account_holder'] ?? null;
     $hasSavedAccount = filled($savedBank) && filled($savedNumber);
-    $hasCashFlowRoute = \Illuminate\Support\Facades\Route::has('instructor.revenue.index');
+    $hasCashFlowRoute = \Illuminate\Support\Facades\Route::has('instructor.payouts.index');
 @endphp
 
 <section
@@ -60,7 +60,7 @@
 
             @if ($hasCashFlowRoute)
                 <a
-                    href="{{ route('instructor.revenue.index', ['tab' => 'payouts']) }}"
+                    href="{{ route('instructor.payouts.index', ['tab' => 'payouts']) }}"
                     class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-4 py-2.5 text-[13px] font-semibold text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                     <span>Lịch sử chi trả</span>

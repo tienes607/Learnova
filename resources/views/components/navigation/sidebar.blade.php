@@ -52,17 +52,14 @@
             'pattern' => 'instructor.revenue.*',
             'icon' => 'revenue',
         ],
-    ];
-
-    if (! $canViewFinances) {
-        $navItems[] = [
+        [
             'key' => 'payouts',
             'label' => 'Số dư & chi trả',
             'route' => 'instructor.payouts.index',
             'pattern' => 'instructor.payouts.*',
             'icon' => 'payouts',
-        ];
-    }
+        ],
+    ];
 @endphp
 
 <aside

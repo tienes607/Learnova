@@ -1,7 +1,7 @@
 @extends('layouts.instructor', [
-    'title' => 'Báo cáo doanh thu',
-    'heading' => 'Báo cáo doanh thu',
-    'activeNav' => 'revenue',
+    'title' => 'Số dư & chi trả',
+    'heading' => 'Số dư & chi trả',
+    'activeNav' => 'payouts',
 ])
 
 @php
@@ -32,17 +32,17 @@
         [
             'key' => 'allocations',
             'label' => 'Lịch sử chia doanh thu',
-            'href' => route('instructor.revenue.index', array_merge($baseQuery, ['tab' => 'allocations'])),
+            'href' => route('instructor.payouts.index', array_merge($baseQuery, ['tab' => 'allocations'])),
         ],
         [
             'key' => 'payouts',
             'label' => 'Lịch sử chi trả',
-            'href' => route('instructor.revenue.index', array_merge($baseQuery, ['tab' => 'payouts'])),
+            'href' => route('instructor.payouts.index', array_merge($baseQuery, ['tab' => 'payouts'])),
         ],
         [
             'key' => 'adjustments',
             'label' => 'Hoàn tiền & điều chỉnh',
-            'href' => route('instructor.revenue.index', array_merge($baseQuery, ['tab' => 'adjustments'])),
+            'href' => route('instructor.payouts.index', array_merge($baseQuery, ['tab' => 'adjustments'])),
         ],
     ];
 
@@ -78,7 +78,7 @@
     {{-- 1. Thanh lọc (Thời gian · Khóa học · Trạng thái) giống thiết kế Learnova Studio --}}
     <form
         method="GET"
-        action="{{ route('instructor.revenue.index') }}"
+        action="{{ route('instructor.payouts.index') }}"
         aria-label="Lọc lịch sử doanh thu và chi trả"
         class="mb-6 grid grid-cols-1 gap-3 md:grid-cols-12"
     >
@@ -149,7 +149,7 @@
 
             @if ($hasAnyFilter)
                 <a
-                    href="{{ route('instructor.revenue.index', ['tab' => $activeTab]) }}"
+                    href="{{ route('instructor.payouts.index', ['tab' => $activeTab]) }}"
                     class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-line bg-surface px-3 text-[13px] font-medium text-muted transition-colors hover:bg-canvas hover:text-ink"
                 >
                     Xóa

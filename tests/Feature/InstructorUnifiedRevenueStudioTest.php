@@ -118,14 +118,14 @@ test('revenue overview section is hidden on the course page when payouts.view-ow
         ->assertDontSee('id="payout-account-modal"', false);
 });
 
-test('native instructor revenue page renders all three tabs inside the learnova studio layout', function (string $tab, string $expectedEmptyText): void {
+test('native instructor payouts page renders all three tabs inside the learnova studio layout', function (string $tab, string $expectedEmptyText): void {
     $instructor = User::factory()->instructor()->create();
 
     $this->actingAs($instructor)
-        ->get(route('instructor.revenue.index', ['tab' => $tab]))
+        ->get(route('instructor.payouts.index', ['tab' => $tab]))
         ->assertOk()
         ->assertSee('data-theme="learnova"', false)
-        ->assertSee('Báo cáo doanh thu')
+        ->assertSee('Số dư &amp; chi trả', false)
         ->assertSee('Điều kiện chi trả')
         ->assertSee('Lịch sử chia doanh thu')
         ->assertSee('Lịch sử chi trả')
@@ -137,13 +137,13 @@ test('native instructor revenue page renders all three tabs inside the learnova 
     'adjustments' => ['adjustments', 'Chưa có bút toán hoàn tiền hoặc điều chỉnh.'],
 ]);
 
-test('native instructor revenue page enforces payouts.view-own and instructor role', function (): void {
+test('native instructor payouts page enforces payouts.view-own and instructor role', function (): void {
     $student = User::factory()->create();
     $instructor = User::factory()->instructor()->create();
 
-    $this->actingAs($student)->get(route('instructor.revenue.index'))->assertForbidden();
+    $this->actingAs($student)->get(route('instructor.payouts.index'))->assertForbidden();
 
     DB::table('role_permissions')->where('role', 'instructor')->where('permission', 'payouts.view-own')->delete();
 
-    $this->actingAs($instructor)->get(route('instructor.revenue.index'))->assertForbidden();
+    $this->actingAs($instructor)->get(route('instructor.payouts.index'))->assertForbidden();
 });

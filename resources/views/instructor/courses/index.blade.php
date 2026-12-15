@@ -70,12 +70,10 @@
 @endphp
 
 @section('page-actions')
-    <a
-        href="{{ route('instructor.courses.create') }}"
-        class="inline-flex min-h-[46px] items-center justify-center rounded-lg bg-brand px-5 py-3 text-[13px] leading-[22px] font-semibold text-white transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-    >
-        + Tạo khóa học
-    </a>
+    <div class="flex flex-wrap items-center gap-3">
+        <a href="{{ route('instructor.courses.statistics') }}" class="inline-flex min-h-[46px] items-center justify-center rounded-lg border border-line bg-surface px-5 py-3 text-[13px] leading-[22px] font-semibold text-ink transition-colors hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Thống kê khóa học</a>
+        <a href="{{ route('instructor.courses.create') }}" class="inline-flex min-h-[46px] items-center justify-center rounded-lg bg-brand px-5 py-3 text-[13px] leading-[22px] font-semibold text-white transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">+ Tạo khóa học</a>
+    </div>
 @endsection
 
 @section('content')

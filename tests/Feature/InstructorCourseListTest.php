@@ -48,6 +48,7 @@ test('instructors can switch between their finance panel and course studio when 
     $overview = route('filament.instructor.pages.instructor-revenue-overview');
     $history = route('filament.instructor.pages.instructor-cash-flow-history');
     $studioRevenue = route('instructor.revenue.index');
+    $studioPayouts = route('instructor.payouts.index');
     $courses = route('instructor.courses.index');
 
     $this->actingAs($instructor)->get($overview)->assertRedirect($courses);
@@ -56,9 +57,12 @@ test('instructors can switch between their finance panel and course studio when 
         ->assertSee('Tổng quan thu nhập')
         ->assertSee('Tài khoản nhận tiền')
         ->assertDontSee('href="'.$overview.'"', false)
-        ->assertSee('href="'.$studioRevenue.'"', false);
+        ->assertSee('href="'.$studioRevenue.'"', false)
+        ->assertSee('href="'.$studioPayouts.'"', false);
     $this->get($studioRevenue)->assertOk()
-        ->assertSee('Báo cáo doanh thu')
+        ->assertSee('Báo cáo doanh thu');
+    $this->get($studioPayouts)->assertOk()
+        ->assertSee('Số dư &amp; chi trả', false)
         ->assertSee('Lịch sử chia doanh thu')
         ->assertSee('Lịch sử chi trả')
         ->assertSee('Hoàn tiền &amp; điều chỉnh', false);

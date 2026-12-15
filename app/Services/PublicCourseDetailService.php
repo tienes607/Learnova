@@ -45,6 +45,8 @@ class PublicCourseDetailService
      *         breakdown: array<int, int>
      *     },
      *     reviews: Collection<int, Review>,
+     *     viewer_review: ?Review,
+     *     can_review: bool,
      *     cta_state: string,
      *     is_free: bool
      * }
@@ -89,6 +91,22 @@ class PublicCourseDetailService
             ->count();
 
         $reviewSummary = $this->buildReviewSummary($course);
+
+        $viewerEnrollment = $viewer === null ? null : Enrollment::query()
+            ->where('user_id', $viewer->getKey())
+            ->where('course_id', $course->getKey())
+            ->with(['grant:id,enrollment_id,source,revoked_at', 'review'])
+            ->first();
+        $viewerReview = $viewerEnrollment?->review;
+        if ($viewerEnrollment !== null && $viewerReview === null) {
+            $viewerReview = Review::withTrashed()
+                ->where('enrollment_id', $viewerEnrollment->getKey())
+                ->first();
+        }
+        $viewerGrant = $viewerEnrollment?->grant;
+        $canReview = $viewer !== null && $viewer->isActive() && ! $viewer->trashed()
+            && $viewerGrant?->source === 'paid' && $viewerGrant->revoked_at === null
+            && ($viewerReview === null || ! $viewerReview->trashed());
 
         $reviews = Review::query()
             ->select('reviews.*')
@@ -150,6 +168,8 @@ class PublicCourseDetailService
             'active_learners_count' => $activeLearnersCount,
             'review_summary' => $reviewSummary,
             'reviews' => $reviews,
+            'viewer_review' => $viewerReview,
+            'can_review' => $canReview,
             'cta_state' => $ctaState,
             'is_free' => $isFree,
         ];
