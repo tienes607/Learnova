@@ -20,7 +20,6 @@ test('active instructor can open every unimplemented sidebar section and sees an
         ->assertSee($heading)
         ->assertSee('Chưa có nội dung');
 })->with([
-    'reviews' => ['instructor.reviews.index', 'Đánh giá'],
     'payouts' => ['instructor.payouts.index', 'Số dư & chi trả'],
     'profile' => ['instructor.profile.edit', 'Cài đặt tài khoản'],
 ]);
