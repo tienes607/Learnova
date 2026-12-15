@@ -37,7 +37,7 @@ test('admins can view the revenue report with the recent thirty day default', fu
         ->assertOk()
         ->assertSee('Thống kê doanh thu')
         ->assertSee('Áp dụng bộ lọc 30 ngày gần nhất.')
-        ->assertSee('Khoảng nhanh')
+        ->assertSee('Khoảng thời gian')
         ->assertSee('Tổng quan doanh thu')
         ->assertSee('Thanh toán thành công đã xác minh')
         ->assertSee('Giá trị giao dịch trung bình')

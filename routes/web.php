@@ -6,6 +6,7 @@ use App\Http\Controllers\Instructor\CourseController;
 use App\Http\Controllers\Instructor\PayoutAccountController;
 use App\Http\Controllers\Instructor\PlaceholderSectionController;
 use App\Http\Controllers\Instructor\RevenueHistoryController;
+use App\Http\Controllers\LessonCompletionController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderPaymentController;
 use App\Http\Controllers\PurchaseHistoryController;
@@ -25,8 +26,11 @@ Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumb
 Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->withTrashed()->name('catalog.courses.show');
 Route::post('/courses/{course:slug}/orders', [OrderController::class, 'store'])->withTrashed()->name('orders.store');
 Route::post('/courses/{course:slug}/enroll-free', [FreeEnrollmentController::class, 'store'])->withTrashed()->name('courses.enroll-free');
+Route::post('/revisions/courses/{course}/lessons/{lesson}/complete', LessonCompletionController::class)
+    ->middleware('auth')->scopeBindings()->name('courses.lessons.complete');
 
 Route::middleware('auth')->controller(CourseRevisionController::class)->group(function (): void {
+    Route::get('/revisions/courses/{course}/learn', 'learn')->name('courses.learn');
     Route::get('/revisions/{revision}/preview', 'preview')->name('revisions.preview');
     Route::get('/revisions/{revision}/assets/{asset}', 'asset')->whereNumber('asset')->name('revisions.asset');
 });

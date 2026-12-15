@@ -12,6 +12,7 @@ use App\Models\Course;
 use App\Models\CourseRevision;
 use App\Models\CourseSubmission;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Livewire\Livewire;
 
@@ -182,6 +183,33 @@ test('course creation trend includes empty months and only counts current course
     expect($chart['labels'][0])->toBe('03/2029')
         ->and($chart['labels'][11])->toBe('02/2030')
         ->and($chart['datasets'][0]['data'])->toBe([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+
+    $widget->pageFilters = ['categoryId' => $category->id, 'period' => 'all_time'];
+    $allTime = $widget->chartData();
+    expect($allTime['labels'][0])->toBe('02/2029')
+        ->and(array_sum($allTime['datasets'][0]['data']))->toBe(4);
+});
+
+test('a quick course period narrows counts and creation trends within the selected category', function (): void {
+    $this->travelTo(now()->parse('2030-02-03 12:00:00'));
+    $category = Category::factory()->create();
+    $courses = Course::factory()->for($category);
+    $courses->create(['status' => 'draft', 'created_at' => '2030-01-27 23:59:59']);
+    $courses->create(['status' => 'draft', 'created_at' => '2030-01-28 00:00:00']);
+    $courses->create(['status' => 'unpublished', 'created_at' => '2030-02-03 23:59:59']);
+    Course::factory()->create(['status' => 'draft', 'created_at' => '2030-02-01 00:00:00']);
+
+    $page = Livewire::actingAs(User::factory()->admin()->create())
+        ->test(CourseStats::class)
+        ->set('filters.categoryId', $category->id)
+        ->callAction(TestAction::make('lastSevenDays')->schemaComponent('quickPeriods', schema: 'filtersForm'));
+
+    $metrics = app(CourseReportMetrics::class);
+    $filters = $page->get('filters');
+
+    expect($metrics->statusDistribution($filters)['counts'])->toBe([1, 0, 0, 1])
+        ->and($metrics->categoryStatusBreakdown($filters)[0]['count'])->toBe(2)
+        ->and($metrics->monthlyCreations($filters))->toBe(['labels' => ['01/2030', '02/2030'], 'counts' => [1, 1]]);
 });
 
 test('category comparison ranks eight categories and shows the selected category on its own', function (): void {

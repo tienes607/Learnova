@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Filament\Support\ReportDateRange;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\FinancialAdjustment;
@@ -24,7 +25,7 @@ class AdminDashboardMetrics
     public function __construct(private ReviewStatsMetrics $reviewStats) {}
 
     /**
-     * @param  array{startDate?: ?string, endDate?: ?string, orderStatus?: ?string, categoryId?: int|string|null}  $filters
+     * @param  array{startDate?: ?string, endDate?: ?string, period?: ?string, orderStatus?: ?string, categoryId?: int|string|null}  $filters
      * @return array{verifiedRevenue: int, adjustments: int, newEnrollments: int, students: int, publishedCourses: int, courses: int, draftAndArchived: int, pendingReports: int, averageRating: float, reviews: int}
      */
     public function summary(array $filters): array
@@ -71,7 +72,7 @@ class AdminDashboardMetrics
             $newEnrollmentsQuery
                 ->when($start, fn ($query) => $query->where('enrolled_at', '>=', $start))
                 ->when($end, fn ($query) => $query->where('enrolled_at', '<=', $end));
-        } else {
+        } elseif (! ReportDateRange::isAllTime($filters)) {
             $newEnrollmentsQuery
                 ->whereMonth('enrolled_at', now()->month)
                 ->whereYear('enrolled_at', now()->year);

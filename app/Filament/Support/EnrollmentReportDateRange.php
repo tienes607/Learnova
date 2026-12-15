@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Models\Enrollment;
 use Carbon\Carbon;
 
 class EnrollmentReportDateRange
@@ -12,20 +13,7 @@ class EnrollmentReportDateRange
      */
     public static function fromFilters(?array $filters): array
     {
-        $end = filled($filters['endDate'] ?? null)
-            ? Carbon::parse((string) $filters['endDate'])->endOfDay()
-            : Carbon::now();
-
-        $start = filled($filters['startDate'] ?? null)
-            ? Carbon::parse((string) $filters['startDate'])->startOfDay()
-            : match ($filters['period'] ?? '30_days') {
-                '7_days' => $end->copy()->subDays(6)->startOfDay(),
-                '3_months' => $end->copy()->subDays(89)->startOfDay(),
-                '12_months' => $end->copy()->subDays(364)->startOfDay(),
-                default => $end->copy()->subDays(29)->startOfDay(),
-            };
-
-        return [$start, $end];
+        return ReportDateRange::withThirtyDayDefault($filters, static fn (): ?string => Enrollment::query()->min('enrolled_at'));
     }
 
     /**

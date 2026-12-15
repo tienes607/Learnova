@@ -63,7 +63,7 @@ class EnrollmentChartWidget extends DashboardChartWidget
         };
 
         $enrollmentsByDate = Enrollment::query()
-            ->whereBetween('enrolled_at', [$start, $end])
+            ->enrolledBetween($start, $end)
             ->when(filled($categoryId), fn ($query) => $query->whereHas(
                 'course',
                 fn ($courseQuery) => $courseQuery->where('category_id', $categoryId),

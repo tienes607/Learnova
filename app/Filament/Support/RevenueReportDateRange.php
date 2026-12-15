@@ -2,6 +2,8 @@
 
 namespace App\Filament\Support;
 
+use App\Models\FinancialAdjustment;
+use App\Models\Payment;
 use Carbon\Carbon;
 
 class RevenueReportDateRange
@@ -12,20 +14,11 @@ class RevenueReportDateRange
      */
     public static function fromFilters(array $filters): array
     {
-        $end = filled($filters['endDate'] ?? null)
-            ? Carbon::parse((string) $filters['endDate'])->endOfDay()
-            : Carbon::now();
-
-        $start = filled($filters['startDate'] ?? null)
-            ? Carbon::parse((string) $filters['startDate'])->startOfDay()
-            : match ($filters['period'] ?? '30_days') {
-                '7_days' => $end->copy()->subDays(6)->startOfDay(),
-                '3_months' => $end->copy()->subDays(89)->startOfDay(),
-                '12_months' => $end->copy()->subDays(364)->startOfDay(),
-                default => $end->copy()->subDays(29)->startOfDay(),
-            };
-
-        return [$start, $end];
+        return ReportDateRange::withThirtyDayDefault($filters, static fn (): ?string => collect([
+            Payment::query()->verifiedSettlement()->min('succeeded_at'),
+            Payment::query()->externalRefunds()->min('reconciled_at'),
+            FinancialAdjustment::query()->revenueAdjustments()->min('effective_at'),
+        ])->min());
     }
 
     public static function grouping(Carbon $start, Carbon $end): string

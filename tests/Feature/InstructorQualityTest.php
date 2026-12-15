@@ -105,6 +105,28 @@ test('admins see the star distribution for public reviews of the selected instru
     );
 });
 
+test('the quick period scopes both instructor ratings and their star distribution', function (): void {
+    $this->travelTo(now()->parse('2030-02-02 12:00:00'));
+    $instructor = User::factory()->instructor()->create();
+    $course = Course::factory()->for($instructor, 'instructor')->create();
+    addInstructorQualityReview($course, 1);
+
+    $this->travel(1)->day();
+    addInstructorQualityReview($course, 5);
+    addInstructorQualityReview($course, 2, 'hidden');
+
+    $page = Livewire::actingAs(User::factory()->admin()->create())
+        ->test(InstructorQuality::class)
+        ->assertSeeText('3,0 / 5')
+        ->callAction(TestAction::make('today')->schemaComponent('quickPeriods', schema: 'filtersForm'))
+        ->assertSeeText('5,0 / 5')
+        ->assertDontSeeText('3,0 / 5')
+        ->mountAction(TestAction::make('ratingDistribution')->table($instructor));
+
+    expect(str(strip_tags($page->getMountedActionModalHtml()))->squish()->toString())
+        ->toContain('5 sao 1 lượt (100,0%)', '1 sao 0 lượt (0,0%)');
+});
+
 test('removing a review recalculates the instructor rating from the remaining published reviews', function (): void {
     $course = Course::factory()->create();
     addInstructorQualityReview($course, 5);

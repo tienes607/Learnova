@@ -2,9 +2,12 @@
 
 namespace App\Filament\Resources\Users\Schemas;
 
+use App\Filament\Pages\EnrollmentStats;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Models\Enrollment;
+use App\Models\EnrollmentGrant;
 use App\Models\User;
+use Filament\Actions\Action;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
@@ -73,7 +76,7 @@ class UserInfolist
                             }),
 
                         TextEntry::make('enrollments_count')
-                            ->label('Khóa học đã mua')
+                            ->label('Khóa học đã ghi danh')
                             ->state(fn (User $record): int => $record->enrollments()->count()),
                     ]),
 
@@ -132,6 +135,14 @@ class UserInfolist
     {
         return Section::make('Lịch sử ghi danh khóa học')
             ->columnSpanFull()
+            ->headerActions([
+                Action::make('viewProgress')
+                    ->label('Xem tiến độ học tập')
+                    ->visible(EnrollmentStats::canAccess())
+                    ->url(fn (User $record): string => EnrollmentStats::getUrl([
+                        'filters' => ['learner' => ['value' => $record->id]],
+                    ])),
+            ])
             ->schema([
                 RepeatableEntry::make('enrollments')
                     ->hiddenLabel()
@@ -155,12 +166,8 @@ class UserInfolist
 
                         TextEntry::make('grant.source')
                             ->badge()
-                            ->formatStateUsing(fn (?string $state): string => match ($state) {
-                                'payment' => 'Thanh toán',
-                                'manual' => 'Cấp thủ công',
-                                'promotion' => 'Khuyến mãi',
-                                default => $state ?? 'Không rõ',
-                            }),
+                            ->placeholder('Chưa cấp quyền')
+                            ->formatStateUsing(fn (string $state): string => EnrollmentGrant::SOURCE_LABELS[$state]),
 
                         TextEntry::make('enrolled_at')
                             ->dateTime('d/m/Y H:i'),

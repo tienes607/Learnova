@@ -18,7 +18,7 @@ class EnrollmentCourseMetrics
         $categoryId = $filters['categoryId'] ?? null;
 
         $totals = Enrollment::query()
-            ->whereBetween('enrolled_at', [$start, $end])
+            ->enrolledBetween($start, $end)
             ->selectRaw('course_id, COUNT(*) as enrollments_count')
             ->groupBy('course_id');
 

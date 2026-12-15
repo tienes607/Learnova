@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class EnrollmentGrant extends Model
 {
+    public const SOURCE_LABELS = ['free' => 'Miễn phí', 'paid' => 'Trả phí'];
+
     protected $guarded = ['*'];
 
     protected $dateFormat = 'Y-m-d H:i:s.u';
