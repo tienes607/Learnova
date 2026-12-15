@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Support\CashFlowHistoryFilters;
 use App\Models\FinancialAdjustment;
+use App\Models\Payment;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,7 +21,8 @@ class FinancialAdjustmentsHistoryTableWidget extends CashFlowHistoryTableWidget
             ->queryStringIdentifier('financialAdjustments')
             ->query(fn (): Builder => $this->filterDateRange(FinancialAdjustment::query(), 'effective_at')
                 ->when($instructorId, fn (Builder $query): Builder => $query->whereHas(
-                    'allocation', fn (Builder $allocations): Builder => $allocations->where('instructor_id', $instructorId),
+                    'allocation', fn (Builder $allocations): Builder => $allocations->where('instructor_id', $instructorId)
+                        ->whereRelation('payment', 'environment', Payment::revenueEnvironment()),
                 ))
                 ->when($this->courseId(), fn (Builder $query, int $courseId): Builder => $query->whereHas(
                     'allocation.payment.order', fn (Builder $orders): Builder => $orders->where('course_id', $courseId),

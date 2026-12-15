@@ -93,7 +93,12 @@ class Payment extends Model
 
     public static function revenueEnvironment(): string
     {
-        return app()->isProduction() ? 'production' : 'sandbox';
+        return self::usesSandbox() ? 'sandbox' : 'production';
+    }
+
+    public static function usesSandbox(): bool
+    {
+        return ! app()->isProduction() || config('services.vnpay.allow_sandbox_in_production') === true;
     }
 
     /** @param Builder<Payment> $query */

@@ -197,7 +197,7 @@ class User extends Authenticatable implements FilamentUser
 
     public function hasPayoutDestination(): bool
     {
-        return $this->payout_account !== null || (! app()->isProduction() && $this->demoWallet !== null);
+        return $this->payout_account !== null || (Payment::usesSandbox() && $this->demoWallet !== null);
     }
 
     public function payouts(): HasMany

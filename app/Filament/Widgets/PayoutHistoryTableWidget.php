@@ -6,6 +6,7 @@ use App\Filament\Resources\Revenue\Schemas\PayoutDestinationEntries;
 use App\Filament\Resources\Revenue\Schemas\PayoutItemsEntry;
 use App\Filament\Support\CashFlowHistoryFilters;
 use App\Filament\Support\DownloadPayoutEvidenceAction;
+use App\Models\Payment;
 use App\Models\Payout;
 use Carbon\CarbonInterface;
 use Filament\Actions\Action;
@@ -28,10 +29,11 @@ class PayoutHistoryTableWidget extends CashFlowHistoryTableWidget
             ->queryStringIdentifier('payouts')
             ->query(fn (): Builder => $this->filterDateRange(Payout::query(), 'created_at')
                 ->select([
-                    'id', 'instructor_id', 'payout_number', 'amount', 'method', 'status', 'external_reference', 'destination_snapshot',
+                    'id', 'instructor_id', 'environment', 'payout_number', 'amount', 'method', 'status', 'external_reference', 'destination_snapshot',
                     'evidence_key', 'evidence_hash', 'created_by', 'confirmed_by', 'confirmed_at', 'failure_reason', 'created_at', 'paid_at',
                 ])
-                ->when($instructorId, fn (Builder $query): Builder => $query->where('instructor_id', $instructorId))
+                ->when($instructorId, fn (Builder $query): Builder => $query->where('instructor_id', $instructorId)
+                    ->where('environment', Payment::revenueEnvironment()))
                 ->when($instructorId === null, fn (Builder $query): Builder => $query->with('instructor:id,name'))
                 ->when($this->courseId(), fn (Builder $query): Builder => $query
                     ->whereHas('items', $this->filterItems(...))

@@ -27,7 +27,8 @@ class PayoutPolicy
 
     public function downloadEvidence(User $user, Payout $payout): bool
     {
-        return $this->view($user, $payout) || ($user->hasPermission('payouts.view-own') && $user->id === $payout->instructor_id);
+        return $this->view($user, $payout) || ($user->hasPermission('payouts.view-own')
+            && $user->id === $payout->instructor_id && $payout->environment === $this->summary->environment());
     }
 
     public function confirm(User $user, Payout $payout): bool

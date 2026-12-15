@@ -49,12 +49,26 @@
             @error('payment')
                 <p role="alert" class="text-sm text-danger">{{ $message }}</p>
             @enderror
+            @if ($canCheck)
+                <div role="status" class="rounded-panel bg-tint px-4 py-3 text-sm leading-6 text-ink">
+                    {{ session('payment_check', 'Đang chờ VNPAY xác nhận. Nếu đã thanh toán, hãy kiểm tra kết quả trước khi tiếp tục.') }}
+                </div>
+                <form method="post" action="{{ route('orders.payment.check', $order->order_number) }}">
+                    @csrf
+                    <button type="submit" class="learnova-primary w-full">Kiểm tra kết quả với VNPAY</button>
+                </form>
+            @endif
             @if ($canPay)
+                <p class="text-sm text-muted">VNPAY Sandbox · Chỉ dùng thẻ thử nghiệm.</p>
                 <form method="post" action="{{ route('orders.payment.vnpay', ['order' => $order->order_number]) }}">
                     @csrf
-                    <button type="submit" class="learnova-primary w-full">Thanh toán bằng VNPAY</button>
+                    @if ($canCheck)
+                        <button type="submit" class="w-full rounded-lg border border-line px-4 py-3 text-sm font-semibold text-brand hover:bg-tint">Tiếp tục phiên VNPAY</button>
+                    @else
+                        <button type="submit" class="learnova-primary w-full">Thanh toán bằng VNPAY</button>
+                    @endif
                 </form>
-            @elseif ($order->status === 'pending' && ! $errors->has('payment'))
+            @elseif ((! $canCheck || ! $courseAvailable) && $order->status === 'pending' && ! $errors->has('payment'))
                 <p role="status" class="rounded-panel bg-warning-bg px-4 py-3 text-sm text-warning">
                     @if (! $courseAvailable)
                         Khóa học đã ngừng mở bán. Nếu bạn đã thanh toán, hãy chờ xác minh giao dịch.
@@ -70,7 +84,9 @@
             @endif
         </div>
         <div class="flex flex-wrap justify-between gap-4 text-sm font-semibold text-brand">
-            <a href="{{ route('orders.payment.show', ['order' => $order->order_number]) }}">Kiểm tra lại trạng thái</a>
+            @unless ($canCheck)
+                <a href="{{ route('orders.payment.show', ['order' => $order->order_number]) }}">Kiểm tra lại trạng thái</a>
+            @endunless
             @can('viewPurchaseHistory', \App\Models\Order::class)
                 <a href="{{ route('orders.index') }}">Lịch sử mua hàng</a>
             @endcan

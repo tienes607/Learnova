@@ -261,7 +261,7 @@ class ManageInstructorPayouts
             $source = DemoWallet::query()->lockForUpdate()->findOrFail(DemoWallet::PLATFORM);
             $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
             $this->ensureOpen($payout);
-            if ($payout->method !== Payout::DEMO_WALLET || $payout->environment !== 'sandbox' || app()->isProduction()) {
+            if ($payout->method !== Payout::DEMO_WALLET || $payout->environment !== 'sandbox' || $this->summary->environment() !== 'sandbox') {
                 throw new DomainException('Lệnh này không dùng ví demo.');
             }
 
@@ -282,7 +282,7 @@ class ManageInstructorPayouts
 
         return DB::transaction(function () use ($actor, $payout, $ipAddress): string {
             $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
-            if (app()->isProduction() || $payout->environment !== 'sandbox' || $payout->method !== Payout::VNPAY_SANDBOX
+            if ($payout->environment !== 'sandbox' || $payout->method !== Payout::VNPAY_SANDBOX
                 || ! $this->gateway->canCreatePayment() || $this->gateway->merchantAccount() !== $payout->channel_account) {
                 throw new DomainException('Lệnh này chưa thể thanh toán qua VNPAY Sandbox.');
             }

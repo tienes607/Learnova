@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\DemoWallet;
+use App\Models\Payment;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -15,7 +16,7 @@ class InstructorPayoutAccount
     {
         return DB::transaction(function () use ($actor): DemoWallet {
             $instructor = User::query()->lockForUpdate()->findOrFail($actor->getKey());
-            abort_unless(! app()->isProduction() && $instructor->hasPermission('payouts.receive'), 403);
+            abort_unless(Payment::usesSandbox() && $instructor->hasPermission('payouts.receive'), 403);
 
             return $instructor->demoWallet ?? $instructor->demoWallet()->forceCreate(['code' => 'GV-DEMO-'.$instructor->id]);
         });

@@ -35,14 +35,13 @@ class PayoutAccountController extends Controller
 
         abort_unless(
             $instructor instanceof User
-            && ! app()->isProduction()
             && $instructor->hasPermission('payouts.receive'),
             403,
         );
 
         $this->accounts->activateDemoWallet($instructor);
 
-        return redirect()->route('instructor.courses.index')
+        return to_route($request->input('return_to') === 'payouts' ? 'instructor.payouts.index' : 'instructor.courses.index')
             ->with('status', 'Đã kích hoạt ví demo.');
     }
 }

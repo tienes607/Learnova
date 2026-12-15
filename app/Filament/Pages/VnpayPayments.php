@@ -13,6 +13,7 @@ use App\Models\RevenuePolicy;
 use App\Services\AllocatePaymentRevenue;
 use App\Services\InstructorRevenueSummary;
 use App\Services\SettlePurchase;
+use App\Services\VnpayGateway;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
@@ -56,13 +57,16 @@ class VnpayPayments extends Page implements HasTable
 
     public function getSubheading(): ?string
     {
-        if (app()->isProduction()) {
-            return null;
+        if (! Payment::usesSandbox()) {
+            return 'VNPAY Sandbox đang tắt. Chỉ bật VNPAY_ALLOW_SANDBOX_IN_PRODUCTION trên bản chạy thử.';
         }
 
         $wallet = DemoWallet::query()->findOrFail(DemoWallet::PLATFORM);
+        $ipnUrl = app(VnpayGateway::class)->ipnUrl();
 
-        return 'Ví demo Learnova · Số dư mô phỏng '.app(InstructorRevenueSummary::class)->formatAmount($wallet->balance());
+        return 'Ví demo Learnova · Số dư mô phỏng '.app(InstructorRevenueSummary::class)->formatAmount($wallet->balance())
+            .($ipnUrl === null ? ' · Kiểm tra mã website, khóa VNPAY và địa chỉ HTTPS của ứng dụng.'
+                : ' · Địa chỉ IPN cần đăng ký với VNPAY Sandbox là '.$ipnUrl);
     }
 
     public function table(Table $table): Table
