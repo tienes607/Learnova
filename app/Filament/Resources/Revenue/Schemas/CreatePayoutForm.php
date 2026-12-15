@@ -19,20 +19,23 @@ class CreatePayoutForm
 {
     public static function configure(Schema $schema, User $instructor, InstructorRevenueSummary $summary): Schema
     {
-        $sourceAccounts = Payout::sourceAccountOptions($summary->environment());
+        $environment = $summary->environment();
         $available = $summary->calculate($instructor)['available'];
         $recipient = $instructor->payout_account;
-        $wallet = $summary->environment() === 'sandbox' ? $instructor->demoWallet : null;
+        $bankAccounts = $recipient !== null ? Payout::sourceAccountOptions($environment) : [];
+        $wallet = $environment === 'sandbox' ? $instructor->demoWallet : null;
+        $sourceAccounts = [];
         if ($wallet !== null) {
-            $sourceAccounts = [
-                DemoWallet::PLATFORM => 'Ví demo Learnova',
-                Payout::VNPAY_SANDBOX => Payout::METHOD_LABELS[Payout::VNPAY_SANDBOX],
-            ] + ($recipient ? $sourceAccounts : []);
+            $sourceAccounts[DemoWallet::PLATFORM] = 'Ví demo Learnova';
         }
+        if ($environment === 'sandbox') {
+            $sourceAccounts[Payout::VNPAY_SANDBOX] = Payout::METHOD_LABELS[Payout::VNPAY_SANDBOX];
+        }
+
         $useWallet = fn (Get $get): bool => in_array($get('channel_account'), [DemoWallet::PLATFORM, Payout::VNPAY_SANDBOX], true);
         $bankHint = match (true) {
-            $sourceAccounts === [] => 'Chưa có tài khoản chuyển tiền. Hãy cấu hình tài khoản nguồn cho môi trường này.',
-            $summary->environment() === 'sandbox' => 'Đây là lệnh thử nghiệm. Chỉ dùng thông tin và biên nhận mô phỏng, không chuyển tiền thật.',
+            $bankAccounts === [] => 'Chưa có tài khoản chuyển tiền. Hãy cấu hình tài khoản nguồn cho môi trường này.',
+            $environment === 'sandbox' => 'Đây là lệnh thử nghiệm. Chỉ dùng thông tin và biên nhận mô phỏng, không chuyển tiền thật.',
             default => 'Tạo lệnh sẽ giữ số dư. Mở chi tiết và bấm Bắt đầu chuyển khoản trước khi chuyển tại ngân hàng.',
         };
 
@@ -53,7 +56,7 @@ class CreatePayoutForm
             Select::make('channel_account')
                 ->label('Tài khoản chuyển tiền')
                 ->placeholder('Chọn tài khoản chuyển tiền')
-                ->options($sourceAccounts)
+                ->options($sourceAccounts + $bankAccounts)
                 ->live()
                 ->default($wallet !== null ? DemoWallet::PLATFORM : null)
                 ->helperText(fn (Get $get): string => match ($get('channel_account')) {
@@ -62,7 +65,8 @@ class CreatePayoutForm
                     default => $bankHint,
                 })
                 ->required(),
-            TextEntry::make('wallet_code')->label('Ví demo nhận tiền')->state($wallet?->code)->visible($useWallet),
+            TextEntry::make('wallet_code')->label('Ví demo nhận tiền')->state($wallet?->code)
+                ->placeholder('Ví demo sẽ được tạo khi lập lệnh chi trả.')->visible($useWallet),
             Hidden::make('registration_id')->default($recipient['registration_id'] ?? null)->hidden($useWallet)->required()->rules(['uuid']),
             TextInput::make('bank_name')->label('Ngân hàng nhận')->default($recipient['bank_name'] ?? null)->hidden($useWallet)->disabled()->columnSpanFull(),
             TextInput::make('account_number')->label('Số tài khoản nhận')->default($recipient['account_number'] ?? null)->hidden($useWallet)->disabled(),

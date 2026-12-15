@@ -31,13 +31,21 @@ beforeEach(function (): void {
     ]);
 });
 
-/** @return array{User, User, DemoWallet} */
-function vnpayPayoutRecipients(): array
+/** @return array{User, User} */
+function vnpayPayoutWithoutWallet(): array
 {
     $models = modelFixture('FinancialAdjustment')['models'];
     $models['FinancialAdjustment']->forceFill(['kind' => 'manual', 'instructor_delta' => 10000, 'basis_delta' => 10000])->save();
 
-    return [$models['Admin'], $models['Instructor'], app(InstructorPayoutAccount::class)->activateDemoWallet($models['Instructor'])];
+    return [$models['Admin'], $models['Instructor']];
+}
+
+/** @return array{User, User, DemoWallet} */
+function vnpayPayoutRecipients(): array
+{
+    [$admin, $instructor] = vnpayPayoutWithoutWallet();
+
+    return [$admin, $instructor, app(InstructorPayoutAccount::class)->activateDemoWallet($instructor)];
 }
 
 /** @param array<string, string> $overrides
@@ -55,6 +63,63 @@ function vnpayPayoutIpn(Payout $payout, array $overrides = []): array
 
     return [...$fields, 'vnp_SecureHash' => hash_hmac('sha512', http_build_query($fields), 'test-payout-key')];
 }
+
+test('Railway sandbox lets an admin start a VNPAY payout for an instructor with only a bank account', function (): void {
+    $this->app->detectEnvironment(fn (): string => 'production');
+    config([
+        'app.url' => 'http://localhost',
+        'services.vnpay.allow_sandbox_in_production' => true,
+        'services.vnpay.callback_base_url' => '',
+        'services.vnpay.railway_public_domain' => 'learnova.up.railway.app',
+        'services.payouts.source_accounts.sandbox' => 'demo-bank-source',
+    ]);
+    [$admin, $instructor] = vnpayPayoutWithoutWallet();
+    app(InstructorPayoutAccount::class)->save($instructor, [
+        'bank_name' => 'Ngân hàng minh họa', 'account_number' => '00001234', 'account_holder' => $instructor->name,
+    ]);
+    $bankAccount = $instructor->refresh()->payout_account;
+
+    $page = Livewire::actingAs($admin)->test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->mountAction('create_payout')
+        ->assertMountedActionModalSee(['demo-bank-source', 'Thẻ thử nghiệm VNPAY'])
+        ->set('mountedActions.0.data.channel_account', Payout::VNPAY_SANDBOX)
+        ->assertMountedActionModalSee('Ví demo sẽ được tạo khi lập lệnh chi trả.')
+        ->assertMountedActionModalDontSee('Ngân hàng minh họa');
+    $this->assertDatabaseMissing('demo_wallets', ['instructor_id' => $instructor->id]);
+
+    $page->set('mountedActions.0.data.amount', '5000')->callMountedAction()
+        ->assertHasNoActionErrors()->assertNotified('Đã tạo lệnh chi trả.');
+    $wallet = $instructor->demoWallet()->sole();
+    $payout = $instructor->payouts()->sole();
+    expect($payout->destination_snapshot)->toBe(['wallet_code' => $wallet->code]);
+    expect($instructor->refresh()->payout_account)->toBe($bankAccount);
+    expect((int) $wallet->balance())->toBe(0);
+
+    Livewire::test(ViewPayout::class, ['record' => $payout->id])->mountAction('pay_vnpay')
+        ->assertRedirect($payout->refresh()->vnpay_checkout_url);
+    parse_str(parse_url($payout->vnpay_checkout_url, PHP_URL_QUERY), $checkout);
+    expect($checkout['vnp_ReturnUrl'])->toBe('https://learnova.up.railway.app/admin/revenue/payouts/'.$payout->id);
+    $this->getJson(route('payments.vnpay.ipn', vnpayPayoutIpn($payout)))->assertJsonPath('RspCode', '00');
+    expect((int) $wallet->balance())->toBe(5000);
+});
+
+test('a rejected payout leaves the instructor without a new demo wallet or reserved funds', function (): void {
+    [$admin, $instructor] = vnpayPayoutWithoutWallet();
+    $service = app(ManageInstructorPayouts::class);
+    $data = ['request_key' => (string) Str::uuid(), 'amount' => '5000', 'channel_account' => Payout::VNPAY_SANDBOX];
+
+    expect(fn () => $service->create($admin, $instructor, $data))->toThrow(DomainException::class, 'chưa kích hoạt');
+    app(InstructorPayoutAccount::class)->save($instructor, [
+        'bank_name' => 'ACB', 'account_number' => '0009876543', 'account_holder' => $instructor->name,
+    ]);
+    expect(fn () => $service->create($admin, $instructor, [...$data, 'channel_account' => DemoWallet::PLATFORM]))
+        ->toThrow(DomainException::class, 'chưa kích hoạt');
+    expect(fn () => $service->create($admin, $instructor, [...$data, 'amount' => '10005']))
+        ->toThrow(DomainException::class, 'vượt số dư');
+
+    $this->assertDatabaseMissing('demo_wallets', ['instructor_id' => $instructor->id]);
+    $this->assertDatabaseMissing('payouts', ['instructor_id' => $instructor->id]);
+});
 
 test('admin card checkout credits only the instructor wallet once after a verified payout IPN', function (): void {
     Notification::fake();

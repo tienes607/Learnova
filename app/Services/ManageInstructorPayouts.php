@@ -26,7 +26,11 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class ManageInstructorPayouts
 {
-    public function __construct(private readonly InstructorRevenueSummary $summary, private readonly VnpayGateway $gateway) {}
+    public function __construct(
+        private readonly InstructorRevenueSummary $summary,
+        private readonly VnpayGateway $gateway,
+        private readonly InstructorPayoutAccount $accounts,
+    ) {}
 
     /**
      * @param  array{request_key: string, amount: int|string, channel_account: string, registration_id?: ?string}  $data
@@ -65,8 +69,8 @@ class ManageInstructorPayouts
                 return $existing;
             }
 
-            if ($useWallet && ($environment !== 'sandbox' || $instructor->demoWallet === null)) {
-                throw new DomainException('Ví demo chỉ dùng trong môi trường thử nghiệm sau khi giảng viên kích hoạt.');
+            if ($useWallet && $environment !== 'sandbox') {
+                throw new DomainException('Ví demo chỉ dùng trong môi trường thử nghiệm.');
             }
 
             if (! $useWallet && ! in_array($data['channel_account'], Payout::sourceAccountOptions($environment), true)) {
@@ -96,7 +100,9 @@ class ManageInstructorPayouts
                 throw new DomainException('Số tiền chi trả vượt số dư khả dụng.');
             }
 
-            $destination = $useWallet ? ['wallet_code' => $instructor->demoWallet->code] : $instructor->payout_account;
+            $destination = $useWallet
+                ? ['wallet_code' => $this->recipientWallet($instructor, $method)->code]
+                : $instructor->payout_account;
             if ($destination === null) {
                 throw new DomainException('Giảng viên chưa lưu tài khoản nhận tiền.');
             }
@@ -125,6 +131,19 @@ class ManageInstructorPayouts
 
             return $payout;
         }, attempts: 3);
+    }
+
+    private function recipientWallet(User $instructor, string $method): DemoWallet
+    {
+        if ($instructor->demoWallet !== null) {
+            return $instructor->demoWallet;
+        }
+
+        if ($method === Payout::VNPAY_SANDBOX && $instructor->payout_account !== null) {
+            return $this->accounts->activateDemoWallet($instructor);
+        }
+
+        throw new DomainException('Giảng viên chưa kích hoạt ví demo.');
     }
 
     public function startBankTransfer(User $actor, Payout $payout): void
