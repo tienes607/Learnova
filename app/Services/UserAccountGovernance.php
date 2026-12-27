@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Payment;
+use App\Models\Payout;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
@@ -70,6 +71,32 @@ class UserAccountGovernance
         $this->changeStatus($actor, $target, 'active');
     }
 
+    public function setPayoutRestriction(User $actor, User $instructor, bool $blocked, string $reason): void
+    {
+        DB::transaction(function () use ($actor, $instructor, $blocked, $reason): void {
+            $admin = User::query()->sharedLock()->findOrFail($actor->id);
+            $account = User::query()->lockForUpdate()->findOrFail($instructor->id);
+            Gate::forUser($admin)->authorize('managePayoutRestriction', $account);
+
+            $reason = Str::trim($reason);
+            if ($reason === '' || mb_strlen($reason) > 1000) {
+                throw new InvalidArgumentException('Nhập lý do từ 1 đến 1.000 ký tự.');
+            }
+            if ($account->payouts_blocked === $blocked) {
+                throw new InvalidArgumentException('Trạng thái chi trả đã thay đổi. Hãy tải lại trang.');
+            }
+
+            $account->payouts_blocked = $blocked;
+            $account->saveOrFail();
+            $this->recordAuditLog(
+                $admin, $account, $blocked ? 'user.payouts_blocked' : 'user.payouts_unblocked',
+                reason: $reason,
+                beforeData: ['payouts_blocked' => ! $blocked],
+                afterData: ['payouts_blocked' => $blocked],
+            );
+        }, attempts: 3);
+    }
+
     private function changeStatus(User $actor, User $target, string $status, ?string $reason = null): void
     {
         Gate::forUser($actor)->authorize('update', $target);
@@ -123,8 +150,9 @@ class UserAccountGovernance
                 throw new InvalidArgumentException('Vai trò mới phải khác vai trò hiện tại.');
             }
 
-            if ($this->hasFinancialObligations($target)) {
-                throw new InvalidArgumentException('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý.');
+            $obligation = $this->financialObligation($actor, $target);
+            if ($obligation !== null) {
+                throw new InvalidArgumentException('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý. '.$obligation);
             }
 
             $target->forceFill([
@@ -141,25 +169,45 @@ class UserAccountGovernance
         });
     }
 
-    private function hasFinancialObligations(User $user): bool
+    private function financialObligation(User $actor, User $user): ?string
     {
         $environment = $this->revenue->environment();
-        $hasUnresolvedPayment = Payment::query()
+        $payment = Payment::query()
             ->where('environment', $environment)
             ->where(fn (Builder $payments): Builder => $payments->whereIn('status', ['pending', 'processing', 'unknown'])
                 ->orWhere('reconciliation_status', 'required'))
             ->whereHas('order', fn (Builder $orders): Builder => $orders->where('user_id', $user->id)
                 ->orWhere('instructor_id', $user->id))
-            ->exists();
+            ->oldest('id')->first(['order_id', 'reconciliation_status']);
 
-        if ($hasUnresolvedPayment || $user->revenueAllocations()->whereNotNull('disputed_at')
-            ->whereRelation('payment', 'environment', $environment)->exists()) {
-            return true;
+        if ($payment !== null) {
+            $order = $actor->hasPermission('orders.manage') ? 'Đơn '.$payment->order->order_number : 'Đơn hàng';
+
+            return $order.($payment->reconciliation_status === 'required' ? ' cần đối soát.' : ' đang chờ xác minh thanh toán.');
+        }
+
+        $canViewBalance = $actor->hasPermission('payouts.manage');
+        $dispute = $user->revenueAllocations()->whereNotNull('disputed_at')
+            ->whereRelation('payment', 'environment', $environment)->oldest('id')->value('id');
+        if ($dispute !== null) {
+            return $canViewBalance ? "Khoản thu #{$dispute} đang tranh chấp." : 'Có khoản thu đang tranh chấp.';
+        }
+
+        $payout = $user->payouts()->where('environment', $environment)
+            ->whereIn('status', Payout::OPEN_STATUSES)->oldest('id')->value('payout_number');
+        if ($payout !== null) {
+            return $canViewBalance ? "Lệnh chi trả {$payout} chưa hoàn tất." : 'Có lệnh chi trả chưa hoàn tất.';
         }
 
         $balance = $this->revenue->calculate($user);
 
-        return $balance['requires_review'] || $balance['remaining'] !== '0' || $balance['pending_payout'] !== '0';
+        return match (true) {
+            $balance['requires_review'] => 'Cần kiểm tra dữ liệu số dư giảng viên.',
+            $balance['remaining'] !== '0' => $canViewBalance
+                ? 'Số dư còn lại là '.$this->revenue->formatAmount($balance['remaining']).'.'
+                : 'Số dư giảng viên chưa về 0.',
+            default => null,
+        };
     }
 
     public function hasStudentDeletionConstraints(User $student): bool

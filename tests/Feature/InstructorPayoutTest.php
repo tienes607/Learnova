@@ -106,6 +106,49 @@ function additionalInstructorSale(User $instructor): array
     return $sale;
 }
 
+test('an admin can block and unblock payouts with a reason without locking the instructor or releasing reservations', function (): void {
+    $models = instructorPayoutFixture();
+    $admin = $models['Admin'];
+    $instructor = $models['Instructor'];
+    $payouts = app(ManageInstructorPayouts::class);
+    $payout = $payouts->create($admin, $instructor, instructorPayoutData());
+    $page = Livewire::actingAs($admin)->test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->assertActionHidden('unblock_payouts')
+        ->callAction('block_payouts', ['reason' => '   '])->assertHasActionErrors(['reason' => 'required']);
+    expect($instructor->refresh()->payouts_blocked)->toBeFalse();
+    $page->unmountAction()->callAction('block_payouts', ['reason' => '  Kiểm tra ngân hàng  '])
+        ->assertNotified('Đã chặn chi trả.')->assertActionHidden('create_payout')
+        ->assertSeeText('Đang hạn chế chi trả')->assertSeeText('Kiểm tra ngân hàng')
+        ->assertActionVisible('unblock_payouts');
+    expect($instructor->refresh()->status)->toBe('active')->and($instructor->payouts_blocked)->toBeTrue();
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor)['pending_payout'])->toBe('2');
+    expect(fn () => $payouts->startBankTransfer($admin, $payout))->toThrow(DomainException::class, 'hạn chế chi trả');
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'user.payouts_blocked', 'actor_id' => $admin->id, 'subject_user_id' => $instructor->id, 'reason' => 'Kiểm tra ngân hàng',
+    ]);
+
+    $page->callAction('unblock_payouts', ['reason' => 'Đã đối chiếu'])->assertActionVisible('create_payout')
+        ->assertDontSeeText('Kiểm tra ngân hàng');
+    expect($instructor->refresh()->payouts_blocked)->toBeFalse()->and($payout->refresh()->status)->toBe('requested');
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'user.payouts_unblocked', 'actor_id' => $admin->id, 'subject_user_id' => $instructor->id, 'reason' => 'Đã đối chiếu',
+    ]);
+});
+
+test('payout restrictions recheck the admin, instructor and intended state under lock', function (): void {
+    $accounts = app(UserAccountGovernance::class);
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+    expect(fn () => $accounts->setPayoutRestriction($admin, $instructor, true, '   '))->toThrow(InvalidArgumentException::class);
+    expect(fn () => $accounts->setPayoutRestriction($admin, User::factory()->create(), true, 'Kiểm tra'))->toThrow(AuthorizationException::class);
+    $accounts->setPayoutRestriction($admin, $instructor, true, 'Kiểm tra');
+    expect(fn () => $accounts->setPayoutRestriction($admin, $instructor, true, 'Lặp'))->toThrow(InvalidArgumentException::class);
+    User::query()->whereKey($admin->id)->update(['status' => 'locked']);
+    expect(fn () => $accounts->setPayoutRestriction($admin, $instructor, false, 'Mở lại'))->toThrow(AuthorizationException::class);
+    expect($instructor->refresh()->payouts_blocked)->toBeTrue();
+    $this->assertDatabaseMissing('audit_logs', ['subject_user_id' => $instructor->id, 'reason' => 'Lặp']);
+});
+
 test('admins can customize the balance table and inspect registered payout accounts', function (): void {
     $fixture = instructorPayoutFixture();
     $instructor = $fixture['Instructor'];

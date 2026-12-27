@@ -86,11 +86,19 @@ test('a zero balance still blocks role changes during a dispute but another envi
     $models['RevenueAllocation']->forceFill(['disputed_at' => now()])->saveOrFail();
     $service = app(UserAccountGovernance::class);
     expect(fn () => $service->changeRole($models['Admin'], $models['Instructor'], 'student'))
-        ->toThrow(InvalidArgumentException::class, 'nghĩa vụ tài chính');
+        ->toThrow(InvalidArgumentException::class, 'Khoản thu #'.$models['RevenueAllocation']->id.' đang tranh chấp.');
 
     $models['Payment']->forceFill(['environment' => 'production', 'reconciliation_status' => 'required'])->saveOrFail();
     $service->changeRole($models['Admin'], $models['Instructor'], 'student');
     expect($models['Instructor']->refresh()->role)->toBe('student');
+});
+
+test('role change errors only identify the open payout when the admin can inspect it', function (): void {
+    $models = modelFixture('Payout')['models'];
+    $change = fn () => app(UserAccountGovernance::class)->changeRole($models['Admin'], $models['Instructor'], 'student');
+    expect($change)->toThrow(InvalidArgumentException::class, 'Lệnh chi trả '.$models['Payout']->payout_number.' chưa hoàn tất.');
+    DB::table('role_permissions')->where('role', 'admin')->where('permission', 'payouts.manage')->delete();
+    expect($change)->toThrow(InvalidArgumentException::class, 'Có lệnh chi trả chưa hoàn tất.');
 });
 
 test('an order without a payment attempt does not prevent a role change', function (): void {
@@ -107,8 +115,12 @@ test('an admin with payout access can inspect an instructor balance independentl
     DB::table('role_permissions')->where('role', 'admin')->where('permission', 'users.manage')->delete();
 
     $this->get(InstructorBalanceResource::getUrl('view', ['record' => $instructor]))->assertOk();
+    $accounts = app(UserAccountGovernance::class);
+    $accounts->setPayoutRestriction($admin, $instructor, true, 'Đang kiểm tra');
 
     DB::table('role_permissions')->where('role', 'admin')->where('permission', 'payouts.manage')->delete();
 
     $this->get(InstructorBalanceResource::getUrl('view', ['record' => $instructor]))->assertForbidden();
+    expect(fn () => $accounts->setPayoutRestriction($admin, $instructor, false, 'Mở lại'))->toThrow(AuthorizationException::class);
+    expect($instructor->refresh()->payouts_blocked)->toBeTrue();
 });

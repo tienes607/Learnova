@@ -13,6 +13,10 @@ Tra lớp trang trong [bản đồ](../../FEATURE_MAP.md) nếu thay bộ lọc 
 | [FR-73](../../use-cases/FR-73.md) · Đánh giá | [ReviewStatsMetrics](../../../app/Services/ReviewStatsMetrics.php) và [ReviewStatsWidget](../../../app/Filament/Widgets/ReviewStatsWidget.php). Khi thay đổi phạm vi đánh giá công khai, kiểm tra [kiểm duyệt](../review/README.md). |
 | [FR-103](../../use-cases/FR-103.md) · Chất lượng giảng viên | [InstructorQuality](../../../app/Filament/Pages/InstructorQuality.php) dùng [InstructorQualityReportMetrics](../../../app/Services/InstructorQualityReportMetrics.php) cho bảng xếp hạng. |
 
+## Cảnh báo trên thanh quản trị
+
+[AdminDashboardNavigationMetrics](../../../app/Services/AdminDashboardNavigationMetrics.php) cung cấp số lượng và danh sách cho [menu thông báo](../../../resources/views/livewire/admin-alert-list.blade.php). [Thanh toán VNPAY](../payment/README.md) chờ quá hạn tra cứu tự động và thanh toán cần đối soát có dấu đã đọc riêng. Cảnh báo [chi trả](../revenue/README.md) mở lại khi lệnh đã đóng nhận kết quả thành công muộn.
+
 ## Chọn widget khi sửa FR-71
 
 Trạng thái `pending` trên báo cáo đến từ bản gửi chờ duyệt trong `course_submissions`. Xem cách tính `report_status` trong `CourseReportMetrics` trước khi lọc theo `courses.status`.

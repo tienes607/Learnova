@@ -1,5 +1,6 @@
 <?php
 
+use App\Filament\Pages\ReconciliationCenter;
 use App\Filament\Pages\VnpayPayments;
 use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Filament\Support\PaymentDisplayStatus;
@@ -82,6 +83,63 @@ test('only the buyer can request a signed status check without starting a second
     expect($order->payments()->sole()->verification_source)->toBe('query');
 });
 
+test('an admin check reports the verified VNPAY outcome and never starts another charge', function (
+    string $result, string $message, bool $settled
+): void {
+    $admin = User::factory()->admin()->create();
+    app(PublishRevenuePolicy::class)->publish($admin, [
+        'effective_from' => '2050-03-01 00:00:00', 'instructor_share_pct' => 70, 'waiting_period_days' => 0,
+    ]);
+    $order = vnpayOrder();
+    $this->actingAs($order->buyer)->post(route('orders.payment.vnpay', $order->order_number))->assertStatus(303);
+    $payment = $order->payments()->sole();
+    Http::fake(['https://sandbox.vnpayment.vn/merchant_webapi/api/transaction' => Http::response(
+        vnpayQueryResponse($payment, ['vnp_TransactionStatus' => $result])
+    )]);
+
+    Livewire::actingAs($admin)->test(VnpayPayments::class)
+        ->callAction(TestAction::make('check_vnpay')->table($payment))->assertNotified($message);
+    Livewire::withQueryParams(['group' => 'resolved'])->test(ReconciliationCenter::class)
+        ->assertCanSeeTableRecords([$payment])->mountAction(TestAction::make('evidence')->table($payment))
+        ->assertMountedActionModalSee(['Truy vấn VNPAY', $settled ? 'Thanh toán thành công' : 'Thanh toán thất bại']);
+    expect($order->payments()->count())->toBe(1)
+        ->and($payment->grant()->exists())->toBe($settled)
+        ->and($payment->allocation()->exists())->toBe($settled);
+    Http::assertSentCount(1);
+})->with([
+    ['00', 'VNPAY xác nhận thanh toán thành công.', true],
+    ['02', 'VNPAY xác nhận thanh toán thất bại.', false],
+]);
+
+test('admins can follow an overdue alert and verify a payment without bypassing late settlement review', function (): void {
+    $admin = User::factory()->admin()->create();
+    $order = vnpayOrder();
+    $this->actingAs($order->buyer)->post(route('orders.payment.vnpay', $order->order_number))->assertStatus(303);
+    $payment = $order->payments()->sole();
+    $other = vnpayAttempt(vnpayOrder());
+    Http::fake(['https://sandbox.vnpayment.vn/merchant_webapi/api/transaction' => Http::sequence()
+        ->pushStatus(503)->push(vnpayQueryResponse($payment))]);
+    $this->travel(24)->hours();
+    Livewire::actingAs($admin)->test('admin-alert-list')->assertDontSeeText('VNPAY chờ quá 24 giờ');
+    $this->travel(1)->minutes();
+    Livewire::test('admin-alert-list')->assertSeeText('VNPAY chờ quá 24 giờ')
+        ->assertSeeText($order->order_number)->call('markRead', 'payment_wait', $payment->id)->assertSeeText('Đã đọc');
+    Livewire::test(VnpayPayments::class)->filterTable('overdue')
+        ->assertCanSeeTableRecords([$payment])->assertCanNotSeeTableRecords([$other]);
+    $page = Livewire::withQueryParams(['transaction' => $payment->provider_order_id])->test(VnpayPayments::class)
+        ->assertCanSeeTableRecords([$payment])->assertCanNotSeeTableRecords([$other]);
+    $check = TestAction::make('check_vnpay')->table($payment);
+    $page->callAction($check)->assertNotified('Chưa có kết quả mới từ VNPAY.')->callAction($check);
+    Http::assertSentCount(1);
+    expect($payment->refresh()->status)->toBe('processing');
+    $this->travel(61)->seconds();
+    $page->callAction($check)->assertNotified('Đã xác minh thanh toán. Cần đối soát giao dịch.');
+    Http::assertSentCount(2);
+    expect($order->refresh()->status)->toBe('expired')->and($payment->grant()->exists())->toBeFalse();
+    Livewire::test('admin-alert-list')->assertDontSeeText('VNPAY chờ quá 24 giờ')
+        ->assertSeeText('VNPAY cần đối soát')->assertSeeText('1 thông báo chưa đọc');
+});
+
 test('a payout stays reserved until a verified query confirms its final result', function (
     string $transactionStatus, string $ipnCode, string $payoutStatus, int $balance, string $available
 ): void {
@@ -129,6 +187,9 @@ test('a payout stays reserved until a verified query confirms its final result',
     $this->assertDatabaseHas('payment_notifications', [
         'payout_id' => $payout->id, 'payment_id' => null, 'source' => 'query', 'processing_status' => 'applied',
     ]);
+    Livewire::withQueryParams(['group' => 'payout_history'])->test(ReconciliationCenter::class)
+        ->assertCanSeeTableRecords([$payout])->mountAction(TestAction::make('evidence')->table($payout))
+        ->assertMountedActionModalSee(['Truy vấn VNPAY', Payout::STATUS_LABELS[$payoutStatus]]);
     $ipn = vnpayIpn($payment, [...$fields, 'vnp_ResponseCode' => $ipnCode]);
     $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '02');
     expect($payout->refresh()->status)->toBe($payoutStatus);
@@ -139,6 +200,54 @@ test('a payout stays reserved until a verified query confirms its final result',
     'success credits the wallet only once' => ['00', '00', 'succeeded', 5000, '344304'],
     'failure releases the reservation without crediting the wallet' => ['02', '24', 'failed', 0, '349304'],
 ]);
+
+test('only a matching verified query settles a late payout and clears its renewed alert', function (): void {
+    $admin = User::factory()->admin()->create();
+    app(PublishRevenuePolicy::class)->publish($admin, [
+        'effective_from' => '2050-03-01 00:00:00', 'instructor_share_pct' => 70, 'waiting_period_days' => 0,
+    ]);
+    $order = vnpayOrder();
+    $payment = vnpayAttempt($order);
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertJsonPath('RspCode', '00');
+    $wallet = app(InstructorPayoutAccount::class)->activateDemoWallet($order->instructor);
+    $payouts = app(ManageInstructorPayouts::class);
+    $payout = $payouts->create($admin, $order->instructor, [
+        'request_key' => (string) Str::uuid(), 'amount' => '5000', 'channel_account' => Payout::VNPAY_SANDBOX,
+    ]);
+    $payouts->startVnpay($admin, $payout, '127.0.0.1');
+    $this->travel(25)->hours();
+    Livewire::actingAs($admin)->test('admin-alert-list')->assertSeeText($payout->payout_number)
+        ->call('markRead', 'payout', $payout->id)->assertSeeText('Đã đọc');
+    $payouts->cancel($admin, $payout, 'Đã kiểm tra');
+    $fields = [
+        'vnp_TxnRef' => $payout->vnpayReference(), 'vnp_TransactionNo' => '12345678',
+        'vnp_Amount' => '500000', 'vnp_OrderInfo' => 'Chi tra demo giang vien '.$payout->id,
+    ];
+    $ipn = route('payments.vnpay.ipn', vnpayIpn($payment, $fields));
+    $this->getJson($ipn)->assertJsonPath('RspCode', '99');
+    Livewire::test('admin-alert-list')->assertSeeText($payout->payout_number)->assertDontSeeText('Đã đọc');
+    Http::fake(['https://sandbox.vnpayment.vn/merchant_webapi/api/transaction' => Http::sequence()
+        ->push(vnpayQueryResponse($payment, [...$fields, 'vnp_TransactionNo' => '99999']))
+        ->push(vnpayQueryResponse($payment, $fields))]);
+    $page = Livewire::test(ViewPayout::class, ['record' => $payout->id])->assertSeeText('Lý do cần đối soát');
+    $page->callAction('check_vnpay');
+    expect($payout->refresh()->status)->toBe('unknown')->and((int) $wallet->balance())->toBe(0);
+    $this->travel(61)->seconds();
+    $check = TestAction::make('check_vnpay')->table($payout);
+    $this->actingAs(User::factory()->admin()->create());
+    Livewire::withQueryParams(['group' => 'payout'])->test(ReconciliationCenter::class)
+        ->assertCanSeeTableRecords([$payout])->assertActionHidden($check);
+    $this->actingAs($admin);
+    Livewire::withQueryParams(['group' => 'payout'])->test(ReconciliationCenter::class)
+        ->callAction($check)->assertNotified('Đã xác nhận chi trả vào ví demo.')->assertCanNotSeeTableRecords([$payout]);
+    Livewire::withQueryParams(['group' => 'payout_history'])->test(ReconciliationCenter::class)
+        ->mountAction(TestAction::make('evidence')->table($payout))
+        ->assertMountedActionModalSee(['VNPAY báo thành công sau khi đóng lệnh', 'Xác nhận chi trả', '12345678']);
+    $this->getJson($ipn)->assertJsonPath('RspCode', '02');
+    expect($payout->refresh()->status)->toBe('succeeded')->and((int) $wallet->balance())->toBe(5000);
+    Livewire::test('admin-alert-list')->assertDontSeeText($payout->payout_number);
+    Http::assertSentCount(2);
+});
 
 test('scheduled VNPAY queries settle a purchase even when the buyer never returns and a late IPN is idempotent', function (): void {
     $admin = User::factory()->admin()->create();

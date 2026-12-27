@@ -25,10 +25,8 @@ class ReconcileVnpayPayments
     /** @return array{checked: int, confirmed: int} */
     public function handle(?string $orderNumber): array
     {
-        $payments = Payment::query()->where('provider', 'vnpay')
-            ->where('environment', VnpayGateway::ENVIRONMENT)->where('merchant_account', $this->gateway->merchantAccount())
-            ->whereIn('status', ['pending', 'processing', 'unknown'])->whereNotNull('pay_url')
-            ->where('reconciliation_status', '!=', 'resolved');
+        $payments = Payment::query()->awaitingVnpayResult()
+            ->where('environment', VnpayGateway::ENVIRONMENT)->where('merchant_account', $this->gateway->merchantAccount());
 
         if ($orderNumber !== null) {
             $payments->whereHas('order', fn (Builder $order): Builder => $order->where('order_number', $orderNumber));
@@ -36,7 +34,7 @@ class ReconcileVnpayPayments
             $payments->where('created_at', '<=', now()->subMinutes(2))
                 ->where(fn (Builder $due): Builder => $due->whereNull('next_reconcile_at')
                     ->orWhere(fn (Builder $retry): Builder => $retry->where('next_reconcile_at', '<=', now())
-                        ->where('created_at', '>=', now()->subDay())))
+                        ->where('created_at', '>=', now()->subHours(Payment::VNPAY_RETRY_HOURS))))
                 ->limit(12);
         }
 
@@ -60,7 +58,7 @@ class ReconcileVnpayPayments
             $payouts = Payout::query()->where('method', Payout::VNPAY_SANDBOX)
                 ->where('environment', VnpayGateway::ENVIRONMENT)->where('channel_account', $this->gateway->merchantAccount())
                 ->whereIn('status', ['processing', 'unknown'])->whereNotNull('vnpay_checkout_url')
-                ->whereBetween('approved_at', [now()->subDay(), now()->subMinutes(2)])
+                ->whereBetween('approved_at', [now()->subHours(Payment::VNPAY_RETRY_HOURS), now()->subMinutes(2)])
                 ->lazyById(50)
                 ->filter(fn (Payout $payout): bool => Cache::add('vnpay:payout:scheduled:'.$payout->id, true, 600))
                 ->take(3);

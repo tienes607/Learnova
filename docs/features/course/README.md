@@ -10,6 +10,8 @@
 
 [CourseManagementActions](../../../app/Filament/Support/CourseManagementActions.php) nối thao tác ở danh sách và trang chi tiết với [CourseGovernance](../../../app/Services/CourseGovernance.php). Kiểm tra [CoursePolicy](../../../app/Policies/CoursePolicy.php) cho quyền thao tác và [CoursePublicationValidator](../../../app/Services/CoursePublicationValidator.php) cho điều kiện xuất bản.
 
+Trong hộp thoại duyệt nhanh và [ViewCourse](../../../app/Filament/Resources/Courses/Pages/ViewCourse.php), [CourseRevisionComparison](../../../app/Filament/Support/CourseRevisionComparison.php) đối chiếu bản chờ duyệt với lần gửi đã xử lý gần nhất của giảng viên hoặc bản đã duyệt. [Bảng so sánh](../../../resources/views/filament/components/course-revision-comparison.blade.php) ghép chương và bài theo mã, hiển thị lý do từ chối lần trước và cho phép lọc thay đổi. Xem [CourseFilamentTest](../../../tests/Feature/CourseFilamentTest.php).
+
 | Tình huống | Phương thức trong service |
 |---|---|
 | [FR-92](../../use-cases/FR-92.md) · Công khai lại | `publish()` kiểm tra bản đã được duyệt. |

@@ -5,12 +5,11 @@ namespace App\Filament\Resources\Revenue\Pages;
 use App\Filament\Resources\Revenue\PayoutResource;
 use App\Filament\Resources\Revenue\Schemas\PayoutDestinationEntries;
 use App\Filament\Resources\Revenue\Schemas\PayoutItemsEntry;
+use App\Filament\Support\CheckVnpayPayoutAction;
 use App\Filament\Support\DownloadPayoutEvidenceAction;
 use App\Models\Payout;
 use App\Services\InstructorRevenueSummary;
 use App\Services\ManageInstructorPayouts;
-use App\Services\ReconcileVnpayPayments;
-use App\Services\VnpayGateway;
 use DomainException;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
@@ -71,23 +70,7 @@ class ViewPayout extends ViewRecord
                     fn () => $payouts->sendConfirmationCode(auth()->user(), $record),
                     'Đã gửi mã xác nhận qua email.',
                 )),
-            Action::make('check_vnpay')
-                ->label('Kiểm tra kết quả với VNPAY')
-                ->icon(Heroicon::OutlinedArrowPath)
-                ->authorize('confirm')
-                ->visible(fn (Payout $record, VnpayGateway $gateway): bool => $gateway->canQuery($record))
-                ->action(function (Payout $record, ReconcileVnpayPayments $reconciliation): void {
-                    $reconciliation->check($record);
-                    $record->refresh();
-                    if ($record->isOpen()) {
-                        Notification::make()->warning()->title('Chưa thể xác nhận chi trả. Số tiền vẫn được giữ.')
-                            ->body('Bạn có thể kiểm tra lại sau một phút.')->send();
-                    } elseif ($record->status === 'succeeded') {
-                        Notification::make()->success()->title('Đã xác nhận chi trả vào ví demo.')->send();
-                    } else {
-                        Notification::make()->danger()->title('Giao dịch không thành công.')->send();
-                    }
-                }),
+            CheckVnpayPayoutAction::make(),
             Action::make('pay_vnpay')
                 ->label(fn (Payout $record): string => $record->approved_at ? 'Tiếp tục thanh toán VNPAY' : 'Thanh toán qua VNPAY')
                 ->icon(Heroicon::OutlinedCreditCard)
@@ -210,7 +193,8 @@ class ViewPayout extends ViewRecord
                     TextEntry::make('environment')->label('Môi trường')->badge()
                         ->formatStateUsing(fn (string $state): string => $state === 'sandbox' ? 'Thử nghiệm' : 'Thực tế'),
                     TextEntry::make('external_reference')->label('Mã giao dịch')->placeholder('—')->copyable(),
-                    TextEntry::make('failure_reason')->label('Lý do hủy hoặc thất bại')
+                    TextEntry::make('failure_reason')->label(fn (Payout $record): string => $record->status === 'unknown'
+                        ? 'Lý do cần đối soát' : 'Lý do hủy hoặc thất bại')
                         ->visible(fn (Payout $record): bool => filled($record->failure_reason)),
                     TextEntry::make('creator.name')->label('Người tạo lệnh')->placeholder('—'),
                     TextEntry::make('approved_at')->label('Bắt đầu xử lý')->dateTime('d/m/Y H:i:s', 'Asia/Ho_Chi_Minh')

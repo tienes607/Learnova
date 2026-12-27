@@ -10,7 +10,6 @@ use App\Models\RevenuePolicy;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use DomainException;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -27,11 +26,7 @@ class AllocatePaymentRevenue
             throw new DomainException('Giao dịch không đủ điều kiện phân bổ doanh thu.');
         }
 
-        $timestamp = $payment->provider_paid_at->format('Y-m-d H:i:s.u');
-        $policy = RevenuePolicy::query()
-            ->where('effective_from', '<=', $timestamp)
-            ->where(fn (Builder $query): Builder => $query->whereNull('effective_to')->orWhere('effective_to', '>', $timestamp))
-            ->latest('effective_from')->latest('version')->sharedLock()->first();
+        $policy = RevenuePolicy::query()->effectiveAt($payment->provider_paid_at)->sharedLock()->first();
 
         if ($policy === null) {
             return null;

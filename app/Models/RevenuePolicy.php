@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -37,6 +39,16 @@ class RevenuePolicy extends Model
             'approved_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
         ];
+    }
+
+    /** @param Builder<RevenuePolicy> $query */
+    public function scopeEffectiveAt(Builder $query, CarbonInterface $at): Builder
+    {
+        $timestamp = $at->format($this->getDateFormat());
+
+        return $query->where('effective_from', '<=', $timestamp)
+            ->where(fn (Builder $period): Builder => $period->whereNull('effective_to')->orWhere('effective_to', '>', $timestamp))
+            ->latest('effective_from')->latest('version');
     }
 
     public function approver(): BelongsTo

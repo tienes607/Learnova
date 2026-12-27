@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Models\AuditLog;
 use App\Models\Payment;
 use App\Models\PaymentNotification;
 use App\Models\Payout;
 use App\VnpayAcknowledgement;
 use DomainException;
+use Illuminate\Support\Facades\DB;
 
 class ApplyVnpayPayout
 {
@@ -43,8 +45,7 @@ class ApplyVnpayPayout
         }
         if (! $payout->isOpen()) {
             if ($status === 'succeeded') {
-                $payout->failure_reason = 'Cần đối soát: VNPAY báo thành công sau khi lệnh đã đóng. Mã giao dịch '.$transactionId;
-                $payout->save();
+                $this->holdLateSuccess($payout, $notification, $transactionId);
 
                 return VnpayAcknowledgement::InvalidRequest;
             }
@@ -52,6 +53,11 @@ class ApplyVnpayPayout
             return VnpayAcknowledgement::AlreadyConfirmed;
         }
         if ($status === 'succeeded') {
+            if ($notification->source !== 'query' && $payout->status === 'unknown'
+                && $payout->auditLogs()->where('action', 'payout.late_success')->exists()) {
+                return VnpayAcknowledgement::InvalidRequest;
+            }
+
             try {
                 $this->payouts->settleVnpay($payout, $transactionId);
             } catch (DomainException $exception) {
@@ -73,5 +79,32 @@ class ApplyVnpayPayout
         }
 
         return VnpayAcknowledgement::Confirmed;
+    }
+
+    private function holdLateSuccess(Payout $payout, PaymentNotification $notification, string $transactionId): void
+    {
+        $payout->instructor()->lockForUpdate()->firstOrFail();
+        $previousStatus = $payout->status;
+        $previousReason = $payout->failure_reason;
+        $payout->forceFill([
+            'status' => 'unknown',
+            'external_reference' => $transactionId,
+            'failure_reason' => 'Cần đối soát vì VNPAY báo thành công sau khi lệnh đã đóng. Tiền đang được giữ. Kiểm tra kết quả với VNPAY trước khi ghi có vào ví.',
+        ])->saveOrFail();
+
+        DB::table('admin_alert_reads')->where('kind', 'payout')->where('alert_id', $payout->id)->delete();
+        (new AuditLog)->forceFill([
+            'action' => 'payout.late_success',
+            'idempotency_key' => 'payout.late_success-'.$payout->id,
+            'subject_user_id' => $payout->instructor_id,
+            'payout_id' => $payout->id,
+            'notification_id' => $notification->id,
+            'from_status' => $previousStatus,
+            'to_status' => $payout->status,
+            'reason' => $payout->failure_reason,
+            'before_data' => ['failure_reason' => $previousReason],
+            'correlation_key' => $transactionId,
+            'occurred_at' => now(),
+        ])->saveOrFail();
     }
 }

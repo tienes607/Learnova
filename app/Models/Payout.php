@@ -81,6 +81,11 @@ class Payout extends Model
         return $this->hasMany(AuditLog::class, 'payout_id', 'id');
     }
 
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(PaymentNotification::class, 'payout_id', 'id');
+    }
+
     /** @return array<int|string, string> */
     public static function sourceAccountOptions(string $environment): array
     {
@@ -106,7 +111,11 @@ class Payout extends Model
             ->whereIn('payouts.status', ['requested', 'unknown'])
             ->orWhere(fn (Builder $bank): Builder => $bank
                 ->where('payouts.status', 'processing')
-                ->where('payouts.method', self::MANUAL_BANK_TRANSFER)));
+                ->where('payouts.method', self::MANUAL_BANK_TRANSFER))
+            ->orWhere(fn (Builder $vnpay): Builder => $vnpay
+                ->where('payouts.status', 'processing')
+                ->where('payouts.method', self::VNPAY_SANDBOX)
+                ->where('payouts.approved_at', '<', now()->subHours(Payment::VNPAY_RETRY_HOURS))));
     }
 
     public function isOpen(): bool

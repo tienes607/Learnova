@@ -6,8 +6,8 @@ use App\Filament\Support\DatabaseFailure;
 use App\Filament\Support\FormatAdminDashboardAlerts;
 use App\Models\AuditLog;
 use App\Models\CourseSubmission;
-use App\Models\Payout;
 use App\Models\ReviewReport;
+use App\Services\AdminDashboardNavigationMetrics;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\Widget;
 use PDOException;
@@ -53,8 +53,7 @@ class AlertsGovernanceWidget extends Widget
             ->limit(2)
             ->get();
 
-        $pendingPayouts = Payout::query()
-            ->awaitingAdminAction()
+        $pendingPayouts = app(AdminDashboardNavigationMetrics::class)->pendingPayouts()
             ->with('instructor:id,name')
             ->orderByDesc('amount')
             ->limit(2)

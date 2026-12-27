@@ -371,7 +371,7 @@ test('a payment started after opening the role dialog prevents the change until 
         'request_id' => 'role-test', 'provider_order_id' => 'role-test', 'status' => 'processing',
     ]);
 
-    $page->callMountedTableAction()->assertNotified('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý.');
+    $page->callMountedTableAction()->assertNotified('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý. Đơn '.$fixture['Order']->order_number.' đang chờ xác minh thanh toán.');
     expect($student->refresh()->role)->toBe('student');
     $this->assertDatabaseMissing('audit_logs', ['subject_user_id' => $student->id, 'action' => 'user.role_changed']);
 

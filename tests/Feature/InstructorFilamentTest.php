@@ -179,7 +179,7 @@ test('an outstanding instructor balance rolls back a role change and the accompa
         ->test(EditInstructor::class, ['record' => $instructor->id])
         ->fillForm(['role' => 'student', 'name' => 'Tài khoản đổi vai trò'])
         ->call('save')->assertNoRedirect()
-        ->assertNotified('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý.');
+        ->assertNotified('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý. Số dư còn lại là 4 ₫.');
 
     $this->assertDatabaseHas('users', ['id' => $instructor->id, 'role' => 'instructor', 'name' => $instructor->name]);
     $this->assertDatabaseMissing('audit_logs', ['subject_user_id' => $instructor->id, 'action' => 'user.role_changed']);
