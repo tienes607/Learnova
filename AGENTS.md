@@ -1,3 +1,26 @@
+# Learnova — Hướng dẫn chung cho agent
+
+## Chọn đúng phạm vi
+
+1. Trước khi lên kế hoạch, tìm **một dòng** theo mã FR, tên tính năng hoặc tên lớp trong [bản đồ tính năng](docs/FEATURE_MAP.md). Ví dụ `rg -n "FR-71\b" docs/FEATURE_MAP.md`. Khi đã đọc hướng dẫn này trong phiên, dùng lại nội dung đó.
+2. Mở đặc tả FR và phần liên quan trong tài liệu module ở dòng tìm được. Đối chiếu luồng chính, ngoại lệ, quy tắc nghiệp vụ và quyết định đã chốt. Chỉ theo liên kết sang FR khác nếu thay đổi tác động đến nó.
+3. Bắt đầu từ điểm vào và test được chỉ ra. Tìm tên hàm, route hoặc lớp rồi đọc đoạn cần thiết. Mở thêm policy, service, view, migration hay test dùng chung khi thấy phụ thuộc thực tế. Tránh đọc cả cây thư mục, toàn bộ đặc tả hoặc tài liệu lưu trữ.
+4. Nếu thiếu mã FR, tra phần chức năng chưa có FR trong bản đồ và tìm đúng mục ở [nghiệp vụ MVP](docs/NGHIEP_VU_LEARNOVA_MVP.md). Dùng tìm kiếm có giới hạn theo tên route, lớp hoặc từ khóa trong thư mục liên quan. Với việc thuần kỹ thuật như CI, chỉ đọc cấu hình và tài liệu tương ứng.
+5. Dùng tài liệu đã duyệt và các quyết định có căn cứ để xác định yêu cầu. Dùng mã, migration và test để xác định hành vi hiện có. Khi thiếu căn cứ hoặc có mâu thuẫn chưa được chốt, nêu hai nguồn và hỏi người phụ trách trước khi thay đổi nghiệp vụ. Sơ đồ và dữ liệu mẫu chỉ để tham khảo.
+
+## Khi sửa mã
+
+- Theo [kiến trúc dự án](docs/architecture/technology-stack-and-architecture.md) và kiểm tra file cùng loại. Phân biệt mục tiêu thiết kế với các gói và luồng thực tế trên nhánh.
+- Với HTTP, tra [route](routes/web.php), Form Request và Controller. Giữ thao tác nghiệp vụ nhiều bước trong service, phân quyền tài nguyên bằng policy. Filament và Livewire dùng lại nghiệp vụ chung. Kiểm tra quyền ở máy chủ kể cả khi nút đã bị ẩn.
+- Với dữ liệu, tra đúng bảng trong [lược đồ](docs/database/schema.md), [khóa ngoại](docs/database/relationships.md) hoặc [quy tắc dữ liệu](docs/database/data-rules.md), sau đó đối chiếu [migration](database/migrations). Bản SQL từ ERD chỉ mô tả thiết kế ban đầu.
+- Kiểm tra luồng thành công và lỗi liên quan bằng test hẹp nhất. Xem [cách chạy với MySQL](README.md#kiểm-thử). Các quy tắc Laravel Boost bên dưới vẫn áp dụng.
+
+## Bàn giao qua Git
+
+- Trong cùng pull request, cập nhật dòng trong bản đồ và phần module bị ảnh hưởng khi thêm tính năng, đổi điểm vào, tách test hoặc đổi phụ thuộc. Dùng đường dẫn tương đối, kiểm tra liên kết trên các file có trong Git. Giữ một nơi mô tả mỗi quy tắc và liên kết đến đó.
+- Chỉ sửa đặc tả khi có yêu cầu nghiệp vụ được xác nhận. Với quyết định dài hạn, ghi ngày, phạm vi, căn cứ và tác động theo [ví dụ về hạn thanh toán](docs/decisions/001-payment-timeout.md). Đưa câu hỏi còn mở và kết quả test vào issue hoặc PR.
+- Hướng dẫn này dùng chung cho cả nhóm. Không yêu cầu lịch sử chat, ghi chú cá nhân, tệp bí mật hoặc đường dẫn riêng trên máy. Khi dùng công cụ khác, trỏ nó đến chính `AGENTS.md`.
+
 <laravel-boost-guidelines>
 === foundation rules ===
 

@@ -1,0 +1,24 @@
+# Dashboard và báo cáo quản trị
+
+Tra lớp trang trong [bản đồ](../../FEATURE_MAP.md) nếu thay bộ lọc hoặc thứ tự widget. Nếu sai số liệu, bắt đầu từ phép tính bên dưới. Với khoảng ngày dùng chung, xem [HasQuickReportPeriods](../../../app/Filament/Support/HasQuickReportPeriods.php) và [QuickReportPeriodsTest](../../../tests/Feature/QuickReportPeriodsTest.php).
+
+| Báo cáo | Nơi tính hoặc hiển thị |
+|---|---|
+| [FR-67](../../use-cases/FR-67.md) · Tổng quan | [AdminDashboardMetrics](../../../app/Services/AdminDashboardMetrics.php) tổng hợp số liệu của dashboard. Với cảnh báo, xem [AlertsWidget](../../../app/Filament/Widgets/AlertsWidget.php) và [AdminAlertsMenuTest](../../../tests/Feature/AdminAlertsMenuTest.php). |
+| [FR-68](../../use-cases/FR-68.md) · Hệ thống | [SystemStatsOverview](../../../app/Filament/Widgets/SystemStatsOverview.php) và [AdminSystemStatsMetrics](../../../app/Services/AdminSystemStatsMetrics.php). |
+| [FR-69](../../use-cases/FR-69.md), [FR-101](../../use-cases/FR-101.md) · Doanh thu | [RevenueReportMetrics](../../../app/Filament/Support/RevenueReportMetrics.php), [RevenueReportChartWidget](../../../app/Filament/Widgets/RevenueReportChartWidget.php) và [RevenueReportDetails](../../../app/Filament/Pages/RevenueReportDetails.php). Đối chiếu [RevenueReconciliationTest](../../../tests/Feature/RevenueReconciliationTest.php) nếu thay giao dịch hoặc điều chỉnh được tính. |
+| [FR-70](../../use-cases/FR-70.md), [FR-102](../../use-cases/FR-102.md) · Tài khoản | [UserReportMetrics](../../../app/Filament/Support/UserReportMetrics.php) và [UserStatsOverview](../../../app/Filament/Widgets/UserStatsOverview.php). Tách học viên mới trong kỳ với tổng học viên đang hoạt động. |
+| [FR-71](../../use-cases/FR-71.md) · Khóa học | [CourseStats](../../../app/Filament/Pages/CourseStats.php) đặt bộ lọc và đăng ký widget qua `getWidgets()`. [CourseReportMetrics](../../../app/Filament/Support/CourseReportMetrics.php) tính số liệu dùng chung. |
+| [FR-72](../../use-cases/FR-72.md) · Ghi danh | [EnrollmentManagement](../../../app/Filament/Pages/EnrollmentManagement.php) là báo cáo. [EnrollmentStats](../../../app/Filament/Pages/EnrollmentStats.php) là danh sách chi tiết có [EnrollmentListTest](../../../tests/Feature/EnrollmentListTest.php) riêng. Khi đếm, phân biệt lượt ghi danh và số học viên. |
+| [FR-73](../../use-cases/FR-73.md) · Đánh giá | [ReviewStatsMetrics](../../../app/Services/ReviewStatsMetrics.php) và [ReviewStatsWidget](../../../app/Filament/Widgets/ReviewStatsWidget.php). Khi thay đổi phạm vi đánh giá công khai, kiểm tra [kiểm duyệt](../review/README.md). |
+| [FR-103](../../use-cases/FR-103.md) · Chất lượng giảng viên | [InstructorQuality](../../../app/Filament/Pages/InstructorQuality.php) dùng [InstructorQualityReportMetrics](../../../app/Services/InstructorQualityReportMetrics.php) cho bảng xếp hạng. |
+
+## Chọn widget khi sửa FR-71
+
+Trạng thái `pending` trên báo cáo đến từ bản gửi chờ duyệt trong `course_submissions`. Xem cách tính `report_status` trong `CourseReportMetrics` trước khi lọc theo `courses.status`.
+
+- Thẻ tổng quan và phân bố trạng thái dùng [CourseStatsOverview](../../../app/Filament/Widgets/CourseStatsOverview.php) và [CourseStatsWidget](../../../app/Filament/Widgets/CourseStatsWidget.php).
+- Cơ cấu danh mục và trạng thái theo danh mục dùng [CourseCategoryDistributionWidget](../../../app/Filament/Widgets/CourseCategoryDistributionWidget.php) và [CourseCategoryStatusChartWidget](../../../app/Filament/Widgets/CourseCategoryStatusChartWidget.php). Cả hai gọi `categoryStatusBreakdown()`.
+- Xu hướng tạo khóa học dùng [CourseCreationChartWidget](../../../app/Filament/Widgets/CourseCreationChartWidget.php) và `monthlyCreations()`.
+
+Kiểm tra quyền `reports.view` trong trang và chạy [CourseStatsTest](../../../tests/Feature/CourseStatsTest.php) khi thay đổi báo cáo này.
