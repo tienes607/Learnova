@@ -1,6 +1,7 @@
 <?php
 
 use App\Filament\Pages\RevenueReportDetails;
+use App\Filament\Pages\RevenueStats;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\RevenueReportDateRange;
 use App\Filament\Support\RevenueReportMetrics;
@@ -20,6 +21,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 use function Pest\Laravel\travelTo;
@@ -60,6 +62,67 @@ test('admins can view the revenue report with the recent thirty day default', fu
             'Giao dịch thành công',
             'Hoàn tiền ngoài hệ thống',
         ]);
+});
+
+test('reversed revenue dates keep the last valid report and allow a same-day correction', function (): void {
+    travelTo('2026-11-30 12:00:00');
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(RevenueStats::class)
+        ->set('filters.startDate', '2026-11-12')
+        ->set('filters.endDate', '2026-11-20')
+        ->set('filters.endDate', '2026-11-11')
+        ->assertHasErrors('filters.endDate')
+        ->assertSee('Chọn khoảng thời gian hợp lệ.')
+        ->assertSet('filters.startDate', '2026-11-12')
+        ->assertSet('filters.endDate', '2026-11-20');
+
+    expect(session($page->instance()->getFiltersSessionKey())['endDate'])->toBe('2026-11-20');
+    $page->set('filters.endDate', '2026-11-12')
+        ->assertHasNoErrors()
+        ->assertSet('filters.endDate', '2026-11-12');
+});
+
+test('an invalid revenue range from the URL cannot reach the widgets or persist in the session', function (string $endDate): void {
+    travelTo('2026-11-30 12:00:00');
+    $filters = ['startDate' => '2026-11-20', 'endDate' => $endDate];
+    $page = Livewire::actingAs(User::factory()->admin()->create())
+        ->withQueryParams(['filters' => $filters])
+        ->test(RevenueStats::class)
+        ->assertHasErrors('filters.endDate')
+        ->assertSee('Chọn khoảng thời gian hợp lệ.')
+        ->assertSee('Áp dụng bộ lọc 30 ngày gần nhất.')
+        ->assertSet('filters.startDate', null)
+        ->assertSet('filters.endDate', null);
+
+    expect(session($page->instance()->getFiltersSessionKey())['startDate'] ?? null)->toBeNull();
+    expect(fn () => RevenueReportDateRange::fromFilters($filters))->toThrow(ValidationException::class);
+})->with(['reversed dates' => '2026-11-19', 'invalid calendar date' => '2026-11-31']);
+
+test('a reversed revenue URL restores a previously valid report period from the session', function (): void {
+    travelTo('2026-11-30 12:00:00');
+    $admin = User::factory()->admin()->create();
+    $report = Livewire::actingAs($admin)->test(RevenueStats::class)
+        ->set('filters.startDate', '2026-11-01')
+        ->set('filters.endDate', '2026-11-10');
+
+    Livewire::withQueryParams(['filters' => ['startDate' => '2026-11-20', 'endDate' => '2026-11-15']])
+        ->test(RevenueStats::class)
+        ->assertHasErrors('filters.endDate')
+        ->assertSet('filters.startDate', '2026-11-01')
+        ->assertSet('filters.endDate', '2026-11-10');
+
+    expect(session($report->instance()->getFiltersSessionKey())['endDate'])->toBe('2026-11-10');
+});
+
+test('the revenue report recovers from invalid dates saved before validation was enabled', function (): void {
+    travelTo('2026-11-30 12:00:00');
+    $admin = User::factory()->admin()->create();
+    $key = Livewire::actingAs($admin)->test(RevenueStats::class)->instance()->getFiltersSessionKey();
+    session()->put($key, ['startDate' => '2026-11-20', 'endDate' => '2026-11-10']);
+
+    Livewire::test(RevenueStats::class)
+        ->assertHasErrors('filters.endDate')
+        ->assertSee('Áp dụng bộ lọc 30 ngày gần nhất.');
+    Livewire::test(RevenueStats::class)->assertHasNoErrors();
 });
 
 test('students cannot view the revenue report', function (): void {

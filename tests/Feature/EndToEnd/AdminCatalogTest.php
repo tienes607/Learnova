@@ -130,7 +130,7 @@ test('bulk deletion leaves the whole selection intact when a verified purchase d
     $otherInstructor = User::factory()->instructor()->create();
 
     Livewire::actingAs($admin)->test(ListUsers::class)
-        ->callTableBulkAction('delete', [$student, $otherStudent])
+        ->callTableBulkAction('delete', [$student, $otherStudent], ['confirm_delete' => true])
         ->assertNotified('Không thể xóa do tài khoản có ràng buộc dữ liệu lịch sử.');
     Livewire::test(ListInstructors::class)
         ->callTableBulkAction('delete', [$course->instructor, $otherInstructor])

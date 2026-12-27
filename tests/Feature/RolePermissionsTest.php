@@ -7,6 +7,8 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 
+require_once __DIR__.'/../Support/ModelFixture.php';
+
 uses(DatabaseTransactions::class);
 
 test('role grants restrict sensitive actions and locked accounts receive no permissions', function (string $role, string $allowed, string $denied): void {
@@ -57,6 +59,45 @@ test('consecutive role changes audit the current stored role even when the calle
     $lastEvent = $student->subjectAuditLogs()->where('action', 'user.role_changed')->latest('id')->firstOrFail();
     expect($lastEvent->before_data)->toBe(['role' => 'instructor'])
         ->and($lastEvent->after_data)->toBe(['role' => 'student']);
+});
+
+test('unresolved financial obligations block role changes in the current environment', function (string $fixture, string $model, array $changes): void {
+    $this->travelTo(now()->setDate(2026, 12, 3));
+    $models = modelFixture($fixture)['models'];
+    $instructor = $models['Instructor'];
+    $models[$model]->forceFill($changes)->saveOrFail();
+    $admin = User::factory()->admin()->create();
+
+    expect(fn () => app(UserAccountGovernance::class)->changeRole($admin, $instructor, 'student'))
+        ->toThrow(InvalidArgumentException::class, 'nghĩa vụ tài chính');
+    expect($instructor->refresh()->role)->toBe('instructor');
+})->with([
+    'negative balance' => ['FinancialAdjustment', 'FinancialAdjustment', ['kind' => 'manual', 'instructor_delta' => -5, 'basis_delta' => -5]],
+    'open payout' => ['Payout', 'Payout', ['status' => 'requested']],
+    'payment pending' => ['Payment', 'Payment', ['status' => 'pending']],
+    'payment unknown' => ['Payment', 'Payment', ['status' => 'unknown']],
+    'payment needs reconciliation' => ['Payment', 'Payment', ['status' => 'failed', 'reconciliation_status' => 'required']],
+]);
+
+test('a zero balance still blocks role changes during a dispute but another environment does not', function (): void {
+    $this->travelTo(now()->setDate(2026, 12, 3));
+    $models = modelFixture('FinancialAdjustment')['models'];
+    $models['FinancialAdjustment']->forceFill(['kind' => 'manual', 'instructor_delta' => -4, 'basis_delta' => -4])->saveOrFail();
+    $models['RevenueAllocation']->forceFill(['disputed_at' => now()])->saveOrFail();
+    $service = app(UserAccountGovernance::class);
+    expect(fn () => $service->changeRole($models['Admin'], $models['Instructor'], 'student'))
+        ->toThrow(InvalidArgumentException::class, 'nghĩa vụ tài chính');
+
+    $models['Payment']->forceFill(['environment' => 'production', 'reconciliation_status' => 'required'])->saveOrFail();
+    $service->changeRole($models['Admin'], $models['Instructor'], 'student');
+    expect($models['Instructor']->refresh()->role)->toBe('student');
+});
+
+test('an order without a payment attempt does not prevent a role change', function (): void {
+    $this->travelTo(now()->setDate(2026, 11, 18)->setTime(0, 10));
+    $student = modelFixture('Order')['models']['User'];
+    app(UserAccountGovernance::class)->changeRole(User::factory()->admin()->create(), $student, 'instructor');
+    expect($student->refresh()->role)->toBe('instructor');
 });
 
 test('an admin with payout access can inspect an instructor balance independently of user management', function (): void {

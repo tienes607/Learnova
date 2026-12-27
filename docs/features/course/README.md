@@ -15,7 +15,7 @@
 | [FR-92](../../use-cases/FR-92.md) · Công khai lại | `publish()` kiểm tra bản đã được duyệt. |
 | [FR-93](../../use-cases/FR-93.md) · Ngừng công khai | `unpublish()` xử lý lý do và trạng thái hiển thị. Kiểm tra quyền học của học viên đã ghi danh. |
 | [FR-94](../../use-cases/FR-94.md) · Duyệt | `approve()` duyệt bản gửi và công khai phiên bản tương ứng trong luồng hiện tại. |
-| [FR-95](../../use-cases/FR-95.md) · Từ chối | `reject()` lưu lý do. Khi có phiên bản trước, kiểm tra bản đang công khai sau khi từ chối bản mới. |
+| [FR-95](../../use-cases/FR-95.md) · Từ chối | `reject()` lưu lý do và giữ bản đang công khai. [CoursePublicationService](../../../app/Services/CoursePublicationService.php) dùng `CourseGovernance::snapshotHash()` để so sánh nội dung với bản bị từ chối khi mở trang và khi gửi lại. |
 
 Phân biệt trạng thái [CourseSubmission](../../../app/Models/CourseSubmission.php) với [Course](../../../app/Models/Course.php) và nội dung [CourseRevision](../../../app/Models/CourseRevision.php). Nếu thay đổi cả bước giảng viên nộp duyệt, xem [CourseController](../../../app/Http/Controllers/Instructor/CourseController.php) và [CoursePublicationTest](../../../tests/Feature/CoursePublicationTest.php).
 

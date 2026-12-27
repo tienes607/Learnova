@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\Payment;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -12,6 +14,8 @@ use InvalidArgumentException;
 
 class UserAccountGovernance
 {
+    public function __construct(private readonly InstructorRevenueSummary $revenue) {}
+
     /** @param array<string, mixed> $data */
     public function createAccount(User $actor, array $data, string $defaultRole): User
     {
@@ -119,6 +123,10 @@ class UserAccountGovernance
                 throw new InvalidArgumentException('Vai trò mới phải khác vai trò hiện tại.');
             }
 
+            if ($this->hasFinancialObligations($target)) {
+                throw new InvalidArgumentException('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý.');
+            }
+
             $target->forceFill([
                 'role' => $newRole,
             ])->save();
@@ -131,6 +139,27 @@ class UserAccountGovernance
                 afterData: ['role' => $newRole],
             );
         });
+    }
+
+    private function hasFinancialObligations(User $user): bool
+    {
+        $environment = $this->revenue->environment();
+        $hasUnresolvedPayment = Payment::query()
+            ->where('environment', $environment)
+            ->where(fn (Builder $payments): Builder => $payments->whereIn('status', ['pending', 'processing', 'unknown'])
+                ->orWhere('reconciliation_status', 'required'))
+            ->whereHas('order', fn (Builder $orders): Builder => $orders->where('user_id', $user->id)
+                ->orWhere('instructor_id', $user->id))
+            ->exists();
+
+        if ($hasUnresolvedPayment || $user->revenueAllocations()->whereNotNull('disputed_at')
+            ->whereRelation('payment', 'environment', $environment)->exists()) {
+            return true;
+        }
+
+        $balance = $this->revenue->calculate($user);
+
+        return $balance['requires_review'] || $balance['remaining'] !== '0' || $balance['pending_payout'] !== '0';
     }
 
     public function hasStudentDeletionConstraints(User $student): bool

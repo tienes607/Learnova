@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Instructors\Schemas;
 
 use App\Filament\Resources\Users\Schemas\UserInfolist;
 use App\Models\User;
+use App\Services\InstructorRevenueSummary;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Component;
@@ -33,12 +34,11 @@ class InstructorInfolist
 
                         TextEntry::make('total_revenue')
                             ->label('Doanh thu giảng viên')
-                            ->state(fn (User $record): string => number_format(
-                                (float) $record->revenueAllocations()->sum('instructor_amount'),
-                                0,
-                                ',',
-                                '.'
-                            ).' VND'),
+                            ->state(function (User $record, InstructorRevenueSummary $summary): string {
+                                $instructor = $summary->withBalances(User::query())->find($record->getKey());
+
+                                return $summary->formatAmount($instructor ? $summary->fromBalances($instructor)['earned'] : null);
+                            }),
 
                         TextEntry::make('published_courses_count')
                             ->label('Khóa đã xuất bản')

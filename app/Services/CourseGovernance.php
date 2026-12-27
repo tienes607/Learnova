@@ -408,7 +408,7 @@ class CourseGovernance
     }
 
     /** @param array<string, mixed> $snapshot */
-    private function createRevision(User $actor, Course $course, array $snapshot, bool $forSubmission = true): CourseRevision
+    public function snapshotHash(Course $course, array $snapshot): string
     {
         $envelope = [
             'title' => $course->title,
@@ -418,11 +418,16 @@ class CourseGovernance
             'content_snapshot' => $snapshot,
         ];
 
-        $snapshotHash = hash(
+        return hash(
             'sha256',
             json_encode($this->canonicalize($envelope), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
         );
+    }
 
+    /** @param array<string, mixed> $snapshot */
+    private function createRevision(User $actor, Course $course, array $snapshot, bool $forSubmission = true): CourseRevision
+    {
+        $snapshotHash = $this->snapshotHash($course, $snapshot);
         $previous = $course->revisions()->latest('version_no')->first(['version_no', 'snapshot_hash']);
         if ($forSubmission && $previous?->snapshot_hash === $snapshotHash) {
             throw new InvalidArgumentException('Vui lòng cập nhật nội dung khóa học trước khi gửi duyệt lại.');

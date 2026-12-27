@@ -41,9 +41,8 @@ class InstructorRevenueSummary
             ->limit(1);
 
         return $users->addSelect([
-            // A disputed allocation is excluded in full. Do not deduct its committed portion again from other sales.
-            'disputed_commitments' => PayoutItem::query()
-                ->whereHas('allocation', fn (Builder $query): Builder => $query->mergeConstraintsFrom($allocations)->whereNotNull('disputed_at'))
+            'eligible_commitments' => PayoutItem::query()
+                ->whereHas('allocation', fn (Builder $query): Builder => $query->mergeConstraintsFrom($eligible))
                 ->whereHas('payout', fn (Builder $query): Builder => $query->where('environment', $environment)
                     ->whereColumn('instructor_id', 'users.id')->whereIn('status', [...Payout::OPEN_STATUSES, 'succeeded']))
                 ->selectRaw('SUM(amount)'),
@@ -75,8 +74,10 @@ class InstructorRevenueSummary
                         SELECT 1 FROM role_permissions
                         WHERE role_permissions.role = users.role AND permission = 'payouts.receive'
                     ) THEN 'restricted'
-                    WHEN COALESCE(eligible_allocations, 0) + COALESCE(eligible_adjustments, 0) + COALESCE(disputed_commitments, 0)
-                        <= COALESCE(paid_payouts, 0) + COALESCE(open_payouts, 0) THEN 'awaiting_balance'
+                    WHEN COALESCE(earned_allocations, 0) + COALESCE(earned_adjustments, 0)
+                        <= COALESCE(paid_payouts, 0) + COALESCE(open_payouts, 0)
+                        OR COALESCE(eligible_allocations, 0) + COALESCE(eligible_adjustments, 0)
+                        <= COALESCE(eligible_commitments, 0) THEN 'awaiting_balance'
                     WHEN payout_account IS NULL AND NOT (? AND demo_wallet_exists) THEN 'awaiting_account'
                     ELSE 'payable'
                 END AS payout_status
@@ -84,7 +85,7 @@ class InstructorRevenueSummary
     }
 
     /**
-     * @return array{earned: ?string, paid: ?string, available: ?string, pending_payout: ?string, payouts_blocked: bool, requires_review: bool}
+     * @return array{earned: ?string, paid: ?string, remaining: ?string, available: ?string, pending_payout: ?string, reservations_covered: bool, payouts_blocked: bool, requires_review: bool}
      */
     public function calculate(User $instructor): array
     {
@@ -92,7 +93,7 @@ class InstructorRevenueSummary
     }
 
     /**
-     * @return array{earned: ?string, paid: ?string, available: ?string, pending_payout: ?string, payouts_blocked: bool, requires_review: bool}
+     * @return array{earned: ?string, paid: ?string, remaining: ?string, available: ?string, pending_payout: ?string, reservations_covered: bool, payouts_blocked: bool, requires_review: bool}
      */
     public function fromBalances(User $instructor): array
     {
@@ -100,8 +101,10 @@ class InstructorRevenueSummary
             return [
                 'earned' => null,
                 'paid' => null,
+                'remaining' => null,
                 'available' => null,
                 'pending_payout' => null,
+                'reservations_covered' => false,
                 'payouts_blocked' => $instructor->payouts_blocked,
                 'requires_review' => true,
             ];
@@ -110,17 +113,19 @@ class InstructorRevenueSummary
         $paid = BigInteger::of($instructor->paid_payouts ?? 0);
         $pending = BigInteger::of($instructor->open_payouts ?? 0);
         $earned = BigInteger::of($instructor->earned_allocations ?? 0)->plus($instructor->earned_adjustments ?? 0);
-        $available = BigInteger::of($instructor->eligible_allocations ?? 0)
+        $remaining = $earned->minus($paid);
+        $eligible = BigInteger::of($instructor->eligible_allocations ?? 0)
             ->plus($instructor->eligible_adjustments ?? 0)
-            ->plus($instructor->disputed_commitments ?? 0)
-            ->minus($paid)
-            ->minus($pending);
+            ->minus($instructor->eligible_commitments ?? 0);
+        $unreserved = BigInteger::min($remaining->minus($pending), $eligible);
 
         return [
             'earned' => (string) $earned,
             'paid' => (string) $paid,
-            'available' => (string) BigInteger::max(0, $available),
+            'remaining' => (string) $remaining,
+            'available' => (string) BigInteger::max(0, $unreserved),
             'pending_payout' => (string) $pending,
+            'reservations_covered' => ! $unreserved->isNegative(),
             'payouts_blocked' => $instructor->payouts_blocked,
             'requires_review' => false,
         ];

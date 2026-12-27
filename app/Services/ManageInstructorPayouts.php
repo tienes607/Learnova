@@ -344,6 +344,9 @@ class ManageInstructorPayouts
         }
         $payout->setRelation('instructor', $instructor);
         $this->ensureRegisteredDestination($payout);
+        if (! $this->summary->calculate($instructor)['reservations_covered']) {
+            throw new DomainException('Số dư còn lại không đủ điều kiện chi trả các lệnh đang giữ.');
+        }
         $this->ensureReservationIsPayable($payout);
     }
 

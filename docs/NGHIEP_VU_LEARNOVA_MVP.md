@@ -204,7 +204,9 @@ Không certificates; không instructor applications; không threaded discussion/
 
 ## 17. Chi tiết chưa được phép tự suy đoán
 
-OD-01–13 đã chốt. Khi triển khai, các chi tiết sau phải được làm rõ từ chủ dự án hoặc hợp đồng nhà cung cấp nếu chưa có căn cứ: giới hạn tiền/payload/chữ ký merchant thực tế; thời hạn signed URL/session/reset-token; chuẩn chứng từ và reference ngân hàng; tiêu chí định lượng preflight khóa học; giới hạn cây danh mục; cách xử lý/bàn giao khi Admin phụ trách không còn hoạt động; định nghĩa kiểm tra hết nghĩa vụ tài chính khi đổi role; quy tắc cụ thể sửa lỗi payout/đối soát ngoài hệ thống.
+OD-01–13 đã chốt. Tiêu chí kiểm tra nghĩa vụ tài chính khi đổi vai trò đã được xác nhận tại [FR-80, BR02](use-cases/FR-80.md).
+
+Các chi tiết còn lại cần được làm rõ từ chủ dự án hoặc hợp đồng nhà cung cấp nếu chưa có căn cứ gồm giới hạn tiền/payload/chữ ký merchant thực tế, thời hạn signed URL/session/reset-token, chuẩn chứng từ và reference ngân hàng, tiêu chí định lượng preflight khóa học, giới hạn cây danh mục, cách xử lý/bàn giao khi Admin phụ trách không còn hoạt động và quy tắc cụ thể sửa lỗi payout/đối soát ngoài hệ thống.
 
 Đây không phải quyền tự chọn tham số hay thêm chức năng. Không lấy diagram cũ, ví dụ UI hoặc đề xuất audit chưa duyệt làm phê duyệt cho các chi tiết còn thiếu. Những lựa chọn không ảnh hưởng nghiệp vụ có thể quyết định ở thiết kế kỹ thuật và ghi rõ căn cứ.
 
