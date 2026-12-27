@@ -23,6 +23,14 @@
 
 Khi VNPAY Sandbox báo thành công cho lệnh đã thất bại hoặc bị hủy, [ApplyVnpayPayout](../../../app/Services/ApplyVnpayPayout.php) đưa lệnh về `unknown`, giữ lại tiền theo các khoản đã phân bổ và ghi `payout.late_success`. IPN lặp không ghi có vào ví. Chỉ kết quả tra cứu thành công đã xác minh, khớp mã giao dịch và đủ điều kiện chi mới hoàn tất lệnh. Xem [kiểm thử đối soát](../../../tests/Feature/ReconcileVnpayPaymentsTest.php).
 
+## Sao kê tháng
+
+Quản trị viên mở **Xuất sao kê tháng** trong chi tiết số dư hoặc lịch sử doanh thu và chi trả. Trong lịch sử của giảng viên, [ExportInstructorStatementAction](../../../app/Filament/Support/ExportInstructorStatementAction.php) luôn dùng tài khoản đang đăng nhập. [UserPolicy](../../../app/Policies/UserPolicy.php) kiểm tra quyền `viewStatement` khi xuất.
+
+[InstructorMonthlyStatement](../../../app/Services/InstructorMonthlyStatement.php) tổng hợp tất cả khóa học trong tháng theo giờ Việt Nam và môi trường hiện tại. Số dư cuối kỳ bằng số dư đầu kỳ cộng khoản được chia theo ngày ghi nhận, cộng điều chỉnh theo ngày hiệu lực rồi trừ lệnh thành công theo ngày chi. Với tháng hiện tại, mốc cuối kỳ là lúc xuất.
+
+[Tệp Excel](../../../app/Services/InstructorStatementWorkbook.php) có bảng tổng hợp, doanh thu theo khóa học, giao dịch, điều chỉnh, lệnh đã chi và khoản đang giữ. Phần đang giữ phản ánh trạng thái tại lúc xuất, kể cả khi chọn tháng cũ. Tiền đã giữ cho lệnh được tách khỏi phần tranh chấp và chưa đến hạn. Xem [CashFlowHistoryTest](../../../tests/Feature/CashFlowHistoryTest.php).
+
 ## Lịch sử
 
 [FR-111](../../use-cases/FR-111.md) có trang [CashFlowHistory](../../../app/Filament/Pages/CashFlowHistory.php) của quản trị viên và [InstructorCashFlowHistory](../../../app/Filament/Instructor/Pages/InstructorCashFlowHistory.php) của giảng viên. Cả hai kế thừa [CashFlowHistoryPage](../../../app/Filament/Pages/CashFlowHistoryPage.php). Khi sửa bộ lọc dùng chung, kiểm tra [CashFlowHistoryFilters](../../../app/Filament/Support/CashFlowHistoryFilters.php) và [CashFlowHistoryTest](../../../tests/Feature/CashFlowHistoryTest.php) để chắc chắn giảng viên chỉ thấy dữ liệu của mình. Luồng web phía giảng viên còn có [RevenueHistoryController](../../../app/Http/Controllers/Instructor/RevenueHistoryController.php).

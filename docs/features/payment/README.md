@@ -22,6 +22,10 @@ Khi sửa luồng từ đăng nhập đến lúc quản trị viên thấy đơn
 - [FR-100](../../use-cases/FR-100.md) dùng [VnpayPayments](../../../app/Filament/Pages/VnpayPayments.php). Khi danh sách đơn và chi tiết hiển thị trạng thái khác nhau, tra [PaymentDisplayStatus](../../../app/Filament/Support/PaymentDisplayStatus.php) và phân biệt lần thử mới nhất với giao dịch đã chốt.
 - Bộ lọc chờ quá 24 giờ và [cảnh báo quản trị](../statistics/README.md) dùng chung `overdueVnpay()` trong [Payment](../../../app/Models/Payment.php). Thao tác kiểm tra lại dùng cùng `ReconcileVnpayPayments::check()` với học viên. Giao dịch thành công sau hạn vẫn phải qua đối soát. Xem [ReconcileVnpayPaymentsTest](../../../tests/Feature/ReconcileVnpayPaymentsTest.php).
 
+### Dòng thời gian đơn hàng
+
+[OrderActivityTimeline](../../../app/Filament/Support/OrderActivityTimeline.php) ghép các lần thanh toán, phản hồi đã lưu, kết quả xác minh, quyền học, phân bổ, tranh chấp và kết luận đối soát theo thời gian. [Giao diện chi tiết](../../../resources/views/filament/components/order-activity-timeline.blade.php) dùng giờ Việt Nam. Mốc khởi tạo thanh toán chỉ xác nhận hệ thống đã tạo giao dịch. Mỗi phản hồi đến được phân biệt với kết quả thanh toán đã xác minh. Xem [OrderFilamentTest](../../../tests/Feature/OrderFilamentTest.php).
+
 ## Trung tâm đối soát
 
 Trong mục Tài chính, [ReconciliationCenter](../../../app/Filament/Pages/ReconciliationCenter.php) dùng [ReconciliationCases](../../../app/Filament/Support/ReconciliationCases.php) để đếm và lọc giao dịch theo môi trường hiện tại. Quyền `orders.manage` mở các nhóm thanh toán chưa xác định, muộn, trùng, chưa phân bổ và lịch sử thanh toán. Quyền `payouts.manage` mở riêng phần [chi trả](../revenue/README.md).

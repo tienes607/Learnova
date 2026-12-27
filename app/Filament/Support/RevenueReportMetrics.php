@@ -5,10 +5,14 @@ namespace App\Filament\Support;
 use App\Models\Category;
 use App\Models\Course;
 use App\Models\FinancialAdjustment;
+use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Review;
+use Brick\Math\BigInteger;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Facades\DB;
 
 class RevenueReportMetrics
 {
@@ -38,6 +42,51 @@ class RevenueReportMetrics
         ];
     }
 
+    /** @return array{sales: string, previous_sales: string, previous_start: Carbon, previous_end: Carbon, platform: ?string, incomplete: int, orders: int, started: int, paid: int, abandoned: int} */
+    public function performance(Carbon $start, Carbon $end): array
+    {
+        $days = (int) $start->copy()->startOfDay()->diffInDays($end->copy()->startOfDay()) + 1;
+        $previousStart = $start->copy()->subDays($days);
+        $previousEnd = $start->copy()->subMicrosecond();
+        $previous = $this->verifiedPayments($previousStart, $previousEnd)->sum('payments.amount');
+        $sales = $this->verifiedSales($start, $end)
+            ->leftJoin('revenue_allocations as a', 'a.payment_id', '=', 'payments.id')
+            ->leftJoinSub(FinancialAdjustment::totalsByAllocation($end), 'deltas', 'deltas.allocation_id', '=', 'a.id')
+            ->selectRaw('SUM(payments.amount) AS total')
+            ->selectRaw('SUM(a.id IS NULL OR a.instructor_id <> orders.instructor_id OR a.basis_amount <> payments.amount
+                OR (a.gateway_fee_amount IS NULL AND COALESCE(deltas.fee_confirmed, 0) = 0)) AS incomplete')
+            ->selectRaw('SUM(payments.amount - a.instructor_amount - COALESCE(a.gateway_fee_amount, 0)
+                + COALESCE(deltas.platform_delta, 0) - COALESCE(deltas.fee_delta, 0)) AS platform')
+            ->first();
+
+        $attempts = fn (Builder $payments): Builder => $payments->where('provider', 'vnpay')
+            ->where('environment', Payment::revenueEnvironment());
+        $orders = Order::query()->select('orders.id', 'status', 'expires_at')
+            ->whereBetween('orders.created_at', [$start->format('Y-m-d H:i:s.u'), $end->format('Y-m-d H:i:s.u')])
+            ->where(fn (Builder $query): Builder => $query->doesntHave('payments')->orWhereHas('payments', $attempts))
+            ->withExists([
+                'payments as started' => $attempts,
+                'settledPayment as paid' => fn (Builder $payments): Builder => $payments->verifiedSettlement(),
+            ]);
+        $funnel = DB::query()->fromSub($orders, 'cohort')
+            ->selectRaw('COUNT(*) AS orders, SUM(started) AS started, SUM(paid) AS paid')
+            ->selectRaw("SUM(started = 0 AND (status = 'expired' OR (status = 'pending' AND expires_at <= ?))) AS abandoned",
+                [now()->format('Y-m-d H:i:s.u')])->first();
+
+        return [
+            'sales' => (string) BigInteger::of($sales->total ?? 0),
+            'previous_sales' => (string) BigInteger::of($previous),
+            'previous_start' => $previousStart,
+            'previous_end' => $previousEnd,
+            'platform' => $sales->incomplete ? null : (string) BigInteger::of($sales->platform ?? 0),
+            'incomplete' => (int) $sales->incomplete,
+            'orders' => (int) $funnel->orders,
+            'started' => (int) $funnel->started,
+            'paid' => (int) $funnel->paid,
+            'abandoned' => (int) $funnel->abandoned,
+        ];
+    }
+
     /** @return Builder<Course> */
     public function topCourses(Carbon $start, Carbon $end): Builder
     {
@@ -49,9 +98,17 @@ class RevenueReportMetrics
             ->orderBy('orders.course_id')
             ->limit(10);
 
+        $ratings = Review::query()->published()
+            ->join('enrollments', 'enrollments.id', '=', 'reviews.enrollment_id')
+            ->select('enrollments.course_id')
+            ->selectRaw('AVG(reviews.rating) AS average_rating, COUNT(*) AS review_count')
+            ->groupBy('enrollments.course_id');
+
         return Course::withTrashed()
             ->joinSub($totals, 'sales', 'courses.id', '=', 'sales.course_id')
+            ->leftJoinSub($ratings, 'ratings', 'courses.id', '=', 'ratings.course_id')
             ->select('courses.id', 'courses.title', 'sales.payment_total', 'sales.payment_count')
+            ->addSelect('ratings.average_rating', 'ratings.review_count')
             ->orderByDesc('sales.payment_total')
             ->orderBy('courses.id');
     }

@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Support\HasQuickReportPeriods;
 use App\Filament\Support\RevenueReportDateRange;
+use App\Filament\Widgets\BusinessPerformanceOverview;
 use App\Filament\Widgets\CategoryRevenueWidget;
 use App\Filament\Widgets\RevenueReportChartWidget;
 use App\Filament\Widgets\RevenueStatsOverview;
@@ -110,6 +111,7 @@ class RevenueStats extends Dashboard
     {
         return [
             RevenueStatsOverview::class,
+            BusinessPerformanceOverview::class,
             RevenueReportChartWidget::class,
             TopRevenueCoursesWidget::class,
             CategoryRevenueWidget::class,

@@ -140,7 +140,8 @@ class InstructorRevenueSummary
         return preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', (string) BigInteger::of($amount)).' ₫';
     }
 
-    private function allocations(string $asOf, bool $eligible = false): Builder
+    /** @return Builder<RevenueAllocation> */
+    public function allocations(string $asOf, bool $eligible = false): Builder
     {
         return RevenueAllocation::query()
             ->where('recognized_at', '<=', $asOf)

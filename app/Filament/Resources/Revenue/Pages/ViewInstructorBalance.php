@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Revenue\Pages;
 use App\Filament\Resources\Revenue\InstructorBalanceResource;
 use App\Filament\Resources\Revenue\PayoutResource;
 use App\Filament\Resources\Revenue\Schemas\CreatePayoutForm;
+use App\Filament\Support\ExportInstructorStatementAction;
 use App\Models\Payout;
 use App\Models\User;
 use App\Services\InstructorRevenueSummary;
@@ -32,6 +33,7 @@ class ViewInstructorBalance extends ViewRecord
         $instructor = $this->getRecord();
 
         return [
+            ExportInstructorStatementAction::make($instructor),
             $this->restrictionAction(true),
             $this->restrictionAction(false),
             Action::make('create_payout')

@@ -13,6 +13,16 @@ Tra lớp trang trong [bản đồ](../../FEATURE_MAP.md) nếu thay bộ lọc 
 | [FR-73](../../use-cases/FR-73.md) · Đánh giá | [ReviewStatsMetrics](../../../app/Services/ReviewStatsMetrics.php) và [ReviewStatsWidget](../../../app/Filament/Widgets/ReviewStatsWidget.php). Khi thay đổi phạm vi đánh giá công khai, kiểm tra [kiểm duyệt](../review/README.md). |
 | [FR-103](../../use-cases/FR-103.md) · Chất lượng giảng viên | [InstructorQuality](../../../app/Filament/Pages/InstructorQuality.php) dùng [InstructorQualityReportMetrics](../../../app/Services/InstructorQualityReportMetrics.php) cho bảng xếp hạng. |
 
+## Hiệu quả kinh doanh
+
+[BusinessPerformanceOverview](../../../app/Filament/Widgets/BusinessPerformanceOverview.php) dùng bộ lọc ngày của trang doanh thu. [RevenueReportMetrics](../../../app/Filament/Support/RevenueReportMetrics.php) tính các chỉ số sau.
+
+- So sánh tổng thanh toán xác minh với số ngày tương ứng liền trước. Kỳ trước bằng 0 thì không tính phần trăm tăng trưởng.
+- Phần nền tảng thực nhận của các giao dịch trong kỳ đã trừ phần giảng viên và phí cổng một lần, có tính điều chỉnh liên quan đến cuối kỳ. Nếu thiếu phân bổ hoặc chưa biết phí, giao diện hiển thị số giao dịch cần kiểm tra.
+- Tỷ lệ thành công tính trên các đơn tạo trong kỳ đã có lần thanh toán VNPAY, mỗi đơn tính một lần theo kết quả hiện tại. Tỷ lệ bỏ thanh toán tính trên các đơn tạo trong kỳ, chỉ tính là bỏ khi đơn đã hết hạn mà chưa có lần thanh toán.
+
+[TopRevenueCoursesWidget](../../../app/Filament/Widgets/TopRevenueCoursesWidget.php) lấy 10 khóa học dẫn đầu theo tổng thanh toán trong kỳ trước khi lọc điểm trung bình dưới 3 sao. Điểm dựa trên mọi đánh giá đang công khai. Kiểm tra [RevenueStatsTest](../../../tests/Feature/RevenueStatsTest.php) khi đổi cách tính.
+
 ## Cảnh báo trên thanh quản trị
 
 [AdminDashboardNavigationMetrics](../../../app/Services/AdminDashboardNavigationMetrics.php) cung cấp số lượng và danh sách cho [menu thông báo](../../../resources/views/livewire/admin-alert-list.blade.php). [Thanh toán VNPAY](../payment/README.md) chờ quá hạn tra cứu tự động và thanh toán cần đối soát có dấu đã đọc riêng. Cảnh báo [chi trả](../revenue/README.md) mở lại khi lệnh đã đóng nhận kết quả thành công muộn.
