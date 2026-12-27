@@ -155,6 +155,11 @@ class UserAccountGovernance
                 throw new InvalidArgumentException('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý. '.$obligation);
             }
 
+            if ($oldRole === User::ROLE_INSTRUCTOR && $target->taughtCourses()
+                ->where('status', 'published')->where('price', '>', 0)->lockForUpdate()->first(['id'])) {
+                throw new InvalidArgumentException('Hãy gỡ xuất bản các khóa trả phí trước khi đổi vai trò giảng viên.');
+            }
+
             $target->forceFill([
                 'role' => $newRole,
             ])->save();

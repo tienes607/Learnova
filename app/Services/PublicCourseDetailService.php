@@ -105,7 +105,7 @@ class PublicCourseDetailService
         }
         $viewerGrant = $viewerEnrollment?->grant;
         $canReview = $viewer !== null && $viewer->isActive() && ! $viewer->trashed()
-            && $viewerGrant?->source === 'paid' && $viewerGrant->revoked_at === null
+            && $viewerEnrollment?->started_at !== null && in_array($viewerGrant?->source, ['paid', 'free'], true) && $viewerGrant->revoked_at === null
             && ($viewerReview === null || ! $viewerReview->trashed());
 
         $reviews = Review::query()

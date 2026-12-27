@@ -81,7 +81,7 @@ class SettlePurchase
                 return;
             }
 
-            if (! $this->grantPurchase($order, $payment, now())) {
+            if (! $this->grantPurchase($order, $payment, now(), $actor)) {
                 throw new DomainException('Học viên đã có quyền học khóa này. Vui lòng kiểm tra giao dịch trùng.');
             }
 
@@ -113,7 +113,7 @@ class SettlePurchase
         ])->save();
     }
 
-    private function grantPurchase(Order $order, Payment $payment, CarbonInterface $grantedAt): bool
+    private function grantPurchase(Order $order, Payment $payment, CarbonInterface $grantedAt, ?User $actor = null): bool
     {
         $enrollment = Enrollment::query()->where('user_id', $order->user_id)
             ->where('course_id', $order->course_id)->lockForUpdate()->first() ?? new Enrollment;
@@ -130,7 +130,9 @@ class SettlePurchase
             ])->save();
         }
 
-        (new EnrollmentGrant)->forceFill([
+        $previousStatus = $order->status;
+        $grant = new EnrollmentGrant;
+        $grant->forceFill([
             'enrollment_id' => $enrollment->getKey(),
             'payment_id' => $payment->getKey(),
             'source' => 'paid',
@@ -144,6 +146,20 @@ class SettlePurchase
             'settled_payment_id' => $payment->getKey(),
             'paid_at' => $payment->succeeded_at,
         ])->save();
+
+        $grant->auditLogs()->forceCreate([
+            'actor_id' => $actor?->id, 'action' => 'enrollment.paid_granted', 'idempotency_key' => 'grant-payment-'.$payment->id,
+            'subject_user_id' => $order->user_id, 'enrollment_id' => $enrollment->id,
+            'course_id' => $order->course_id, 'revision_id' => $order->purchased_revision_id,
+            'order_id' => $order->id, 'payment_id' => $payment->id, 'to_status' => 'active',
+            'after_data' => ['source' => 'paid', 'granted_at' => $grantedAt], 'occurred_at' => $grantedAt,
+        ]);
+        $order->auditLogs()->forceCreate([
+            'actor_id' => $actor?->id, 'from_status' => $previousStatus,
+            'action' => 'payment.settled', 'idempotency_key' => 'settled-payment-'.$payment->id,
+            'subject_user_id' => $order->user_id, 'payment_id' => $payment->id,
+            'to_status' => 'paid', 'occurred_at' => $grantedAt,
+        ]);
 
         return true;
     }

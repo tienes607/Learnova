@@ -69,7 +69,7 @@ Không còn OPEN trong bộ OD-01–13. Các chi tiết vận hành chưa đư�
 - Mật khẩu lưu dạng hash một chiều; có đăng nhập/đăng xuất/đổi mật khẩu/khôi phục mật khẩu theo Laravel web session. Token đặt lại mật khẩu có hạn và dùng một lần theo cấu hình broker; không tự đặt thời hạn nghiệp vụ mới ở đây.
 - Hồ sơ gồm tên, ảnh, thông tin liên hệ; Instructor có tiểu sử/kinh nghiệm. Chỉ sửa dữ liệu hồ sơ được phép, không qua form hồ sơ để sửa role/status/quyền chi trả.
 - Admin khóa/mở khóa tài khoản có lịch sử actor/time/reason. Khóa chặn sử dụng tài khoản, không xóa grant, progress hoặc sổ tiền. Request phải kiểm trạng thái tài khoản; session cũ không được bypass việc khóa.
-- Role quyết định quản lý khóa/chi trả; grant quyết định quyền học. Đổi role không xóa hoặc chuyển chủ lịch sử giao dịch/khóa/quyền. Không cho đổi role khi còn nghĩa vụ tài chính chưa xử lý; ghi audit mỗi lần thay đổi hợp lệ.
+- Role quyết định quản lý khóa/chi trả; grant quyết định quyền học. Đổi role không xóa hoặc chuyển chủ lịch sử giao dịch/khóa/quyền. Kiểm tra nghĩa vụ tài chính và khóa trả phí theo [FR-80, BR02 và BR03](use-cases/FR-80.md). Ghi audit mỗi lần thay đổi hợp lệ.
 - Chặn chi trả giảng viên là kiểm soát độc lập với khóa đăng nhập. Không tự coi khóa tài khoản đồng nghĩa doanh thu biến mất.
 
 ## 6. Catalog, danh mục và giá bán
@@ -180,7 +180,7 @@ Theo Instructor/currency/environment tại thời điểm xét:
 - Mỗi allocation có phần còn lại w=earning đã điều chỉnh−paid−reserved. T là tổng phần còn lại đủ hạn. Khả dụng A=max(0,min(N−R,T)) với điều kiện không có ngoại lệ tài chính chưa xử lý chặn chi.
 - Mỗi item dương, không vượt phần đủ hạn còn lại; tổng items bằng payout.amount và không vượt A. Các writer tiền phải serialize cùng Instructor và đọc lại số dư mới trong transaction.
 
-**Luồng:** Admin tạo payout nội bộ → nhập/xác minh ngân hàng nhận → reserve allocation portions → cùng Admin duyệt → chuyển khoản ngoài hệ thống → cùng Admin ghi và xác nhận kết quả/chứng từ. Có created_by, approved_at, confirmed_by/at, paid_at, reference và audit các hành động. Không yêu cầu Maker–Checker hai người; không instructor withdrawal module.
+**Luồng:** Admin tạo payout nội bộ → nhập/xác minh ngân hàng nhận → reserve allocation portions → cùng Admin duyệt → chuyển khoản ngoài hệ thống → cùng Admin ghi và xác nhận kết quả/chứng từ. Trường hợp phải đổi người phụ trách áp dụng [FR-110, BR02](use-cases/FR-110.md). Có created_by, assigned_admin_id, approved_at, confirmed_by/at, paid_at, reference và audit các hành động. Không yêu cầu Maker–Checker hai người; không instructor withdrawal module.
 
 Cho phép partial payout: một allocation chi qua nhiều đợt nhưng không vượt tổng khả dụng. Một cặp payout/allocation không trùng. Snapshot tài khoản nhận được mã hóa và gắn payout; thay thông tin cho lần sau không sửa chứng từ lần trước. Giới hạn quyền xem dữ liệu ngân hàng và proof.
 
@@ -204,9 +204,9 @@ Không certificates; không instructor applications; không threaded discussion/
 
 ## 17. Chi tiết chưa được phép tự suy đoán
 
-OD-01–13 đã chốt. Tiêu chí kiểm tra nghĩa vụ tài chính khi đổi vai trò đã được xác nhận tại [FR-80, BR02](use-cases/FR-80.md).
+OD-01–13 đã chốt. Điều kiện đổi vai trò và bàn giao lệnh chi đã được chốt tại [FR-80, BR02 và BR03](use-cases/FR-80.md) và [FR-110, BR02](use-cases/FR-110.md).
 
-Các chi tiết còn lại cần được làm rõ từ chủ dự án hoặc hợp đồng nhà cung cấp nếu chưa có căn cứ gồm giới hạn tiền/payload/chữ ký merchant thực tế, thời hạn signed URL/session/reset-token, chuẩn chứng từ và reference ngân hàng, tiêu chí định lượng preflight khóa học, giới hạn cây danh mục, cách xử lý/bàn giao khi Admin phụ trách không còn hoạt động và quy tắc cụ thể sửa lỗi payout/đối soát ngoài hệ thống.
+Các chi tiết còn lại cần được làm rõ từ chủ dự án hoặc hợp đồng nhà cung cấp nếu chưa có căn cứ gồm giới hạn tiền/payload/chữ ký merchant thực tế, thời hạn signed URL/session/reset-token, chuẩn chứng từ và reference ngân hàng, tiêu chí định lượng preflight khóa học, giới hạn cây danh mục và quy tắc cụ thể sửa lỗi payout/đối soát ngoài hệ thống.
 
 Đây không phải quyền tự chọn tham số hay thêm chức năng. Không lấy diagram cũ, ví dụ UI hoặc đề xuất audit chưa duyệt làm phê duyệt cho các chi tiết còn thiếu. Những lựa chọn không ảnh hưởng nghiệp vụ có thể quyết định ở thiết kế kỹ thuật và ghi rõ căn cứ.
 
@@ -214,12 +214,12 @@ Các chi tiết còn lại cần được làm rõ từ chủ dự án hoặc h�
 
 | Nhóm | Kết quả nghiệp vụ cần chứng minh |
 | --- | --- |
-| Auth/role | Email unique cả soft-delete; role đơn; locked không bypass session; role change giữ quyền và bị chặn khi còn nghĩa vụ tiền. |
+| Auth/role | Email unique cả soft-delete; role đơn; locked không bypass session; đổi vai trò giữ quyền và tuân thủ FR-80. |
 | Course | Pending không sửa public; reject giữ public cũ; mọi public content change qua approval; không withdrawal. |
 | Free/access | Retry chỉ một enrollment/grant; không payment0; revoke/restore cùng grant, giữ progress. |
 | Payment | Wrong signature/amount/owner không grant; callbacks trùng không nhân tiền/quyền; mọi success muộn manual reconciliation. |
 | Money | Basis bằng tổng chia; half-up/remainder đúng; unknown fee khác confirmed0; policy mới không đổi lịch sử. |
-| Payout | Reserve đồng thời không chi vượt; partial cộng đúng; unknown giữ R; same Admin; proof/reference chống trùng. |
+| Payout | Reserve đồng thời không chi vượt; partial cộng đúng; unknown giữ R; một Admin phụ trách, bàn giao theo FR-110; proof/reference chống trùng. |
 | Learning/review | Manual completion; stale revision bị từ chối; % derived; free started được review; revoked không viết/sửa. |
 | History/security | Không xóa historical references; dữ liệu private có access control; audit đủ actor/time/action và không nhân do retry. |
 

@@ -30,6 +30,15 @@ class ViewPayout extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('takeOver')
+                ->label('Tiếp nhận lệnh')->authorize('takeOver')
+                ->modalDescription('Giữ nguyên số tiền, người tạo và trạng thái lệnh. Kiểm tra giao dịch trước khi tiếp tục, tránh chuyển trùng.')
+                ->schema([Textarea::make('reason')->label('Lý do tiếp nhận')->trim()->required()->maxLength(1000)])
+                ->action(fn (Action $action, Payout $record, array $data, ManageInstructorPayouts $payouts) => $this->runPayoutAction(
+                    $action,
+                    fn () => $payouts->takeOver(auth()->user(), $record, $data['reason']),
+                    'Đã tiếp nhận lệnh chi trả.',
+                )),
             Action::make('start_bank_transfer')
                 ->label('Bắt đầu chuyển khoản')
                 ->icon(Heroicon::OutlinedBanknotes)
@@ -175,11 +184,11 @@ class ViewPayout extends ViewRecord
                     TextEntry::make('bank_transfer_notice')->label('Lưu ý chuyển khoản')->color('warning')
                         ->visible(fn (Payout $record): bool => $record->method === Payout::MANUAL_BANK_TRANSFER && $record->isOpen())
                         ->state(fn (Payout $record): string => match (true) {
-                            $record->status === 'unknown' => 'Không chuyển tiền lần nữa. Nếu ngân hàng chưa xác nhận kết quả cuối cùng, giữ nguyên lệnh. Chỉ người tạo lệnh được ghi nhận kết quả đối soát.',
+                            $record->status === 'unknown' => 'Không chuyển tiền lần nữa. Nếu ngân hàng chưa xác nhận kết quả cuối cùng, giữ nguyên lệnh. Chỉ người phụ trách được ghi nhận kết quả đối soát.',
                             $record->environment === 'sandbox' && $record->status === 'requested' => 'Đây là lệnh thử nghiệm. Chỉ dùng biên nhận mô phỏng, không chuyển tiền thật.',
-                            $record->environment === 'sandbox' => 'Không chuyển tiền lần nữa. Lệnh thử nghiệm vẫn giữ số dư cho đến khi người tạo xác nhận kết quả mô phỏng.',
-                            $record->canStartBankTransfer() && $record->hasRegisteredDestination() => 'Chỉ người tạo lệnh được thao tác. Kiểm tra sao kê và chọn Bắt đầu chuyển khoản trước khi chuyển tại ngân hàng. Nếu có thể đã chuyển, chọn Đối soát ngân hàng.',
-                            default => 'Không chuyển tiền lần nữa. Learnova vẫn giữ số tiền này. Người tạo lệnh cần kiểm tra sao kê, xác nhận nếu đã chi hoặc chọn Đối soát ngân hàng nếu chưa rõ kết quả.',
+                            $record->environment === 'sandbox' => 'Không chuyển tiền lần nữa. Lệnh thử nghiệm vẫn giữ số dư cho đến khi người phụ trách xác nhận kết quả mô phỏng.',
+                            $record->canStartBankTransfer() && $record->hasRegisteredDestination() => 'Chỉ người phụ trách được thao tác. Kiểm tra sao kê và chọn Bắt đầu chuyển khoản trước khi chuyển tại ngân hàng. Nếu có thể đã chuyển, chọn Đối soát ngân hàng.',
+                            default => 'Không chuyển tiền lần nữa. Learnova vẫn giữ số tiền này. Người phụ trách cần kiểm tra sao kê, xác nhận nếu đã chi hoặc chọn Đối soát ngân hàng nếu chưa rõ kết quả.',
                         })
                         ->columnSpanFull(),
                     TextEntry::make('payout_number')->label('Mã chi trả')->copyable(),
@@ -196,6 +205,8 @@ class ViewPayout extends ViewRecord
                     TextEntry::make('failure_reason')->label(fn (Payout $record): string => $record->status === 'unknown'
                         ? 'Lý do cần đối soát' : 'Lý do hủy hoặc thất bại')
                         ->visible(fn (Payout $record): bool => filled($record->failure_reason)),
+                    TextEntry::make('assignedAdmin.name')->label('Người tiếp nhận')
+                        ->visible(fn (Payout $record): bool => $record->assigned_admin_id !== null),
                     TextEntry::make('creator.name')->label('Người tạo lệnh')->placeholder('—'),
                     TextEntry::make('approved_at')->label('Bắt đầu xử lý')->dateTime('d/m/Y H:i:s', 'Asia/Ho_Chi_Minh')
                         ->visible(fn (Payout $record): bool => $record->method === Payout::MANUAL_BANK_TRANSFER && $record->approved_at !== null),

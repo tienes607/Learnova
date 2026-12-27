@@ -85,9 +85,9 @@ class SaveCourseReview
             ->lockForUpdate()
             ->first();
 
-        if ($enrollment === null) {
+        if ($enrollment === null || $enrollment->started_at === null) {
             throw ValidationException::withMessages([
-                'review' => 'Bạn cần mua khóa học thành công trước khi gửi đánh giá.',
+                'review' => 'Bạn cần bắt đầu học trước khi gửi đánh giá.',
             ]);
         }
 
@@ -96,9 +96,9 @@ class SaveCourseReview
             ->lockForUpdate()
             ->first();
 
-        if ($grant === null || $grant->source !== 'paid' || $grant->revoked_at !== null) {
+        if ($grant === null || ! in_array($grant->source, ['free', 'paid'], true) || $grant->revoked_at !== null) {
             throw ValidationException::withMessages([
-                'review' => 'Bạn cần có quyền học từ giao dịch đã thanh toán để gửi hoặc sửa đánh giá.',
+                'review' => 'Bạn cần có quyền học còn hiệu lực để gửi hoặc sửa đánh giá.',
             ]);
         }
 

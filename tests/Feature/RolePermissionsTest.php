@@ -88,6 +88,7 @@ test('a zero balance still blocks role changes during a dispute but another envi
     expect(fn () => $service->changeRole($models['Admin'], $models['Instructor'], 'student'))
         ->toThrow(InvalidArgumentException::class, 'Khoản thu #'.$models['RevenueAllocation']->id.' đang tranh chấp.');
 
+    $models['Course']->forceFill(['status' => 'unpublished'])->saveOrFail();
     $models['Payment']->forceFill(['environment' => 'production', 'reconciliation_status' => 'required'])->saveOrFail();
     $service->changeRole($models['Admin'], $models['Instructor'], 'student');
     expect($models['Instructor']->refresh()->role)->toBe('student');
@@ -99,6 +100,17 @@ test('role change errors only identify the open payout when the admin can inspec
     expect($change)->toThrow(InvalidArgumentException::class, 'Lệnh chi trả '.$models['Payout']->payout_number.' chưa hoàn tất.');
     DB::table('role_permissions')->where('role', 'admin')->where('permission', 'payouts.manage')->delete();
     expect($change)->toThrow(InvalidArgumentException::class, 'Có lệnh chi trả chưa hoàn tất.');
+});
+
+test('an instructor without debt must unpublish paid courses before leaving the role', function (): void {
+    $models = modelFixture('Order')['models'];
+    $admin = User::factory()->admin()->create();
+    $service = app(UserAccountGovernance::class);
+    $instructor = $models['Instructor'];
+    expect(fn () => $service->changeRole($admin, $instructor, 'student'))->toThrow(InvalidArgumentException::class, 'gỡ xuất bản');
+    $models['Course']->forceFill(['status' => 'unpublished'])->saveOrFail();
+    $service->changeRole($admin, $instructor, 'student');
+    expect($instructor->fresh()->role)->toBe('student');
 });
 
 test('an order without a payment attempt does not prevent a role change', function (): void {

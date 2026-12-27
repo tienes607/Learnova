@@ -569,6 +569,7 @@ Thanh toán doanh thu cho giảng viên.
 | `status` | VARCHAR(24) | Không | `requested` | Trạng thái payout |
 | `created_by` | BIGINT UNSIGNED | Không | — | FK → `users.id` |
 | `approved_at` | DATETIME(6) | Có | NULL | Thời điểm duyệt chi trả. |
+| `assigned_admin_id` | BIGINT UNSIGNED | Có | NULL | FK → `users.id`, người tiếp nhận lệnh. |
 | `confirmed_by` | BIGINT UNSIGNED | Có | NULL | FK → `users.id` |
 | `confirmed_at` | DATETIME(6) | Có | NULL |  |
 | `paid_at` | DATETIME(6) | Có | NULL |  |
@@ -580,7 +581,7 @@ Thanh toán doanh thu cho giảng viên.
 
 **Khóa duy nhất**  `payout_number` · `idempotency_key` · `environment, method, channel_account, external_reference`
 
-Nguồn migration — [create_payouts_table](../../database/migrations/2026_11_17_120018_create_payouts_table.php) · [create_demo_wallets_table](../../database/migrations/2026_12_11_120035_create_demo_wallets_table.php) · [enable_vnpay_sandbox_payouts](../../database/migrations/2026_12_11_144811_enable_vnpay_sandbox_payouts.php).
+Nguồn migration — [create_payouts_table](../../database/migrations/2026_11_17_120018_create_payouts_table.php) · [create_demo_wallets_table](../../database/migrations/2026_12_11_120035_create_demo_wallets_table.php) · [enable_vnpay_sandbox_payouts](../../database/migrations/2026_12_11_144811_enable_vnpay_sandbox_payouts.php) · [add_assigned_admin](../../database/migrations/2026_12_27_154211_add_assigned_admin_to_payouts_table.php).
 
 ### 23. `payout_items`
 
@@ -674,11 +675,11 @@ Thông báo trong ứng dụng. Người nhận được định danh bằng c�
 | `notifiable_type` | VARCHAR(255) | Không | — |  |
 | `notifiable_id` | BIGINT UNSIGNED | Không | — |  |
 | `data` | TEXT | Không | — | Nội dung thông báo được Laravel tuần tự hóa. |
-| `read_at` | TIMESTAMP | Có | NULL | Thời điểm người nhận đã đọc. |
-| `created_at` | TIMESTAMP | Có | NULL |  |
-| `updated_at` | TIMESTAMP | Có | NULL |  |
+| `read_at` | DATETIME | Có | NULL | Thời điểm người nhận đã đọc. |
+| `created_at` | DATETIME | Có | NULL |  |
+| `updated_at` | DATETIME | Có | NULL |  |
 
-Nguồn migration — [create_notifications_table](../../database/migrations/2026_11_30_113743_create_notifications_table.php).
+Nguồn migration — [create_notifications_table](../../database/migrations/2026_11_30_113743_create_notifications_table.php) · [extend_notification_dates](../../database/migrations/2026_12_27_155115_extend_notification_dates_on_notifications_table.php).
 
 ### 28. `admin_alert_reads`
 

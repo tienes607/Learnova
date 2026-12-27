@@ -17,7 +17,7 @@ class ReconciliationCases
         'late' => ['Thanh toán muộn', 'Đối chiếu thời hạn và trạng thái đơn trước khi cấp quyền học hoặc ghi nhận hoàn tiền bên ngoài.'],
         'duplicate' => ['Thanh toán trùng', 'Đơn đã có giao dịch khác hoặc học viên đã có quyền học. Kiểm tra chứng từ hoàn tiền trước khi ghi nhận.'],
         'unallocated' => ['Chưa chia doanh thu', 'Kiểm tra chính sách có hiệu lực tại thời điểm VNPAY ghi nhận thanh toán.'],
-        'payout' => ['Chi trả cần kiểm tra', 'Giữ nguyên khoản tiền chờ đối soát. Người tạo lệnh kiểm tra kết quả trước khi xác nhận, tránh chuyển lại.'],
+        'payout' => ['Chi trả cần kiểm tra', 'Giữ nguyên khoản tiền chờ đối soát. Người phụ trách kiểm tra kết quả trước khi xác nhận, tránh chuyển lại.'],
         'resolved' => ['Thanh toán đã đối soát', 'Xem kết quả xác minh qua truy vấn VNPAY và các quyết định đối soát của quản trị viên.'],
         'payout_history' => ['Chi trả đã đối soát', 'Các lệnh đã đóng sau khi đối soát hoặc xác minh bằng truy vấn VNPAY.'],
     ];

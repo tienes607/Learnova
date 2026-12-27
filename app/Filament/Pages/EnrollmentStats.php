@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\AccessActions;
 use App\Filament\Support\HasTableWidthToggle;
 use App\Filament\Support\PaymentDisplayStatus;
 use App\Models\Enrollment;
@@ -69,7 +70,8 @@ class EnrollmentStats extends Page implements HasTable
             ->extraAttributes(['class' => 'responsive-record-table'])
             ->query(Enrollment::query()->with([
                 'learner' => fn (BelongsTo $user) => $user->withTrashed()->select('id', 'name', 'email'),
-                'course' => fn (BelongsTo $course) => $course->withTrashed()->select('id', 'title'),
+                'course' => fn (BelongsTo $course) => $course->withTrashed()->select('id', 'title', 'published_revision_id'),
+                'course.publishedRevision:id,course_id,version_no,title,content_snapshot',
                 'grant.grantedRevision:id,course_id,version_no,title,content_snapshot',
                 'progress:id,enrollment_id,lesson_id,is_completed,completed_revision_id,completed_at,last_revision_id,last_accessed_at',
             ]))
@@ -116,7 +118,7 @@ class EnrollmentStats extends Page implements HasTable
             ], layout: FiltersLayout::AboveContent)
             ->filtersFormColumns(['md' => 2, 'xl' => 4])
             ->deferFilters(false)
-            ->recordActions([$this->detailsAction()])
+            ->recordActions([$this->detailsAction(), AccessActions::enrollment(true), AccessActions::enrollment(false)])
             ->recordAction('view')
             ->defaultSort('enrolled_at', 'desc')
             ->paginationPageOptions([10, 25, 50])
@@ -134,7 +136,7 @@ class EnrollmentStats extends Page implements HasTable
 
     private function progressSummary(Enrollment $record): ?string
     {
-        return $record->grant ? (new EnrollmentProgress($record))->summary() : null;
+        return $record->grant ? (new EnrollmentProgress($record, current: true))->summary() : null;
     }
 
     private function detailsAction(): ViewAction
@@ -155,6 +157,10 @@ class EnrollmentStats extends Page implements HasTable
                     TextEntry::make('access')->label('Quyền học')->state($this->accessLabel(...)),
                     TextEntry::make('grant.grantedRevision.title')->label('Nội dung được cấp')->placeholder('—'),
                     TextEntry::make('grant.grantedRevision.version_no')->label('Phiên bản')->placeholder('—'),
+                    TextEntry::make('granted_progress')->label('Tiến độ theo bản đã cấp')
+                        ->visible(fn (Enrollment $record): bool => $record->grant !== null
+                            && $record->grant->granted_revision_id !== $record->course?->published_revision_id)
+                        ->state(fn (Enrollment $record): string => (new EnrollmentProgress($record))->summary()),
                     TextEntry::make('grant.granted_at')->label('Ngày cấp quyền')->dateTime('d/m/Y H:i')->placeholder('—'),
                     TextEntry::make('started_at')->label('Bắt đầu học')->dateTime('d/m/Y H:i')->placeholder('Chưa bắt đầu'),
                 ]),
@@ -177,12 +183,12 @@ class EnrollmentStats extends Page implements HasTable
                         TextEntry::make('grant.payment.provider_transaction_id')->label('Mã giao dịch')->placeholder('Chưa có mã'),
                         TextEntry::make('grant.payment.amount')->label('Số tiền')->money('VND'),
                     ]),
-                Section::make('Tiến độ học tập')
+                Section::make('Tiến độ học tập · bản công khai hiện hành')
                     ->visible(fn (Enrollment $record): bool => $record->grant !== null)
                     ->description($this->progressSummary(...))
                     ->schema([
                         RepeatableEntry::make('lessons')->hiddenLabel()
-                            ->state(fn (Enrollment $record): array => (new EnrollmentProgress($record))->lessons->values()->all())
+                            ->state(fn (Enrollment $record): array => (new EnrollmentProgress($record, current: true))->lessons->values()->all())
                             ->table([
                                 TableColumn::make('Bài học'),
                                 TableColumn::make('Trạng thái'),

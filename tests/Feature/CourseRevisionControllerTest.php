@@ -6,6 +6,7 @@ use App\Models\CourseRevision;
 use App\Models\Lesson;
 use App\Models\Section;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -89,7 +90,7 @@ function courseWithGrantedLesson(): array
     return [$student, $course, $revision, $lesson, $newLesson];
 }
 
-test('manual completion is saved once and visible to the learner and admin on the granted version', function (): void {
+test('manual completion stays visible on the granted version but does not count toward a replacement lesson', function (): void {
     $this->withoutVite();
     $this->travelTo('2026-12-14 09:00:00');
     [$student, $course, $revision, $lesson] = courseWithGrantedLesson();
@@ -114,7 +115,9 @@ test('manual completion is saved once and visible to the learner and admin on th
         'completed_at' => '2026-12-14 09:01:00', 'last_revision_id' => $revision->id,
     ]);
     Livewire::actingAs(User::factory()->admin()->create())->test(EnrollmentStats::class)
-        ->assertTableColumnStateSet('completion', '1/1 bài · 100%', $enrollment);
+        ->assertTableColumnStateSet('completion', '0/1 bài · 0%', $enrollment)
+        ->mountAction(TestAction::make('view')->table($enrollment))
+        ->assertMountedActionModalSee(['Tiến độ theo bản đã cấp', '1/1 bài · 100%', 'Bài mới', 'Chưa hoàn thành']);
 });
 
 test('completing an in-progress lesson preserves playback position and records a missing start time', function (): void {

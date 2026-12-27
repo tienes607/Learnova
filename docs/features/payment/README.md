@@ -26,6 +26,8 @@ Khi sửa luồng từ đăng nhập đến lúc quản trị viên thấy đơn
 
 [OrderActivityTimeline](../../../app/Filament/Support/OrderActivityTimeline.php) ghép các lần thanh toán, phản hồi đã lưu, kết quả xác minh, quyền học, phân bổ, tranh chấp và kết luận đối soát theo thời gian. [Giao diện chi tiết](../../../resources/views/filament/components/order-activity-timeline.blade.php) dùng giờ Việt Nam. Mốc khởi tạo thanh toán chỉ xác nhận hệ thống đã tạo giao dịch. Mỗi phản hồi đến được phân biệt với kết quả thanh toán đã xác minh. Xem [OrderFilamentTest](../../../tests/Feature/OrderFilamentTest.php).
 
+[SettlePurchase](../../../app/Services/SettlePurchase.php) ghi nhật ký cấp quyền trả phí và tất toán một lần theo mã thanh toán trong cùng giao dịch. Kiểm tra [OrderPaymentControllerTest](../../../tests/Feature/OrderPaymentControllerTest.php) và [PaymentIntegrationTest](../../../tests/Feature/PaymentIntegrationTest.php) khi sửa luồng này. [RevenuePolicyConcurrencyTest](../../../tests/Feature/RevenuePolicyConcurrencyTest.php) đối chiếu cả quyền học lẫn nhật ký khi nhiều IPN đến đồng thời.
+
 ## Trung tâm đối soát
 
 Trong mục Tài chính, [ReconciliationCenter](../../../app/Filament/Pages/ReconciliationCenter.php) dùng [ReconciliationCases](../../../app/Filament/Support/ReconciliationCases.php) để đếm và lọc giao dịch theo môi trường hiện tại. Quyền `orders.manage` mở các nhóm thanh toán chưa xác định, muộn, trùng, chưa phân bổ và lịch sử thanh toán. Quyền `payouts.manage` mở riêng phần [chi trả](../revenue/README.md).

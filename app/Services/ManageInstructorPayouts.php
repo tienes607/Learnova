@@ -7,6 +7,7 @@ use App\Models\DemoWallet;
 use App\Models\Payout;
 use App\Models\RevenueAllocation;
 use App\Models\User;
+use App\Notifications\DecisionNotification;
 use App\Notifications\PayoutConfirmationCode;
 use Brick\Math\BigInteger;
 use DomainException;
@@ -147,11 +148,42 @@ class ManageInstructorPayouts
         throw new DomainException('Giảng viên chưa kích hoạt ví demo.');
     }
 
+    public function takeOver(User $actor, Payout $record, string $reason): void
+    {
+        $reason = Str::trim($reason);
+        if ($reason === '' || mb_strlen($reason) > 1000) {
+            throw new DomainException('Nhập lý do tiếp nhận từ 1 đến 1.000 ký tự.');
+        }
+
+        DB::transaction(function () use ($actor, $record, $reason): void {
+            $payout = Payout::query()->lockForUpdate()->findOrFail($record->id);
+            $admin = User::query()->sharedLock()->findOrFail($actor->id);
+            $previous = $payout->handlerId();
+            $handler = User::withTrashed()->sharedLock()->findOrFail($previous);
+            $payout->setRelation($payout->assigned_admin_id ? 'assignedAdmin' : 'creator', $handler);
+            Gate::forUser($admin)->authorize('takeOver', $payout);
+            $payout->forceFill(['assigned_admin_id' => $admin->id])->saveOrFail();
+            $payout->auditLogs()->forceCreate([
+                'actor_id' => $admin->id, 'action' => 'payout.reassigned', 'reason' => $reason,
+                'before_data' => ['handler_id' => $previous], 'after_data' => ['handler_id' => $admin->id],
+                'idempotency_key' => 'handover-'.Str::uuid(), 'occurred_at' => now(),
+            ]);
+        }, attempts: 3);
+    }
+
+    private function lockForConfirmation(User $actor, Payout $record): Payout
+    {
+        $payout = Payout::query()->lockForUpdate()->findOrFail($record->getKey());
+        $admin = User::withTrashed()->sharedLock()->findOrFail($actor->id);
+        Gate::forUser($admin)->authorize('confirm', $payout);
+
+        return $payout;
+    }
+
     public function startBankTransfer(User $actor, Payout $payout): void
     {
         DB::transaction(function () use ($actor, $payout): void {
-            $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
-            Gate::forUser($actor)->authorize('confirm', $payout);
+            $payout = $this->lockForConfirmation($actor, $payout);
             if (! $payout->canStartBankTransfer()) {
                 throw new DomainException('Không thể bắt đầu chuyển khoản. Hãy kiểm tra lại lệnh và sao kê ngân hàng.');
             }
@@ -165,8 +197,7 @@ class ManageInstructorPayouts
     public function requestBankReconciliation(User $actor, Payout $payout): void
     {
         DB::transaction(function () use ($actor, $payout): void {
-            $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
-            Gate::forUser($actor)->authorize('confirm', $payout);
+            $payout = $this->lockForConfirmation($actor, $payout);
             if (! $payout->canRequestBankReconciliation()) {
                 throw new DomainException('Không thể chuyển lệnh này sang đối soát.');
             }
@@ -180,6 +211,7 @@ class ManageInstructorPayouts
     public function sendConfirmationCode(User $actor, Payout $payout, bool $forCancellation = false): void
     {
         $payout = Payout::query()->findOrFail($payout->getKey());
+        $actor = User::withTrashed()->findOrFail($actor->id);
         Gate::forUser($actor)->authorize('confirm', $payout);
         $this->ensureOpen($payout);
         if ($forCancellation) {
@@ -240,8 +272,7 @@ class ManageInstructorPayouts
 
         try {
             DB::transaction(function () use ($actor, $payout, $reference, $hash, $key): void {
-                $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
-                Gate::forUser($actor)->authorize('confirm', $payout);
+                $payout = $this->lockForConfirmation($actor, $payout);
                 $this->ensureOpen($payout);
                 if ($payout->method !== Payout::MANUAL_BANK_TRANSFER) {
                     throw new DomainException('Lệnh ví demo cần được xác nhận bằng thao tác chuyển ví.');
@@ -279,7 +310,7 @@ class ManageInstructorPayouts
         DB::transaction(function () use ($actor, $payout): void {
             // Lock the common source before reading its balance so different instructors cannot spend it concurrently.
             $source = DemoWallet::query()->lockForUpdate()->findOrFail(DemoWallet::PLATFORM);
-            $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
+            $payout = $this->lockForConfirmation($actor, $payout);
             $this->ensureOpen($payout);
             if ($payout->method !== Payout::DEMO_WALLET || $payout->environment !== 'sandbox' || $this->summary->environment() !== 'sandbox') {
                 throw new DomainException('Lệnh này không dùng ví demo.');
@@ -301,7 +332,7 @@ class ManageInstructorPayouts
         Gate::forUser($actor)->authorize('confirm', $payout);
 
         return DB::transaction(function () use ($actor, $payout, $ipAddress): string {
-            $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
+            $payout = $this->lockForConfirmation($actor, $payout);
             if ($payout->environment !== 'sandbox' || $payout->method !== Payout::VNPAY_SANDBOX
                 || ! $this->gateway->canCreatePayment() || $this->gateway->merchantAccount() !== $payout->channel_account) {
                 throw new DomainException('Lệnh này chưa thể thanh toán qua VNPAY Sandbox.');
@@ -333,7 +364,7 @@ class ManageInstructorPayouts
     {
         $this->ensurePayoutIsPayable($payout);
         $payout->failure_reason = null;
-        $this->complete($payout->creator()->withTrashed()->firstOrFail(), $payout, $transactionId);
+        $this->complete(User::withTrashed()->findOrFail($payout->handlerId()), $payout, $transactionId);
     }
 
     private function ensurePayoutIsPayable(Payout $payout): void
@@ -364,6 +395,11 @@ class ManageInstructorPayouts
         ])->save();
 
         $this->record($actor, $payout, 'payout.confirmed', $fromStatus);
+        $prefix = $payout->environment === 'sandbox' ? '[Thử nghiệm] ' : '';
+        (new DecisionNotification(
+            $prefix.'Đã hoàn tất chi trả',
+            $prefix.'Lệnh '.$payout->payout_number.' đã hoàn tất. Số tiền '.$this->summary->formatAmount($payout->amount).'.',
+        ))->deliver($payout->instructor);
     }
 
     public function cancel(User $actor, Payout $payout, string $reason): void
@@ -398,8 +434,7 @@ class ManageInstructorPayouts
         $this->verifyConfirmationCode($actor, $payout, $code, forCancellation: true);
 
         DB::transaction(function () use ($actor, $payout, $reason): void {
-            $payout = Payout::query()->lockForUpdate()->findOrFail($payout->getKey());
-            Gate::forUser($actor)->authorize('confirm', $payout);
+            $payout = $this->lockForConfirmation($actor, $payout);
             $this->ensureCanReportUnpaid($payout);
             $payout->forceFill(['status' => 'cancelled', 'failure_reason' => $reason])->save();
             $this->record($actor, $payout, 'payout.cancelled', 'unknown');

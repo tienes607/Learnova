@@ -24,6 +24,7 @@ function createPaidReviewContext(): array
     $course = $fixture['models']['Course'];
     $learner = $fixture['models']['User'];
     $enrollment = $fixture['models']['Enrollment'];
+    $enrollment->markStarted();
     $grant = $fixture['root'];
 
     $course->forceFill(['price' => '100000', 'sale_price' => null])->saveOrFail();
@@ -63,6 +64,20 @@ function createCourseReview(Enrollment $enrollment, int $rating, ?string $commen
 
 beforeEach(function (): void {
     expect(DB::connection()->getDatabaseName())->toBe('learnova_test');
+});
+
+test('a free learner must start studying before creating and editing a review', function (): void {
+    $models = modelFixture('EnrollmentGrant')['models'];
+    $this->actingAs($models['User']);
+    $course = $models['Course'];
+    $this->get(route('catalog.courses.show', $course))->assertDontSee('Viết đánh giá khóa học');
+    $this->post(route('reviews.store', $course), ['rating' => 5])->assertForbidden();
+    $models['Enrollment']->markStarted();
+    $this->get(route('catalog.courses.show', $course))->assertSee('Viết đánh giá khóa học');
+    $this->post(route('reviews.store', $course), ['rating' => 5])->assertSessionHas('review_saved');
+    $review = $models['Enrollment']->review()->sole();
+    $this->put(route('reviews.update', $review), ['rating' => 4])->assertSessionHas('review_saved');
+    expect($review->fresh()->rating)->toBe(4);
 });
 
 test('a learner with a paid active grant can submit a review and its rating appears in the course summary', function (): void {

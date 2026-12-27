@@ -48,10 +48,11 @@
             </div>
         @endif
 
-        <span
-            aria-label="Thông báo chưa khả dụng"
-            title="Thông báo sẽ được mở ở giai đoạn tiếp theo"
-            class="inline-flex size-11 items-center justify-center rounded-xl text-muted/70"
+        <a
+            href="{{ route('notifications.index') }}"
+            aria-label="Thông báo"
+            title="Thông báo"
+            class="inline-flex size-11 items-center justify-center rounded-xl text-muted hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand"
         >
             <img
                 src="{{ asset('learnova-notification-icon.svg') }}"
@@ -59,7 +60,7 @@
                 aria-hidden="true"
                 class="h-4 w-auto"
             />
-        </span>
+        </a>
 
         <div
             class="inline-flex size-10 items-center justify-center rounded-full bg-tint font-heading text-sm font-semibold text-brand select-none"

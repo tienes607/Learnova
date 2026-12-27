@@ -12,7 +12,7 @@ final readonly class EnrollmentProgress
 
     public int $completed;
 
-    public function __construct(Enrollment $enrollment)
+    public function __construct(Enrollment $enrollment, private bool $current = false)
     {
         $this->lessons = $this->lessonDetails($enrollment);
         $this->completed = $this->lessons->whereNotNull('completed_at')->count();
@@ -25,13 +25,13 @@ final readonly class EnrollmentProgress
             return 'Chưa có bài học';
         }
 
-        return sprintf('%d/%d bài · %d%%', $this->completed, $total, intdiv(100 * $this->completed, $total));
+        return sprintf('%d/%d bài · %d%%', $this->completed, $total, (int) round(100 * $this->completed / $total));
     }
 
     /** @return Collection<int, array{title: string, status: string, completed_at: ?\DateTimeInterface, last_accessed_at: ?\DateTimeInterface}> */
     private function lessonDetails(Enrollment $record): Collection
     {
-        $revision = $record->grant?->grantedRevision;
+        $revision = $this->current ? $record->course?->publishedRevision : $record->grant?->grantedRevision;
         if (! $revision || $revision->course_id !== $record->course_id) {
             return collect();
         }
@@ -47,8 +47,8 @@ final readonly class EnrollmentProgress
                 }
 
                 $entry = $progress->get($id);
-                $completed = $entry?->is_completed && $entry->completed_revision_id === $revision->id;
-                $accessedAt = $entry?->last_revision_id === $revision->id ? $entry->last_accessed_at : null;
+                $completed = $entry?->is_completed && ($this->current || $entry->completed_revision_id === $revision->id);
+                $accessedAt = ($this->current || $entry?->last_revision_id === $revision->id) ? $entry?->last_accessed_at : null;
                 $lessons->put($id, [
                     'title' => ($section['title'] ?? '').' · '.($lesson['title'] ?? "Bài #{$id}"),
                     'status' => $completed ? 'Đã hoàn thành' : ($accessedAt ? 'Đang học' : 'Chưa hoàn thành'),

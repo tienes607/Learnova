@@ -86,6 +86,7 @@ Một đơn có thể có nhiều lần thanh toán. Khóa ghép trên `orders(i
 | `payouts` | `instructor_id` | `users(id)` | — | RESTRICT | RESTRICT |
 | `demo_wallets` | `instructor_id` | `users(id)` | `instructor_id` | RESTRICT | RESTRICT |
 | `payouts` | `created_by` | `users(id)` | — | RESTRICT | RESTRICT |
+| `payouts` | `assigned_admin_id` | `users(id)` | `assigned_admin_id` | RESTRICT | RESTRICT |
 | `payouts` | `confirmed_by` | `users(id)` | `confirmed_by` | RESTRICT | RESTRICT |
 | `payout_items` | `payout_id` | `payouts(id)` | — | RESTRICT | RESTRICT |
 | `payout_items` | `allocation_id` | `revenue_allocations(id)` | — | RESTRICT | RESTRICT |

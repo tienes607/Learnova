@@ -12,11 +12,13 @@ use App\Models\Enrollment;
 use App\Models\Review;
 use App\Models\ReviewReport;
 use App\Models\User;
+use App\Notifications\DecisionNotification;
 use App\Services\ResolveReviewReport;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../Support/ModelFixture.php';
@@ -169,6 +171,7 @@ test('removing a reported review from the list records the decision and preserve
     $admin = User::factory()->admin()->create();
     $report = modelFixture('ReviewReport')['root'];
     $other = $report->review->reports()->forceCreate(['user_id' => $admin->id, 'reason' => 'Spam']);
+    Notification::fake();
     $action = TestAction::make('resolve_remove')->table($report);
 
     Livewire::actingAs($admin)->test(ListReviewReports::class)
@@ -186,6 +189,10 @@ test('removing a reported review from the list records the decision and preserve
         ->and($report->resolved_at)->not->toBeNull()
         ->and($report->review->trashed())->toBeTrue();
 
+    Notification::assertSentToTimes($report->reporter, DecisionNotification::class, 1);
+    Notification::assertSentToTimes($other->reporter, DecisionNotification::class, 1);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'review.removed', 'review_id' => $report->review_id,
+        'actor_id' => $admin->id, 'reason' => 'Đã xác minh nội dung vi phạm.']);
     $this->assertDatabaseHas('review_reports', [
         'id' => $other->id, 'status' => 'resolved', 'resolved_by' => $admin->id,
         'resolution' => 'Tự động đóng vì quản trị viên đã gỡ đánh giá.',

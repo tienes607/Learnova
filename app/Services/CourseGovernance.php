@@ -224,12 +224,21 @@ class CourseGovernance
         return $submission;
     }
 
+    private function assertSellingInstructor(Course $course): void
+    {
+        if (! $course->isFree() && ! User::query()->whereKey($course->instructor_id)
+            ->where('role', User::ROLE_INSTRUCTOR)->sharedLock()->first(['id'])) {
+            throw new InvalidArgumentException('Chủ khóa học phải là giảng viên để bán khóa trả phí.');
+        }
+    }
+
     private function publishApprovedRevision(User $actor, Course $course, CourseSubmission $submission): void
     {
         if ($course->blocked_at !== null) {
             throw new InvalidArgumentException('Không thể xuất bản khóa học đang bị khóa.');
         }
 
+        $this->assertSellingInstructor($course);
         $this->validator->assertPublishablePricing($course);
         $fromStatus = $course->status;
         $course->forceFill([
@@ -361,6 +370,13 @@ class CourseGovernance
                 return $draft;
             }
 
+            if ($edited->status === 'published' && ! $edited->isFree()) {
+                try {
+                    $this->assertSellingInstructor($edited);
+                } catch (InvalidArgumentException $exception) {
+                    throw ValidationException::withMessages(['data.price' => $exception->getMessage()]);
+                }
+            }
             $this->validator->validateLivePriceChange($edited, 'data.');
             $draft->fill($changes);
             $draft->content_version++;

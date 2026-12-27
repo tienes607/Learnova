@@ -61,6 +61,16 @@ class Payout extends Model
         return $this->belongsTo(User::class, 'instructor_id', 'id')->withTrashed();
     }
 
+    public function handlerId(): int
+    {
+        return $this->assigned_admin_id ?? $this->created_by;
+    }
+
+    public function assignedAdmin(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_admin_id')->withTrashed();
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by', 'id');

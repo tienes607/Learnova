@@ -21,6 +21,10 @@ Trong hộp thoại duyệt nhanh và [ViewCourse](../../../app/Filament/Resourc
 
 Phân biệt trạng thái [CourseSubmission](../../../app/Models/CourseSubmission.php) với [Course](../../../app/Models/Course.php) và nội dung [CourseRevision](../../../app/Models/CourseRevision.php). Nếu thay đổi cả bước giảng viên nộp duyệt, xem [CourseController](../../../app/Http/Controllers/Instructor/CourseController.php) và [CoursePublicationTest](../../../tests/Feature/CoursePublicationTest.php).
 
+[AccessActions](../../../app/Filament/Support/AccessActions.php) trên danh sách và chi tiết cho phép chặn hoặc mở khóa kèm lý do. [ManageLearningAccess](../../../app/Services/ManageLearningAccess.php) giữ nguyên phiên bản và quyền đã cấp, đồng thời ghi nhật ký. Chặn khóa ngăn học viên truy cập nội dung. Gỡ xuất bản theo FR-93 vẫn cho học viên có quyền tiếp tục học. Xem [ManageLearningAccessTest](../../../tests/Feature/ManageLearningAccessTest.php).
+
+Khi sửa giá trực tiếp hoặc duyệt xuất bản, kiểm tra `assertSellingInstructor()` trong [CourseGovernance](../../../app/Services/CourseGovernance.php) theo [FR-80, BR03](../../use-cases/FR-80.md).
+
 ## Danh mục
 
 [FR-96](../../use-cases/FR-96.md) dùng [CategoryResource](../../../app/Filament/Resources/Categories/CategoryResource.php) và [ManageCategories](../../../app/Services/ManageCategories.php). Ngoài test giao diện, tra [CategoryIntegrityTest](../../../tests/Feature/CategoryIntegrityTest.php) khi sửa quan hệ cha con hoặc điều kiện xóa.

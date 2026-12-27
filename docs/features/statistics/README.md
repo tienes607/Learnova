@@ -13,6 +13,13 @@ Tra lớp trang trong [bản đồ](../../FEATURE_MAP.md) nếu thay bộ lọc 
 | [FR-73](../../use-cases/FR-73.md) · Đánh giá | [ReviewStatsMetrics](../../../app/Services/ReviewStatsMetrics.php) và [ReviewStatsWidget](../../../app/Filament/Widgets/ReviewStatsWidget.php). Khi thay đổi phạm vi đánh giá công khai, kiểm tra [kiểm duyệt](../review/README.md). |
 | [FR-103](../../use-cases/FR-103.md) · Chất lượng giảng viên | [InstructorQuality](../../../app/Filament/Pages/InstructorQuality.php) dùng [InstructorQualityReportMetrics](../../../app/Services/InstructorQualityReportMetrics.php) cho bảng xếp hạng. |
 
+## Ghi danh và vận hành
+
+- [EnrollmentStats](../../../app/Filament/Pages/EnrollmentStats.php) dùng [EnrollmentProgress](../../../app/Services/EnrollmentProgress.php) để tính tiến độ theo mã bài của bản công khai hiện hành. Nếu hai phiên bản khác nhau, phần chi tiết còn giữ số liệu của bản được cấp. Xem [CourseRevisionControllerTest](../../../tests/Feature/CourseRevisionControllerTest.php). [ManageLearningAccess](../../../app/Services/ManageLearningAccess.php) thu hồi hoặc khôi phục quyền kèm lý do, giữ tiến độ và lưu nhật ký. Kiểm tra [ManageLearningAccessTest](../../../tests/Feature/ManageLearningAccessTest.php).
+- [Theo dõi vận hành](../../../app/Filament/Pages/OperationsMonitor.php) lọc các hàng chờ duyệt khóa, xử lý báo cáo và chi trả theo quyền. Mốc chờ mặc định 24 giờ, có thể chọn 12, 48 hoặc 72 giờ. Đây là bộ lọc hiển thị, không tự thay đổi trạng thái nghiệp vụ.
+- [OperationsReport](../../../app/Services/OperationsReport.php) đánh dấu đơn thất bại đã xác minh từ 3 lần liên tiếp trong một giờ. Doanh số so sánh hai kỳ 7 ngày trọn vẹn theo giờ Việt Nam và cảnh báo biến động từ 50% khi kỳ trước có doanh thu. Giao dịch trùng dùng chung tiêu chí với [trung tâm đối soát](../payment/README.md#trung-tâm-đối-soát).
+- Khóa cần xem xét khi điểm trung bình giảm từ 1 sao giữa hai kỳ 30 ngày, có từ 3 báo cáo đang chờ hoặc tỷ lệ hoàn thành dưới 30% trong nhóm ít nhất 5 người đã bắt đầu tối thiểu 30 ngày và còn quyền học. Xem [OperationsTest](../../../tests/Feature/OperationsTest.php).
+
 ## Hiệu quả kinh doanh
 
 [BusinessPerformanceOverview](../../../app/Filament/Widgets/BusinessPerformanceOverview.php) dùng bộ lọc ngày của trang doanh thu. [RevenueReportMetrics](../../../app/Filament/Support/RevenueReportMetrics.php) tính các chỉ số sau.

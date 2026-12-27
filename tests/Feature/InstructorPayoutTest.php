@@ -12,6 +12,7 @@ use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
 use App\Models\DemoWallet;
 use App\Models\Payout;
 use App\Models\User;
+use App\Notifications\DecisionNotification;
 use App\Notifications\PayoutConfirmationCode;
 use App\Services\InstructorPayoutAccount;
 use App\Services\InstructorRevenueSummary;
@@ -717,6 +718,23 @@ test('an open transfer cannot be confirmed after the original payment amount cha
         ->toThrow(DomainException::class, 'đủ điều kiện');
     $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'processing', 'paid_at' => null]);
     $this->assertDatabaseMissing('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.confirmed']);
+});
+
+test('an assigned admin can finish a bank transfer and the instructor is notified once', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $owner = $fixture['Admin'];
+    $next = User::factory()->admin()->create();
+    $service = app(ManageInstructorPayouts::class);
+    $payout = $service->create($owner, $fixture['Instructor'], instructorPayoutData());
+    $service->startBankTransfer($owner, $payout);
+    $owner->forceFill(['status' => 'locked'])->saveOrFail();
+    $service->takeOver($next, $payout, 'Bàn giao hồ sơ');
+    $service->sendConfirmationCode($next, $payout->refresh());
+    $notice = Notification::sent($next, PayoutConfirmationCode::class)->sole();
+    $service->confirm($next, $payout, 'BANK-HANDOVER', instructorPayoutReceipt(), $notice->code);
+    expect($payout->refresh()->confirmed_by)->toBe($next->id)->and($payout->created_by)->toBe($owner->id);
+    Notification::assertSentToTimes($fixture['Instructor'], DecisionNotification::class, 1);
 });
 
 test('the creator confirms a transfer with an emailed code and receipt and the ledger records it once', function (): void {

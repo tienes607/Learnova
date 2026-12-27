@@ -15,6 +15,7 @@ use App\Models\CourseRevision;
 use App\Models\DemoWallet;
 use App\Models\Payout;
 use App\Models\User;
+use App\Notifications\DecisionNotification;
 use App\Notifications\PayoutConfirmationCode;
 use App\Services\InstructorPayoutAccount;
 use App\Services\InstructorRevenueSummary;
@@ -80,6 +81,8 @@ test('an explicitly enabled Railway sandbox carries a signed purchase through to
     ]);
     $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '00');
     $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '02');
+
+    expect($instructor->notifications()->where('type', DecisionNotification::class)->count())->toBe(1);
 
     expect(app(InstructorRevenueSummary::class)->calculate($instructor))
         ->toMatchArray(['earned' => '349304', 'paid' => '5000', 'available' => '344304', 'pending_payout' => '0']);

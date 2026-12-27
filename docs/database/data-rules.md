@@ -73,6 +73,7 @@ Yêu cầu luồng nằm ở [FR-21](../use-cases/FR-21.md) và [FR-100](../use-
 | Phân bổ | Một bản ghi cho mỗi payment. Lưu tỷ lệ áp dụng, số tiền cơ sở, hai phần được chia, `recognized_at` và `eligible_at`. | `uq_revenue_allocations_1` và các CHECK của bảng |
 | Điều chỉnh | `kind` nhận `manual`, `reversal`, `gateway_fee_confirmation`. Đảo ngược phải chỉ ra khoản điều chỉnh gốc. | `ck_financial_adjustments_1`, `_7`, `uq_financial_adjustments_1` |
 | Trạng thái chi trả | `requested`, `processing`, `unknown`, `succeeded`, `failed`, `cancelled`. Ngoài `manual_bank_transfer`, môi trường sandbox cho phép `demo_wallet` với tài khoản `LEARNOVA-DEMO` và `vnpay_sandbox`. | `ck_payouts_method_vnpay`, `ck_payouts_5` |
+| Người xác nhận | `confirmed_by` nếu có phải bằng `COALESCE(assigned_admin_id, created_by)`. Điều kiện tiếp nhận lệnh theo [FR-110](../use-cases/FR-110.md). | `ck_payouts_assignee` |
 | Chặn chi trả | `users.payouts_blocked` nhận 0 hoặc 1. Luồng chi trả phải kiểm tra cờ và số dư khả dụng trước khi tạo payout. | `ck_users_payout_block` kiểm tra cờ. Quy tắc liên bảng thuộc [FR-109](../use-cases/FR-109.md) và [FR-110](../use-cases/FR-110.md). |
 
 ### Công thức phân bổ VND

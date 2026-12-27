@@ -55,6 +55,7 @@ test('an admin can publish and view a revenue policy using Vietnam time', functi
 
     $policy = RevenuePolicy::query()->latest('version')->firstOrFail();
 
+    expect($policy->auditLogs()->sole()->action)->toBe('policy.published');
     $this->assertDatabaseHas('revenue_policies', [
         'id' => $policy->id,
         'instructor_rate' => '0.731251',

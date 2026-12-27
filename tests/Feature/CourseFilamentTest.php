@@ -20,6 +20,7 @@ use App\Notifications\CourseRejectedNotification;
 use App\Policies\CoursePolicy;
 use App\Services\CourseGovernance;
 use App\Services\CoursePublicationValidator;
+use App\Services\UserAccountGovernance;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -709,6 +710,19 @@ test('publication accepts free courses and supported effective VNPAY prices', fu
 
     expect($course->fresh()->status)->toBe('published');
 })->with([[0, null], [5000, null], [1000000001, 1000000000]]);
+
+test('an unpublished paid course cannot be sold again after the owner leaves the instructor role', function (): void {
+    Notification::fake();
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create(['price' => 50000, 'sale_price' => null]);
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $service = app(CourseGovernance::class);
+    $service->approve($admin, $course, $service->submit($course->instructor, $course, 1));
+    $hidden = $service->unpublish($admin, $course);
+    app(UserAccountGovernance::class)->changeRole($admin, $course->instructor, 'student');
+    expect(fn () => $service->publish($admin, $hidden))->toThrow(InvalidArgumentException::class, 'giảng viên');
+    expect($course->fresh()->status)->toBe('unpublished');
+});
 
 test('an unsupported effective price blocks submission approval and republication', function (int $price, ?int $sale): void {
     Notification::fake();

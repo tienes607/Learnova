@@ -129,6 +129,11 @@
                 {{-- Khu vực tài khoản --}}
                 <div class="hidden items-center gap-3 md:flex">
                     @if ($resolvedUser !== null)
+                        <a href="{{ route('notifications.index') }}" aria-label="Thông báo" title="Thông báo"
+                            class="inline-flex size-11 items-center justify-center rounded-xl hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand">
+                            <img src="{{ asset('learnova-notification-icon.svg') }}" alt="" class="h-4 w-auto">
+                        </a>
+
                         <div
                             class="inline-flex size-10 items-center justify-center rounded-full bg-tint font-heading text-xs font-bold text-brand select-none"
                             title="{{ $displayName }}"
@@ -230,6 +235,11 @@
                                 Không gian giảng viên
                             </a>
                         @endif
+
+                        <a href="{{ route('notifications.index') }}"
+                            class="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium {{ $activeNav === 'notifications' ? 'bg-tint font-semibold text-brand' : 'text-ink hover:bg-canvas' }}">
+                            Thông báo
+                        </a>
 
                         <div class="mt-2 flex items-center justify-between border-t border-line pt-3">
                             <span class="text-sm font-semibold text-ink">{{ $displayName }}</span>
