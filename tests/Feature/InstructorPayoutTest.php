@@ -651,6 +651,7 @@ test('only admins can hold and release an allocation and an open transfer cannot
 });
 
 test('instructor history shows a negative balance after an adjustment but never negative availability', function (): void {
+    config(['course-basic.enabled' => true]);
     $fixture = disputedPaidSaleFixture();
 
     $this->actingAs($fixture['Instructor'])->get(route('instructor.payouts.index'))
