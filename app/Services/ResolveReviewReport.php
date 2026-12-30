@@ -25,7 +25,7 @@ class ResolveReviewReport
 
             $pending->close($actor, $removeReview ? 'resolved' : 'dismissed', $resolution, now());
             if ($removeReview) {
-                $review->removeForViolation($actor);
+                $review->removeForViolation($actor, $resolution);
             }
 
             return true;

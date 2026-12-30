@@ -4,6 +4,7 @@ namespace App\Filament\Support;
 
 use App\Models\Review;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use PDOException;
 
@@ -16,13 +17,14 @@ class ReviewActions
             ->icon('heroicon-o-trash')
             ->color('danger')
             ->requiresConfirmation()
+            ->schema([Textarea::make('reason')->label('Lý do gỡ')->default('Vi phạm quy định đánh giá')->required()->trim()->maxLength(1000)])
             ->modalHeading('Xóa Review vi phạm')
             ->modalDescription('Review sẽ bị ẩn khỏi hiển thị công khai. Hành động này không thể hoàn tác.')
             ->modalSubmitActionLabel('Xóa')
             ->visible(fn (Review $record): bool => ! $record->trashed())
-            ->action(function (Review $record, Action $action): void {
+            ->action(function (Review $record, Action $action, array $data): void {
                 try {
-                    $record->removeForViolation(auth()->user());
+                    $record->removeForViolation(auth()->user(), $data['reason']);
                 } catch (PDOException $exception) {
                     DatabaseFailure::notify($exception, 'Không thể gỡ đánh giá.');
                     $action->cancel();

@@ -2,6 +2,14 @@
 
 [![CI/CD](https://github.com/tienes607/Learnova/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tienes607/Learnova/actions/workflows/ci.yml)
 
+## Tra cứu tính năng
+
+Tra [bản đồ tính năng](docs/FEATURE_MAP.md) theo mã FR hoặc tên chức năng để mở đặc tả, mã xử lý và test liên quan. Ví dụ, [FR-71](docs/use-cases/FR-71.md) thuộc [thống kê quản trị](docs/features/statistics/README.md).
+
+Cả nhóm dùng [AGENTS.md](AGENTS.md) làm hướng dẫn chung cho AI. Sau khi pull nhánh, có thể giao việc bằng mã FR kèm yêu cầu cụ thể. Nếu công cụ cần khai báo file hướng dẫn, chọn `AGENTS.md` tại thư mục gốc.
+
+Khi thêm tính năng hoặc đổi vị trí mã và test, cập nhật bản đồ cùng tài liệu module trong chính pull request đó. Ghi mã FR và kết quả kiểm thử vào mô tả PR để người tiếp theo có thể tiếp tục từ đúng chỗ.
+
 ## Thanh toán VNPAY Sandbox
 
 Điền `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` do VNPAY cấp vào `.env`. Đặt `VNPAY_CALLBACK_BASE_URL` thành địa chỉ HTTPS công khai của bản test. Nếu bỏ trống biến này, Learnova dùng `APP_URL`. Đăng ký IPN URL với VNPAY bằng cách nối `/payments/vnpay/ipn` vào địa chỉ công khai.

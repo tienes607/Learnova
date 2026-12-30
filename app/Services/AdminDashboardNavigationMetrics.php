@@ -3,16 +3,19 @@
 namespace App\Services;
 
 use App\Models\CourseSubmission;
+use App\Models\Order;
+use App\Models\Payment;
 use App\Models\Payout;
 use App\Models\ReviewReport;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 class AdminDashboardNavigationMetrics
 {
-    private const KINDS = ['course', 'report', 'payout'];
+    private const KINDS = ['course', 'report', 'payout', 'payment', 'payment_wait'];
 
     /** @return array<string, int> */
     public function unreadCounts(int $userId): array
@@ -25,15 +28,13 @@ class AdminDashboardNavigationMetrics
         return $counts;
     }
 
-    public function navigationBadge(?int $userId, string $kind, ?string $payoutEnvironment = null): ?string
+    public function navigationBadge(?int $userId, string $kind): ?string
     {
         if ($userId === null) {
             return null;
         }
 
-        $count = $this->unreadQuery($userId, $kind)
-            ->when($payoutEnvironment !== null, fn (Builder $query) => $query->where('payouts.environment', $payoutEnvironment))
-            ->count();
+        $count = $this->unreadQuery($userId, $kind)->count();
 
         return $count > 0 ? (string) $count : null;
     }
@@ -77,7 +78,16 @@ class AdminDashboardNavigationMetrics
 
         $groups = [];
 
-        foreach (['course' => $submissions, 'report' => $reports, 'payout' => $payouts] as $kind => $query) {
+        foreach (self::KINDS as $kind) {
+            $query = match ($kind) {
+                'course' => $submissions,
+                'report' => $reports,
+                'payout' => $payouts,
+                'payment', 'payment_wait' => $this->withReadState($userId, $kind)
+                    ->join('orders', 'orders.id', '=', 'payments.order_id')
+                    ->select('payments.id', 'payments.created_at as occurred_at', 'payments.provider_order_id as record_id',
+                        'orders.order_number as subject', 'payments.amount'),
+            };
             $page = $query->addSelect('admin_alert_reads.read_at')->toBase()
                 ->orderByDesc('occurred_at')
                 ->orderByDesc($query->getModel()->getQualifiedKeyName())
@@ -116,6 +126,14 @@ class AdminDashboardNavigationMetrics
             ->addSelect($query->getModel()->getQualifiedKeyName());
     }
 
+    /** @return Builder<Payout> */
+    public function pendingPayouts(): Builder
+    {
+        return Payout::query()->awaitingAdminAction()
+            ->where('payouts.environment', Payment::revenueEnvironment())
+            ->when(Gate::denies('viewAny', Payout::class), fn (Builder $query): Builder => $query->whereRaw('1 = 0'));
+    }
+
     private function pendingQuery(string $kind): Builder
     {
         return match ($kind) {
@@ -124,7 +142,13 @@ class AdminDashboardNavigationMetrics
                 ->whereNull('courses.deleted_at')
                 ->where('course_submissions.status', 'pending'),
             'report' => ReviewReport::query()->where('review_reports.status', 'pending'),
-            'payout' => Payout::query()->awaitingAdminAction(),
+            'payout' => $this->pendingPayouts(),
+            'payment', 'payment_wait' => Payment::query()
+                ->where('payments.environment', Payment::revenueEnvironment())
+                ->when(Gate::denies('viewAny', Order::class), fn (Builder $query): Builder => $query->whereRaw('1 = 0'))
+                ->when($kind === 'payment_wait', fn (Builder $query): Builder => $query->overdueVnpay(),
+                    fn (Builder $query): Builder => $query->where('payments.provider', 'vnpay')
+                        ->where('payments.reconciliation_status', 'required')),
             default => abort(404),
         };
     }

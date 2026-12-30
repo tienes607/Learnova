@@ -71,7 +71,7 @@ test('paid enrollment details show the linked order and verified payment status'
         ->assertMountedActionModalSeeHtml(OrderResource::getUrl('view', ['record' => $order]));
 });
 
-test('a course filter shows each learner progress against only their granted lessons', function (): void {
+test('admin progress uses the current curriculum and retains completion for unchanged lessons', function (): void {
     $this->travelTo('2026-12-14 10:00:00');
     $course = Course::factory()->create();
     $section = Section::factory()->for($course)->create();
@@ -83,7 +83,14 @@ test('a course filter shows each learner progress against only their granted les
             ['lesson_id' => (string) $second->id, 'title' => 'Thực hành PHP'],
         ]]],
     ]]);
-    $otherRevision = CourseRevision::factory()->for($course)->create();
+    $third = Lesson::factory()->for($section)->create(['order_index' => 3]);
+    $otherRevision = CourseRevision::factory()->for($course)->create(['content_snapshot' => [
+        'sections' => [['title' => 'Cơ bản', 'lessons' => [
+            ['lesson_id' => $first->id, 'title' => 'Làm quen với PHP'],
+            ['lesson_id' => $second->id, 'title' => 'Thực hành PHP'],
+            ['lesson_id' => $third->id, 'title' => 'Bài mới bổ sung'],
+        ]]],
+    ]]);
     $course->forceFill(['status' => 'published', 'published_revision_id' => $otherRevision->id])->save();
     $enrollments = User::factory()->count(2)->create()->map(function (User $student) use ($course, $revision): Enrollment {
         $enrollment = $student->enrollments()->forceCreate(['course_id' => $course->id, 'enrolled_at' => now()]);
@@ -108,10 +115,10 @@ test('a course filter shows each learner progress against only their granted les
         ->assertSee(EnrollmentStats::getUrl($filters));
     Livewire::withQueryParams($filters)->test(EnrollmentStats::class)
         ->assertCanSeeTableRecords([$started, $new])->assertCanNotSeeTableRecords([$other])
-        ->assertTableColumnStateSet('completion', '1/2 bài · 50%', $started)
-        ->assertTableColumnStateSet('completion', '0/2 bài · 0%', $new)
+        ->assertTableColumnStateSet('completion', '2/3 bài · 67%', $started)
+        ->assertTableColumnStateSet('completion', '0/3 bài · 0%', $new)
         ->mountAction(TestAction::make('view')->table($started))
-        ->assertMountedActionModalSee(['Làm quen với PHP', 'Đã hoàn thành', 'Thực hành PHP', 'Chưa hoàn thành']);
+        ->assertMountedActionModalSee(['Làm quen với PHP', 'Đã hoàn thành', 'Thực hành PHP', 'Bài mới bổ sung', 'Chưa hoàn thành']);
 });
 
 test('a learner profile links to just their own enrollment history and progress', function (): void {

@@ -12,6 +12,7 @@ use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
 use App\Models\DemoWallet;
 use App\Models\Payout;
 use App\Models\User;
+use App\Notifications\DecisionNotification;
 use App\Notifications\PayoutConfirmationCode;
 use App\Services\InstructorPayoutAccount;
 use App\Services\InstructorRevenueSummary;
@@ -45,9 +46,9 @@ beforeEach(function (): void {
 });
 
 /** @return array<string, Model> */
-function instructorPayoutFixture(): array
+function instructorPayoutFixture(string $root = 'RevenueAllocation'): array
 {
-    $models = modelFixture('RevenueAllocation')['models'];
+    $models = modelFixture($root)['models'];
     $models['Instructor']->forceFill(['payout_account' => [
         'bank_name' => 'Ngân hàng kiểm thử',
         'account_number' => '00123456789',
@@ -76,6 +77,78 @@ function instructorPayoutReceipt(): UploadedFile
         base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV4sAAAAASUVORK5CYII=', true),
     );
 }
+
+/** @return array<string, Model> */
+function disputedPaidSaleFixture(): array
+{
+    $fixture = instructorPayoutFixture('FinancialAdjustment');
+    $admin = $fixture['Admin'];
+    $service = app(ManageInstructorPayouts::class);
+    $paid = $service->create($admin, $fixture['Instructor'], instructorPayoutData('4'));
+    $paid->forceFill([
+        'status' => 'succeeded', 'approved_at' => now(), 'confirmed_at' => now(),
+        'confirmed_by' => $admin->id, 'paid_at' => now(), 'external_reference' => 'PAID-4',
+        'evidence_key' => 'proof/paid', 'evidence_hash' => str_repeat('e', 64),
+    ])->saveOrFail();
+    app(ManageRevenueDisputes::class)->change($admin, $fixture['RevenueAllocation'], true, 'Cần kiểm tra lại khoản đã chi');
+    $fixture['FinancialAdjustment']->forceFill(['kind' => 'manual', 'instructor_delta' => -2, 'basis_delta' => -2])->saveOrFail();
+
+    return $fixture;
+}
+
+/** @return array<string, Model> */
+function additionalInstructorSale(User $instructor): array
+{
+    $sale = modelFixture('RevenueAllocation')['models'];
+    foreach (['Course', 'Order', 'RevenueAllocation'] as $model) {
+        $sale[$model]->forceFill(['instructor_id' => $instructor->id])->saveOrFail();
+    }
+
+    return $sale;
+}
+
+test('an admin can block and unblock payouts with a reason without locking the instructor or releasing reservations', function (): void {
+    $models = instructorPayoutFixture();
+    $admin = $models['Admin'];
+    $instructor = $models['Instructor'];
+    $payouts = app(ManageInstructorPayouts::class);
+    $payout = $payouts->create($admin, $instructor, instructorPayoutData());
+    $page = Livewire::actingAs($admin)->test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->assertActionHidden('unblock_payouts')
+        ->callAction('block_payouts', ['reason' => '   '])->assertHasActionErrors(['reason' => 'required']);
+    expect($instructor->refresh()->payouts_blocked)->toBeFalse();
+    $page->unmountAction()->callAction('block_payouts', ['reason' => '  Kiểm tra ngân hàng  '])
+        ->assertNotified('Đã chặn chi trả.')->assertActionHidden('create_payout')
+        ->assertSeeText('Đang hạn chế chi trả')->assertSeeText('Kiểm tra ngân hàng')
+        ->assertActionVisible('unblock_payouts');
+    expect($instructor->refresh()->status)->toBe('active')->and($instructor->payouts_blocked)->toBeTrue();
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor)['pending_payout'])->toBe('2');
+    expect(fn () => $payouts->startBankTransfer($admin, $payout))->toThrow(DomainException::class, 'hạn chế chi trả');
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'user.payouts_blocked', 'actor_id' => $admin->id, 'subject_user_id' => $instructor->id, 'reason' => 'Kiểm tra ngân hàng',
+    ]);
+
+    $page->callAction('unblock_payouts', ['reason' => 'Đã đối chiếu'])->assertActionVisible('create_payout')
+        ->assertDontSeeText('Kiểm tra ngân hàng');
+    expect($instructor->refresh()->payouts_blocked)->toBeFalse()->and($payout->refresh()->status)->toBe('requested');
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'user.payouts_unblocked', 'actor_id' => $admin->id, 'subject_user_id' => $instructor->id, 'reason' => 'Đã đối chiếu',
+    ]);
+});
+
+test('payout restrictions recheck the admin, instructor and intended state under lock', function (): void {
+    $accounts = app(UserAccountGovernance::class);
+    $admin = User::factory()->admin()->create();
+    $instructor = User::factory()->instructor()->create();
+    expect(fn () => $accounts->setPayoutRestriction($admin, $instructor, true, '   '))->toThrow(InvalidArgumentException::class);
+    expect(fn () => $accounts->setPayoutRestriction($admin, User::factory()->create(), true, 'Kiểm tra'))->toThrow(AuthorizationException::class);
+    $accounts->setPayoutRestriction($admin, $instructor, true, 'Kiểm tra');
+    expect(fn () => $accounts->setPayoutRestriction($admin, $instructor, true, 'Lặp'))->toThrow(InvalidArgumentException::class);
+    User::query()->whereKey($admin->id)->update(['status' => 'locked']);
+    expect(fn () => $accounts->setPayoutRestriction($admin, $instructor, false, 'Mở lại'))->toThrow(AuthorizationException::class);
+    expect($instructor->refresh()->payouts_blocked)->toBeTrue();
+    $this->assertDatabaseMissing('audit_logs', ['subject_user_id' => $instructor->id, 'reason' => 'Lặp']);
+});
 
 test('admins can customize the balance table and inspect registered payout accounts', function (): void {
     $fixture = instructorPayoutFixture();
@@ -567,10 +640,7 @@ test('only admins can hold and release an allocation and an open transfer cannot
     expect(fn () => $service->create($admin, $instructor, instructorPayoutData('1')))->toThrow(DomainException::class)
         ->and(fn () => $service->confirm($admin, $payout, 'HOLD', instructorPayoutReceipt(), $code))->toThrow(DomainException::class, 'đủ điều kiện');
 
-    $second = instructorPayoutFixture();
-    foreach (['Course', 'Order', 'RevenueAllocation'] as $model) {
-        $second[$model]->forceFill(['instructor_id' => $instructor->id])->saveOrFail();
-    }
+    additionalInstructorSale($instructor);
     expect($summary->calculate($instructor)['available'])->toBe('4');
 
     $page->callAction(TestAction::make('resolveDispute')->table($allocation), ['reason' => 'Đã kiểm tra'])
@@ -578,6 +648,60 @@ test('only admins can hold and release an allocation and an open transfer cannot
     expect($summary->calculate($instructor)['available'])->toBe('6');
     $this->assertDatabaseHas('audit_logs', ['allocation_id' => $allocation->id, 'actor_id' => $admin->id, 'action' => 'revenue.disputed']);
     $this->assertDatabaseHas('audit_logs', ['allocation_id' => $allocation->id, 'reason' => 'Đã kiểm tra', 'action' => 'revenue.dispute_resolved']);
+});
+
+test('instructor history shows a negative balance after an adjustment but never negative availability', function (): void {
+    config(['course-basic.enabled' => true]);
+    $fixture = disputedPaidSaleFixture();
+
+    $this->actingAs($fixture['Instructor'])->get(route('instructor.payouts.index'))
+        ->assertOk()
+        ->assertSeeText('-2 ₫')
+        ->assertViewHas('overview', fn (array $data): bool => $data['remaining'] === '-2 ₫' && $data['available'] === '0 ₫');
+});
+
+test('a reduction on a disputed paid sale caps new reservations and is rechecked before confirmation', function (): void {
+    $fixture = disputedPaidSaleFixture();
+    $admin = $fixture['Admin'];
+    $instructor = $fixture['Instructor'];
+    $service = app(ManageInstructorPayouts::class);
+    $summary = app(InstructorRevenueSummary::class);
+    additionalInstructorSale($instructor);
+
+    expect($summary->calculate($instructor))->toMatchArray(['earned' => '6', 'paid' => '4', 'available' => '2']);
+    expect(fn () => $service->create($admin, $instructor, instructorPayoutData('3')))
+        ->toThrow(DomainException::class, 'vượt số dư khả dụng');
+    $this->assertDatabaseMissing('payouts', ['instructor_id' => $instructor->id, 'status' => 'requested']);
+
+    $reserved = $service->create($admin, $instructor, instructorPayoutData('2'));
+    expect($summary->withPayoutStatus(User::query())->findOrFail($instructor->id)->payout_status)->toBe('awaiting_balance');
+    expect($summary->calculate($instructor))->toMatchArray(['available' => '0', 'pending_payout' => '2']);
+    $service->startBankTransfer($admin, $reserved);
+    Notification::fake();
+    $service->sendConfirmationCode($admin, $reserved);
+    $code = Notification::sent($admin, PayoutConfirmationCode::class)->sole()->code;
+    $fixture['FinancialAdjustment']->forceFill(['instructor_delta' => -3, 'basis_delta' => -3])->saveOrFail();
+
+    expect(fn () => $service->confirm($admin, $reserved, 'OVER-LIMIT', instructorPayoutReceipt(), $code))
+        ->toThrow(DomainException::class, 'đủ điều kiện');
+    $this->assertDatabaseHas('payouts', ['id' => $reserved->id, 'status' => 'processing', 'paid_at' => null]);
+});
+
+test('immature revenue cannot cover a shortfall in eligible funds when starting a reserved transfer', function (): void {
+    $fixture = disputedPaidSaleFixture();
+    $admin = $fixture['Admin'];
+    $instructor = $fixture['Instructor'];
+    $service = app(ManageInstructorPayouts::class);
+    additionalInstructorSale($instructor);
+    $immature = additionalInstructorSale($instructor);
+    $immature['RevenueAllocation']->forceFill(['eligible_at' => now()->addDay()])->saveOrFail();
+    $payout = $service->create($admin, $instructor, instructorPayoutData('4'));
+
+    app(ManageRevenueDisputes::class)->change($admin, $fixture['RevenueAllocation'], false, 'Đã đối soát');
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor))
+        ->toMatchArray(['remaining' => '6', 'pending_payout' => '4', 'available' => '0']);
+    expect(fn () => $service->startBankTransfer($admin, $payout))->toThrow(DomainException::class, 'đủ điều kiện');
+    expect($payout->refresh()->status)->toBe('requested');
 });
 
 test('an open transfer cannot be confirmed after the original payment amount changes', function (): void {
@@ -595,6 +719,23 @@ test('an open transfer cannot be confirmed after the original payment amount cha
         ->toThrow(DomainException::class, 'đủ điều kiện');
     $this->assertDatabaseHas('payouts', ['id' => $payout->id, 'status' => 'processing', 'paid_at' => null]);
     $this->assertDatabaseMissing('audit_logs', ['payout_id' => $payout->id, 'action' => 'payout.confirmed']);
+});
+
+test('an assigned admin can finish a bank transfer and the instructor is notified once', function (): void {
+    Notification::fake();
+    $fixture = instructorPayoutFixture();
+    $owner = $fixture['Admin'];
+    $next = User::factory()->admin()->create();
+    $service = app(ManageInstructorPayouts::class);
+    $payout = $service->create($owner, $fixture['Instructor'], instructorPayoutData());
+    $service->startBankTransfer($owner, $payout);
+    $owner->forceFill(['status' => 'locked'])->saveOrFail();
+    $service->takeOver($next, $payout, 'Bàn giao hồ sơ');
+    $service->sendConfirmationCode($next, $payout->refresh());
+    $notice = Notification::sent($next, PayoutConfirmationCode::class)->sole();
+    $service->confirm($next, $payout, 'BANK-HANDOVER', instructorPayoutReceipt(), $notice->code);
+    expect($payout->refresh()->confirmed_by)->toBe($next->id)->and($payout->created_by)->toBe($owner->id);
+    Notification::assertSentToTimes($fixture['Instructor'], DecisionNotification::class, 1);
 });
 
 test('the creator confirms a transfer with an emailed code and receipt and the ledger records it once', function (): void {

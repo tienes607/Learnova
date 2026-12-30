@@ -1,5 +1,6 @@
 <?php
 
+use App\Filament\Pages\VnpayPayments;
 use App\Services\AdminDashboardNavigationMetrics;
 use Livewire\Volt\Component;
 use Livewire\WithoutUrlPagination;
@@ -55,6 +56,8 @@ new class extends Component {
                 'course' => ['Khóa học chờ duyệt', 'heroicon-o-book-open', 'filament.admin.resources.courses.view'],
                 'report' => ['Báo cáo đánh giá', 'heroicon-o-flag', 'filament.admin.resources.review-reports.view'],
                 'payout' => ['Yêu cầu chi trả', 'heroicon-o-banknotes', 'filament.admin.resources.revenue.payouts.view'],
+                'payment' => ['VNPAY cần đối soát', 'heroicon-o-credit-card', null],
+                'payment_wait' => ['VNPAY chờ quá 24 giờ', 'heroicon-o-clock', null],
             };
         @endphp
         <details
@@ -77,9 +80,12 @@ new class extends Component {
                 @foreach ($group as $alert)
                     @php
                         $sentAt = \Carbon\CarbonImmutable::parse($alert->occurred_at, 'UTC')->setTimezone('Asia/Ho_Chi_Minh');
+                        $url = $routeName === null
+                            ? VnpayPayments::getUrl(['transaction' => $alert->record_id])
+                            : route($routeName, $alert->record_id);
                     @endphp
                     <div class="admin-alert-row" wire:key="alert-{{ $kind }}-{{ $alert->id }}">
-                        <x-filament::dropdown.list.item tag="a" :href="route($routeName, $alert->record_id)">
+                        <x-filament::dropdown.list.item tag="a" :href="$url">
                             @switch($kind)
                                 @case('course')
                                     <strong class="block">{{ $alert->subject }}</strong>
@@ -93,9 +99,14 @@ new class extends Component {
                                     <strong class="block">Chi trả {{ number_format((float) $alert->amount, 0, ',', '.') }} ₫ cho {{ $alert->detail }}</strong>
                                     <span>Lệnh {{ $alert->subject }} {{ $alert->status === 'requested' ? 'đang chờ xử lý.' : 'cần đối soát. Không chuyển tiền lần nữa.' }}</span>
                                     @break
+                                @case('payment')
+                                @case('payment_wait')
+                                    <strong class="block">Đơn {{ $alert->subject }} · {{ \App\Models\Course::formatVnd($alert->amount) }}</strong>
+                                    <span>{{ $kind === 'payment' ? 'Đối chiếu kết quả thanh toán và quyền học.' : 'Chưa có kết quả cuối cùng. Kiểm tra lại với VNPAY.' }}</span>
+                                    @break
                             @endswitch
                             <time datetime="{{ $sentAt->toIso8601String() }}" class="mt-1 block text-xs font-normal text-gray-500 tabular-nums dark:text-gray-400">
-                                Gửi lúc {{ $sentAt->format('H:i · d/m/Y') }}
+                                {{ $routeName === null ? 'Giao dịch tạo lúc' : 'Gửi lúc' }} {{ $sentAt->format('H:i · d/m/Y') }}
                             </time>
                         </x-filament::dropdown.list.item>
                         <div class="flex justify-end px-4 pb-2">

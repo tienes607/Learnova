@@ -8,6 +8,7 @@ use Filament\Tables\Table;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\TableWidget;
 use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\On;
 
 abstract class CashFlowHistoryTableWidget extends TableWidget
 {
@@ -36,6 +37,13 @@ abstract class CashFlowHistoryTableWidget extends TableWidget
     public function mount(): void
     {
         abort_unless(static::canView(), 403);
+    }
+
+    #[On('revenue-adjusted')]
+    public function refreshAdjustments(): void
+    {
+        abort_unless(static::canView(), 403);
+        $this->flushCachedTableRecords();
     }
 
     public function updatedPageFilters(): void

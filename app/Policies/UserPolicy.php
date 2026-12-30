@@ -31,6 +31,18 @@ class UserPolicy
         return $this->update($user, $model) && $user->hasPermission('users.change-role');
     }
 
+    public function managePayoutRestriction(User $user, User $instructor): bool
+    {
+        return $instructor->role === 'instructor' && ! $instructor->trashed() && $user->hasPermission('payouts.manage');
+    }
+
+    public function viewStatement(User $user, User $instructor): bool
+    {
+        return $instructor->role === 'instructor' && ! $instructor->trashed()
+            && (($user->role === 'admin' && $user->hasPermission('payouts.manage'))
+                || ($user->is($instructor) && $user->hasPermission('payouts.view-own')));
+    }
+
     public function delete(User $user, User $model): bool
     {
         return $user->hasPermission('users.manage') && $user->id !== $model->id;

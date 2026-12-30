@@ -1,10 +1,12 @@
 <?php
 
+use App\Filament\Pages\VnpayPayments;
 use App\Filament\Widgets\AlertsGovernanceWidget;
 use App\Models\User;
 use App\Services\AdminDashboardNavigationMetrics;
 use Filament\Support\Colors\Color;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../Support/ModelFixture.php';
@@ -88,11 +90,40 @@ test('pending alerts are grouped by type with the latest first and show the loca
 test('a bank transfer in progress remains visible with a duplicate transfer warning', function (): void {
     $payout = modelFixture('Payout')['root'];
     $payout->forceFill(['status' => 'processing', 'approved_at' => now()])->saveOrFail();
+    $other = modelFixture('Payout')['root'];
+    $other->forceFill(['environment' => 'production'])->saveOrFail();
 
     Livewire::actingAs(User::factory()->admin()->create())->test('admin-alert-list')
+        ->assertDontSeeText($other->payout_number)
         ->assertSeeText($payout->payout_number)->assertSeeText('Không chuyển tiền lần nữa.');
     Livewire::test(AlertsGovernanceWidget::class)
+        ->assertDontSeeText($other->payout_number)
         ->assertSeeText($payout->payout_number)->assertSeeText('Cần đối soát, không chuyển lại');
+    DB::table('role_permissions')->where('role', 'admin')->where('permission', 'payouts.manage')->delete();
+    Livewire::test('admin-alert-list')->assertDontSeeText($payout->payout_number);
+    Livewire::test(AlertsGovernanceWidget::class)->assertDontSeeText($payout->payout_number);
+});
+
+test('only admins with order access see VNPAY alerts for the current environment and can mark them read', function (): void {
+    $admin = User::factory()->admin()->create();
+    $required = modelFixture('Payment')['root'];
+    $required->forceFill(['reconciliation_status' => 'required'])->saveOrFail();
+    $other = modelFixture('Payment')['root'];
+    $other->forceFill(['reconciliation_status' => 'required', 'environment' => 'production'])->saveOrFail();
+
+    Livewire::actingAs($admin)->test('admin-alert-list')
+        ->assertSeeText('VNPAY cần đối soát')->assertSeeText($required->order->order_number)
+        ->assertSeeHtml('href="'.VnpayPayments::getUrl(['transaction' => $required->provider_order_id]).'"')
+        ->assertDontSeeText($other->order->order_number)
+        ->call('markAllRead')->assertSeeText('Đã đọc');
+    $this->assertDatabaseHas('admin_alert_reads', ['kind' => 'payment', 'user_id' => $admin->id, 'alert_id' => $required->id]);
+    $this->assertDatabaseMissing('admin_alert_reads', ['kind' => 'payment', 'alert_id' => $other->id]);
+
+    DB::table('role_permissions')->where('role', 'admin')->where('permission', 'orders.manage')->delete();
+    $restricted = User::factory()->admin()->create();
+    Livewire::actingAs($restricted)->test('admin-alert-list')
+        ->assertDontSeeText($required->order->order_number)->call('markRead', 'payment', $required->id);
+    $this->assertDatabaseMissing('admin_alert_reads', ['user_id' => $restricted->id]);
 });
 
 test('each group keeps its full count and other groups stay visible when paging', function () {
@@ -165,14 +196,14 @@ test('marking all alerts as read includes every group and page and leaves later 
         ->call('markAllRead');
 
     $metrics = app(AdminDashboardNavigationMetrics::class);
-    expect($metrics->unreadCounts($admin->id))->toBe(['course' => 0, 'report' => 0, 'payout' => 0])
-        ->and($metrics->unreadCounts($otherAdmin->id))->toBe(['course' => 1, 'report' => 11, 'payout' => 1]);
+    expect($metrics->unreadCounts($admin->id))->toBe(['course' => 0, 'report' => 0, 'payout' => 0, 'payment' => 0, 'payment_wait' => 0])
+        ->and($metrics->unreadCounts($otherAdmin->id))->toBe(['course' => 1, 'report' => 11, 'payout' => 1, 'payment' => 0, 'payment_wait' => 0]);
     $document = new DOMDocument;
     $document->loadHTML($this->actingAs($admin)->get('/admin/courses')->assertOk()->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
     expect((new DOMXPath($document))->query('//*[contains(concat(" ", @class, " "), " fi-color-notification ")]')->length)->toBe(0);
 
     modelFixture('CourseSubmission');
-    expect($metrics->unreadCounts($admin->id))->toBe(['course' => 1, 'report' => 0, 'payout' => 0]);
+    expect($metrics->unreadCounts($admin->id))->toBe(['course' => 1, 'report' => 0, 'payout' => 0, 'payment' => 0, 'payment_wait' => 0]);
 });
 
 test('only existing pending alerts can acquire a read receipt', function () {

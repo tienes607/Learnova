@@ -45,6 +45,7 @@ class CourseManagementActions
         return view('filament.components.course-submission-preview', [
             'version' => $revision->version_no,
             'revision' => $revision,
+            'comparison' => CourseRevisionComparison::forSubmission($livewire->previewSubmission),
             'sections' => CourseCurriculumPreview::sections($revision->content_snapshot),
         ]);
     }

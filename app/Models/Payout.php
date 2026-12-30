@@ -61,6 +61,16 @@ class Payout extends Model
         return $this->belongsTo(User::class, 'instructor_id', 'id')->withTrashed();
     }
 
+    public function handlerId(): int
+    {
+        return $this->assigned_admin_id ?? $this->created_by;
+    }
+
+    public function assignedAdmin(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_admin_id')->withTrashed();
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by', 'id');
@@ -79,6 +89,11 @@ class Payout extends Model
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class, 'payout_id', 'id');
+    }
+
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(PaymentNotification::class, 'payout_id', 'id');
     }
 
     /** @return array<int|string, string> */
@@ -106,7 +121,11 @@ class Payout extends Model
             ->whereIn('payouts.status', ['requested', 'unknown'])
             ->orWhere(fn (Builder $bank): Builder => $bank
                 ->where('payouts.status', 'processing')
-                ->where('payouts.method', self::MANUAL_BANK_TRANSFER)));
+                ->where('payouts.method', self::MANUAL_BANK_TRANSFER))
+            ->orWhere(fn (Builder $vnpay): Builder => $vnpay
+                ->where('payouts.status', 'processing')
+                ->where('payouts.method', self::VNPAY_SANDBOX)
+                ->where('payouts.approved_at', '<', now()->subHours(Payment::VNPAY_RETRY_HOURS))));
     }
 
     public function isOpen(): bool

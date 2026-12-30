@@ -259,6 +259,8 @@ test('a valid IPN pays the order and grants access and revenue only once', funct
         'provider_transaction_id' => (string) $payload['vnp_TransactionNo'],
         'verification_source' => 'ipn',
     ]);
+    expect($payment->auditLogs()->where('action', 'enrollment.paid_granted')->count())->toBe(1)
+        ->and($payment->auditLogs()->where('action', 'payment.settled')->count())->toBe(1);
     $this->assertDatabaseHas('enrollment_grants', [
         'payment_id' => $payment->id, 'source' => 'paid', 'granted_revision_id' => $order->purchased_revision_id,
     ]);

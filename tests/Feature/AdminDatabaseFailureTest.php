@@ -244,6 +244,9 @@ test('an account deleted while the unlock confirmation is open stays locked', fu
     $account->delete();
 
     $view->callMountedAction()->assertNotified('Lỗi: Tài khoản không tồn tại.');
+    if ($role === 'instructor') {
+        $view->assertSchemaComponentStateSet('total_revenue', '—', 'infolist');
+    }
 
     $this->assertSoftDeleted($account);
     $this->assertDatabaseHas('users', ['id' => $account->id, 'status' => 'locked']);

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Support\AdjustmentActions;
 use App\Filament\Support\CashFlowHistoryFilters;
 use App\Models\Payment;
 use App\Models\Payout;
@@ -37,6 +38,9 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
                 ->when($this->courseId(), fn (Builder $query, int $courseId): Builder => $query->whereHas(
                     'payment.order', fn (Builder $orders): Builder => $orders->where('course_id', $courseId),
                 ))
+                ->withExists(['adjustments as fee_confirmed' => fn (Builder $query): Builder => $query
+                    ->where('kind', 'gateway_fee_confirmation')
+                    ->whereDoesntHave('reversal', fn (Builder $reversal): Builder => $reversal->where('effective_at', '<=', now()))])
                 ->withSum(['payoutItems as pending_amount' => $this->payoutItemsWithStatuses(Payout::OPEN_STATUSES)], 'amount')
                 ->withSum(['payoutItems as paid_amount' => $this->payoutItemsWithStatuses(['succeeded'])], 'amount')
                 ->with([
@@ -117,7 +121,7 @@ class RevenueAllocationsHistoryTableWidget extends CashFlowHistoryTableWidget
                     ->dateTime('d/m/Y H:i', CashFlowHistoryFilters::TIMEZONE)
                     ->sortable(),
             ])
-            ->recordActions($instructorId === null ? [$this->disputeAction(true), $this->disputeAction(false)] : [])
+            ->recordActions($instructorId === null ? [$this->disputeAction(true), $this->disputeAction(false), AdjustmentActions::make('manual'), AdjustmentActions::make('gateway_fee_confirmation')] : [])
             ->filters([
                 SelectFilter::make('payout_amount')
                     ->label('Tình hình chi trả')

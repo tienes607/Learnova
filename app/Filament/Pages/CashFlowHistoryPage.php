@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\CashFlowHistoryFilters;
+use App\Filament\Support\ExportInstructorStatementAction;
 use App\Filament\Support\HasQuickReportPeriods;
 use App\Filament\Widgets\FinancialAdjustmentsHistoryTableWidget;
 use App\Filament\Widgets\PayoutHistoryTableWidget;
@@ -39,6 +40,13 @@ abstract class CashFlowHistoryPage extends Dashboard
 
         return $user instanceof User && $user->role === static::$historyRole
             && $user->hasPermission(static::$historyRole === 'admin' ? 'payouts.manage' : 'payouts.view-own');
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            ExportInstructorStatementAction::make(static::$historyRole === 'instructor' ? auth()->user() : null),
+        ];
     }
 
     public function filtersForm(Schema $schema): Schema

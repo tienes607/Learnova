@@ -21,8 +21,9 @@ class ReviewPolicy
         return Enrollment::query()
             ->where('user_id', $user->getKey())
             ->where('course_id', $course->getKey())
+            ->whereNotNull('started_at')
             ->whereHas('grant', fn (Builder $grant): Builder => $grant
-                ->where('source', 'paid')
+                ->whereIn('source', ['free', 'paid'])
                 ->whereNull('revoked_at'))
             ->whereDoesntHave('review', fn (Builder $review): Builder => $review->withTrashed())
             ->exists();
@@ -31,6 +32,7 @@ class ReviewPolicy
     public function updateOwn(User $user, Review $review): bool
     {
         if (! $user->isActive() || $user->trashed() || $review->trashed()
+            || $review->enrollment->started_at === null
             || $review->enrollment->user_id !== $user->getKey()
             || ! $review->enrollment->course?->isPubliclyAvailable()) {
             return false;
@@ -38,7 +40,7 @@ class ReviewPolicy
 
         return EnrollmentGrant::query()
             ->where('enrollment_id', $review->enrollment_id)
-            ->where('source', 'paid')
+            ->whereIn('source', ['free', 'paid'])
             ->whereNull('revoked_at')
             ->exists();
     }

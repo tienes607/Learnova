@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Query\JoinClause;
 
 class FinancialAdjustment extends Model
 {
@@ -39,6 +41,23 @@ class FinancialAdjustment extends Model
     {
         return $query->whereIn('financial_adjustments.kind', ['manual', 'reversal'])
             ->whereHas('allocation.payment', fn (Builder $payments): Builder => $payments->verifiedSettlement());
+    }
+
+    /** @return Builder<FinancialAdjustment> */
+    public static function totalsByAllocation(CarbonInterface $until): Builder
+    {
+        $cutoff = $until->format('Y-m-d H:i:s.u');
+
+        return static::query()
+            ->leftJoin('financial_adjustments as reversal', fn (JoinClause $join): JoinClause => $join
+                ->on('reversal.reverses_id', '=', 'financial_adjustments.id')
+                ->where('reversal.effective_at', '<=', $cutoff))
+            ->where('financial_adjustments.effective_at', '<=', $cutoff)
+            ->select('financial_adjustments.allocation_id')
+            ->selectRaw('SUM(financial_adjustments.instructor_delta) AS instructor_delta, SUM(financial_adjustments.platform_delta) AS platform_delta')
+            ->selectRaw('SUM(financial_adjustments.gateway_fee_delta) AS fee_delta')
+            ->selectRaw("MAX(financial_adjustments.kind = 'gateway_fee_confirmation' AND reversal.id IS NULL) AS fee_confirmed")
+            ->groupBy('financial_adjustments.allocation_id');
     }
 
     public function allocation(): BelongsTo

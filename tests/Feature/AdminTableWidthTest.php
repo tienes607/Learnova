@@ -1,6 +1,7 @@
 <?php
 
 use App\Filament\Pages\CashFlowHistory;
+use App\Filament\Pages\ReconciliationCenter;
 use App\Filament\Pages\VnpayPayments;
 use App\Filament\Resources\Courses\Pages\ListCourses;
 use App\Filament\Resources\Instructors\Pages\ListInstructors;
@@ -33,6 +34,7 @@ test('admins can switch a management table between its original and alternate wi
     'violation reports' => [ListReviewReports::class, true],
     'orders' => [ListOrders::class, true],
     'VNPAY payments' => [VnpayPayments::class, true],
+    'reconciliation center' => [ReconciliationCenter::class, true],
     'instructor balances' => [ListInstructorBalances::class, true],
     'payout history' => [ListPayouts::class, true],
     'revenue history' => [CashFlowHistory::class, true],

@@ -16,6 +16,28 @@ beforeEach(function (): void {
     $this->travelTo(Carbon::parse('2050-03-01 01:00:00'));
 });
 
+test('the live preview compares both fee rules with the active version without publishing the draft', function (): void {
+    $admin = User::factory()->admin()->create();
+    $page = Livewire::actingAs($admin)->test(CreateRevenuePolicy::class)
+        ->fillForm(['instructor_share_pct' => 70, 'gateway_fee_pct' => 2, 'fee_rule' => RevenuePolicy::SHARED_FEE])
+        ->assertSeeText('Chưa có chính sách đang hiệu lực để so sánh.')
+        ->assertSeeText(['490.000 ₫', '343.000 ₫', '147.000 ₫', '10.000 ₫']);
+    expect(RevenuePolicy::count())->toBe(0);
+    $page->fillForm(['waiting_period_days' => 7, 'effective_from' => '2050-03-01 07:00'])
+        ->call('create')->assertHasNoFormErrors();
+    expect(RevenuePolicy::sole()->fee_rule)->toBe(RevenuePolicy::SHARED_FEE);
+
+    Livewire::test(CreateRevenuePolicy::class)
+        ->fillForm(['instructor_share_pct' => 70, 'gateway_fee_pct' => 2, 'fee_rule' => RevenuePolicy::PLATFORM_FEE])
+        ->assertSeeText(['Hiện tại · v1', '343.000 ₫', '350.000 ₫', '147.000 ₫', '140.000 ₫'])
+        ->set('data.sample_amount', '5001')->set('data.instructor_share_pct', '50')
+        ->assertSeeText('2.501 ₫')
+        ->set('data.instructor_share_pct', '100')->assertSeeText('Khoản thiếu là 100 ₫.')
+        ->set('data.sample_amount', '0')->assertSeeText('Nhập số tiền nguyên dương')->assertDontSeeText('Khoản thiếu')
+        ->set('data.sample_amount', '5001')->set('data.gateway_fee_pct', 101)->assertSeeText('Nhập tỷ lệ giảng viên và phí cổng');
+    expect(RevenuePolicy::sole()->effective_to)->toBeNull();
+});
+
 test('an admin can publish and view a revenue policy using Vietnam time', function (): void {
     $admin = User::factory()->admin()->create();
     $this->actingAs($admin);
@@ -33,6 +55,7 @@ test('an admin can publish and view a revenue policy using Vietnam time', functi
 
     $policy = RevenuePolicy::query()->latest('version')->firstOrFail();
 
+    expect($policy->auditLogs()->sole()->action)->toBe('policy.published');
     $this->assertDatabaseHas('revenue_policies', [
         'id' => $policy->id,
         'instructor_rate' => '0.731251',

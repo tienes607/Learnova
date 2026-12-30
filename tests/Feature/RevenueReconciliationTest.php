@@ -175,6 +175,8 @@ test('only an admin can settle a verified late purchase once using the purchased
         ->and(fn () => $purchases->recordExternalRefund($admin, $payment, 'RF-123'))->toThrow(DomainException::class)
         ->and($order->fresh()->settled_payment_id)->toBe($payment->id)
         ->and($order->fresh()->paid_at->equalTo($payment->succeeded_at))->toBeTrue()
+        ->and($payment->auditLogs()->where('action', 'payment.settled')->sole()->actor_id)->toBe($admin->id)
+        ->and($payment->auditLogs()->where('action', 'enrollment.paid_granted')->sole()->actor_id)->toBe($admin->id)
         ->and($payment->grant()->sole()->granted_at->equalTo(now()))->toBeTrue()
         ->and($payment->grant()->sole()->granted_revision_id)->toBe($order->purchased_revision_id)
         ->and($payment->allocation()->sole()->policy_id)->toBe($policy->id);

@@ -21,6 +21,8 @@ class Payment extends Model
 
     public const EXTERNAL_REFUND_OUTCOMES = [self::EXTERNAL_REFUND, self::DUPLICATE_EXTERNAL_REFUND];
 
+    public const VNPAY_RETRY_HOURS = 24;
+
     protected $guarded = ['*'];
 
     protected $hidden = ['pay_url'];
@@ -39,6 +41,23 @@ class Payment extends Model
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];
+    }
+
+    /** @param Builder<Payment> $query */
+    public function scopeAwaitingVnpayResult(Builder $query): Builder
+    {
+        return $query->where('payments.provider', 'vnpay')
+            ->whereIn('payments.status', ['pending', 'processing', 'unknown'])
+            ->whereNotNull('payments.pay_url')
+            ->where('payments.reconciliation_status', '!=', 'resolved');
+    }
+
+    /** @param Builder<Payment> $query */
+    public function scopeOverdueVnpay(Builder $query): Builder
+    {
+        return $query->awaitingVnpayResult()
+            ->where('payments.reconciliation_status', 'none')
+            ->where('payments.created_at', '<', now()->subHours(self::VNPAY_RETRY_HOURS));
     }
 
     /** @param Builder<Payment> $query */
