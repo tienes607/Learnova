@@ -49,7 +49,7 @@ class VnpayCheckout
                 $payment->forceFill([
                     'order_id' => $order->getKey(),
                     'provider' => 'vnpay',
-                    'environment' => VnpayGateway::ENVIRONMENT,
+                    'environment' => Payment::revenueEnvironment(),
                     'merchant_account' => $this->gateway->merchantAccount(),
                     'request_id' => (string) Str::uuid(),
                     'provider_order_id' => (string) Str::ulid(),
@@ -119,7 +119,7 @@ class VnpayCheckout
     private function canContinueAttempt(Payment $payment): bool
     {
         return $payment->provider === 'vnpay'
-            && $payment->environment === VnpayGateway::ENVIRONMENT
+            && $payment->environment === Payment::revenueEnvironment()
             && $payment->merchant_account === $this->gateway->merchantAccount()
             && in_array($payment->status, ['pending', 'processing', 'unknown'], true)
             && $payment->verified_at === null

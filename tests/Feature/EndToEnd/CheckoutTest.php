@@ -162,7 +162,7 @@ test('a failed attempt stays in admin history after the student retries successf
 
     $this->getJson(route('payments.vnpay.ipn', $failure))->assertJsonPath('RspCode', '00');
     $this->get(route('orders.index'))->assertSee('Thanh toán thất bại.');
-    $this->get(route('orders.payment.show', $order->order_number))->assertSee('Thanh toán bằng VNPAY');
+    $this->get(route('orders.payment.show', $order->order_number))->assertSee('Bạn đã hủy giao dịch tại VNPAY')->assertSee('Thử lại với VNPAY');
     $this->travel(1)->minute();
     $this->post(route('orders.payment.vnpay', $order->order_number))->assertStatus(303);
     $retry = $order->payments()->whereKeyNot($first->id)->sole();

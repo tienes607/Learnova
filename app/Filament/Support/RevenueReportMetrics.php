@@ -42,7 +42,7 @@ class RevenueReportMetrics
         ];
     }
 
-    /** @return array{sales: string, previous_sales: string, previous_start: Carbon, previous_end: Carbon, platform: ?string, incomplete: int, orders: int, started: int, paid: int, abandoned: int} */
+    /** @return array{sales: string, previous_sales: string, previous_start: Carbon, previous_end: Carbon, platform: ?string, incomplete: int, orders: int, started: int, paid: int, granted: int, abandoned: int} */
     public function performance(Carbon $start, Carbon $end): array
     {
         $days = (int) $start->copy()->startOfDay()->diffInDays($end->copy()->startOfDay()) + 1;
@@ -59,6 +59,20 @@ class RevenueReportMetrics
                 + COALESCE(deltas.platform_delta, 0) - COALESCE(deltas.fee_delta, 0)) AS platform')
             ->first();
 
+        return [
+            'sales' => (string) BigInteger::of($sales->total ?? 0),
+            'previous_sales' => (string) BigInteger::of($previous),
+            'previous_start' => $previousStart,
+            'previous_end' => $previousEnd,
+            'platform' => $sales->incomplete ? null : (string) BigInteger::of($sales->platform ?? 0),
+            'incomplete' => (int) $sales->incomplete,
+            ...$this->checkoutFunnel($start, $end),
+        ];
+    }
+
+    /** @return array{orders: int, started: int, paid: int, granted: int, abandoned: int} */
+    public function checkoutFunnel(Carbon $start, Carbon $end): array
+    {
         $attempts = fn (Builder $payments): Builder => $payments->where('provider', 'vnpay')
             ->where('environment', Payment::revenueEnvironment());
         $orders = Order::query()->select('orders.id', 'status', 'expires_at')
@@ -67,22 +81,18 @@ class RevenueReportMetrics
             ->withExists([
                 'payments as started' => $attempts,
                 'settledPayment as paid' => fn (Builder $payments): Builder => $payments->verifiedSettlement(),
+                'settledPayment as granted' => fn (Builder $payments): Builder => $payments->has('grant'),
             ]);
         $funnel = DB::query()->fromSub($orders, 'cohort')
-            ->selectRaw('COUNT(*) AS orders, SUM(started) AS started, SUM(paid) AS paid')
+            ->selectRaw('COUNT(*) AS orders, SUM(started) AS started, SUM(paid) AS paid, SUM(paid AND granted) AS granted_count')
             ->selectRaw("SUM(started = 0 AND (status = 'expired' OR (status = 'pending' AND expires_at <= ?))) AS abandoned",
                 [now()->format('Y-m-d H:i:s.u')])->first();
 
         return [
-            'sales' => (string) BigInteger::of($sales->total ?? 0),
-            'previous_sales' => (string) BigInteger::of($previous),
-            'previous_start' => $previousStart,
-            'previous_end' => $previousEnd,
-            'platform' => $sales->incomplete ? null : (string) BigInteger::of($sales->platform ?? 0),
-            'incomplete' => (int) $sales->incomplete,
             'orders' => (int) $funnel->orders,
             'started' => (int) $funnel->started,
             'paid' => (int) $funnel->paid,
+            'granted' => (int) $funnel->granted_count,
             'abandoned' => (int) $funnel->abandoned,
         ];
     }

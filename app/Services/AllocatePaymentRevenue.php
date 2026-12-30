@@ -86,6 +86,8 @@ class AllocatePaymentRevenue
                 'occurred_at' => $payment->reconciled_at,
             ])->save();
 
+            $order->notifyBuyer('Đã đối soát thanh toán', 'Thanh toán đã được xác nhận. Bạn có thể xem chi tiết trong lịch sử mua hàng.');
+
             return $allocation;
         }, attempts: 3);
     }

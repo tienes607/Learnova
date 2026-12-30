@@ -15,12 +15,16 @@ Tra lớp trang trong [bản đồ](../../FEATURE_MAP.md) nếu thay bộ lọc 
 
 ## Ghi danh và vận hành
 
+[Thẻ tổng quan](../../../app/Filament/Widgets/AdminKpiOverview.php) đếm học viên phân biệt và số lượt ghi danh trong cùng phạm vi. Thẻ mở bán chỉ tính khóa công khai có phiên bản đã xuất bản và chưa bị chặn. [Việc cần xử lý hôm nay](../../../app/Filament/Widgets/TodayTasksWidget.php) dẫn đến các hàng chờ đang mở và [trạng thái đối soát tự động](../payment/README.md#trung-tâm-đối-soát), độc lập với bộ lọc báo cáo.
+
 - [EnrollmentStats](../../../app/Filament/Pages/EnrollmentStats.php) dùng [EnrollmentProgress](../../../app/Services/EnrollmentProgress.php) để tính tiến độ theo mã bài của bản công khai hiện hành. Nếu hai phiên bản khác nhau, phần chi tiết còn giữ số liệu của bản được cấp. Xem [CourseRevisionControllerTest](../../../tests/Feature/CourseRevisionControllerTest.php). [ManageLearningAccess](../../../app/Services/ManageLearningAccess.php) thu hồi hoặc khôi phục quyền kèm lý do, giữ tiến độ và lưu nhật ký. Kiểm tra [ManageLearningAccessTest](../../../tests/Feature/ManageLearningAccessTest.php).
 - [Theo dõi vận hành](../../../app/Filament/Pages/OperationsMonitor.php) lọc các hàng chờ duyệt khóa, xử lý báo cáo và chi trả theo quyền. Mốc chờ mặc định 24 giờ, có thể chọn 12, 48 hoặc 72 giờ. Đây là bộ lọc hiển thị, không tự thay đổi trạng thái nghiệp vụ.
 - [OperationsReport](../../../app/Services/OperationsReport.php) đánh dấu đơn thất bại đã xác minh từ 3 lần liên tiếp trong một giờ. Doanh số so sánh hai kỳ 7 ngày trọn vẹn theo giờ Việt Nam và cảnh báo biến động từ 50% khi kỳ trước có doanh thu. Giao dịch trùng dùng chung tiêu chí với [trung tâm đối soát](../payment/README.md#trung-tâm-đối-soát).
 - Khóa cần xem xét khi điểm trung bình giảm từ 1 sao giữa hai kỳ 30 ngày, có từ 3 báo cáo đang chờ hoặc tỷ lệ hoàn thành dưới 30% trong nhóm ít nhất 5 người đã bắt đầu tối thiểu 30 ngày và còn quyền học. Xem [OperationsTest](../../../tests/Feature/OperationsTest.php).
 
 ## Hiệu quả kinh doanh
+
+[Hành trình thanh toán](../../../app/Filament/Widgets/CheckoutFunnelWidget.php) theo dõi các đơn tạo trong kỳ từ lúc tạo đơn, khởi tạo phiên VNPAY, thanh toán đã chốt đến khi cấp quyền từ chính giao dịch đó. Khởi tạo phiên chỉ ghi nhận hệ thống đã tạo lần thanh toán. Số lần thử lại không làm tăng số đơn. Quyền bị thu hồi sau đó vẫn tính là đã từng cấp.
 
 [BusinessPerformanceOverview](../../../app/Filament/Widgets/BusinessPerformanceOverview.php) dùng bộ lọc ngày của trang doanh thu. [RevenueReportMetrics](../../../app/Filament/Support/RevenueReportMetrics.php) tính các chỉ số sau.
 

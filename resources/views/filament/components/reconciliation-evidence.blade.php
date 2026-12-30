@@ -14,7 +14,7 @@
         </div>
         @if ($payment)
             <div class="sm:col-span-2">
-                <dt class="text-gray-500 dark:text-gray-400">Kết quả từ VNPAY</dt>
+                <dt class="text-gray-500 dark:text-gray-400">Kết quả xác minh</dt>
                 <dd>{{ $record->hasVerifiedGatewayResult() ? match ($record->status) {
                     'succeeded' => 'Thanh toán thành công',
                     'failed' => 'Thanh toán thất bại',
@@ -93,6 +93,9 @@
             <div>
                 <p class="font-medium">{{ match ($event->action) {
                     'payment.refunded_external' => 'Ghi nhận hoàn tiền bên ngoài',
+                    'payment.claimed' => 'Tiếp nhận đối soát',
+                    'payment.confirmed_failed' => 'Xác nhận chưa thu tiền theo chứng từ',
+                    'payment.late_success' => 'Mở lại đối soát do VNPAY báo thành công muộn',
                     'revenue.allocated' => 'Phân bổ doanh thu',
                     'payout.created' => 'Tạo lệnh chi trả',
                     'payout.approved' => 'Duyệt chi trả',
@@ -105,6 +108,9 @@
                 <p>{{ $event->occurred_at->timezone('Asia/Ho_Chi_Minh')->format('d/m/Y H:i:s') }} · {{ $event->actor?->name ?? ($event->actor_id ? 'Tài khoản đã xóa' : 'Hệ thống') }}</p>
                 @if ($event->reason)
                     <p class="wrap-anywhere">{{ $event->reason }}</p>
+                @endif
+                @if ($event->action === 'payment.confirmed_failed')
+                    <p class="wrap-anywhere">Mã chứng từ {{ $event->evidence_key }}</p>
                 @endif
             </div>
         @empty

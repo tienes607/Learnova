@@ -11,6 +11,7 @@ use App\Services\InstructorPayoutAccount;
 use App\Services\InstructorRevenueSummary;
 use App\Services\ManageInstructorPayouts;
 use App\Services\PublishRevenuePolicy;
+use App\Services\VnpayReconciliationMonitor;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\Request;
@@ -55,6 +56,49 @@ function vnpayQueryResponse(Payment $payment, array $overrides = []): array
 
     return [...$fields, 'vnp_SecureHash' => hash_hmac('sha512', implode('|', $fields), 'test-secret-key')];
 }
+
+test('production checkout and queries use only explicitly enabled live configuration', function (): void {
+    $this->app->detectEnvironment(fn (): string => 'production');
+    $order = vnpayOrder();
+    $live = [
+        'enabled' => true, 'tmn_code' => 'LIVE0001', 'hash_secret' => 'live-test-only',
+        'payment_url' => 'https://pay.vnpay.vn/paymentv2/vpcpay.html',
+        'query_url' => 'https://merchant.vnpay.vn/merchant_webapi/api/transaction',
+        'callback_base_url' => 'https://live.example.test', 'query_ip_address' => '8.8.8.8',
+    ];
+    config(['services.vnpay.production' => [...$live, 'payment_url' => 'https://wrong.example.test/checkout']]);
+    $checkout = route('orders.payment.vnpay', $order->order_number);
+    $this->actingAs($order->buyer)->withSession(['_token' => 'csrf'])->withHeader('X-CSRF-TOKEN', 'csrf');
+    $this->post($checkout)->assertSessionHasErrors('payment');
+    config(['services.vnpay.production' => $live, 'services.vnpay.allow_sandbox_in_production' => true]);
+    $this->post($checkout)->assertSessionHasErrors('payment');
+    config(['services.vnpay.allow_sandbox_in_production' => false]);
+    $this->post($checkout)->assertStatus(303);
+    $payment = $order->payments()->sole();
+    expect($payment->environment)->toBe('production')->and($payment->merchant_account)->toBe('LIVE0001')
+        ->and($payment->pay_url)->toStartWith($live['payment_url'].'?')->toContain(urlencode('https://live.example.test'));
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertJsonPath('RspCode', '97');
+    $response = vnpayQueryResponse($payment, ['vnp_TmnCode' => 'LIVE0001']);
+    unset($response['vnp_SecureHash']);
+    $response['vnp_SecureHash'] = hash_hmac('sha512', implode('|', $response), $live['hash_secret']);
+    Http::fake([$live['query_url'] => Http::response($response)]);
+    $this->post(route('orders.payment.check', $order->order_number))->assertRedirect();
+    expect($order->refresh()->status)->toBe('paid');
+    Http::assertSent(fn (Request $request): bool => $request->url() === $live['query_url'] && $request['vnp_TmnCode'] === 'LIVE0001');
+});
+
+test('a stale reconciliation schedule is visible and manual checks cannot mask it', function (): void {
+    $monitor = app(VnpayReconciliationMonitor::class);
+    expect($monitor->status()['issue'])->toContain('5 phút');
+    $this->artisan('payments:vnpay-reconcile')->assertSuccessful();
+    expect($monitor->status()['issue'])->toBeNull();
+    $this->travel(6)->minutes();
+    $this->artisan('payments:vnpay-reconcile', ['order' => 'LN-NONE'])->assertSuccessful();
+    expect($monitor->status()['issue'])->toContain('5 phút');
+    config(['services.vnpay.hash_secret' => null]);
+    $this->artisan('payments:vnpay-reconcile')->assertSuccessful();
+    expect($monitor->status()['issue'])->toContain('Thiếu cấu hình');
+});
 
 test('only the buyer can request a signed status check without starting a second charge', function (): void {
     $order = vnpayOrder();
@@ -306,11 +350,13 @@ test('unconfirmed VNPAY queries keep the payment processing and can be retried',
     $this->artisan('payments:vnpay-reconcile')->assertSuccessful();
     Http::assertSentCount(1);
     expect($payment->refresh()->status)->toBe('processing')->and($payment->grant()->exists())->toBeFalse();
+    expect($payment->last_vnpay_check_at)->not->toBeNull()->and($payment->vnpay_check_issue)->not->toBeEmpty();
 
     $this->travel(10)->minutes();
     $this->artisan('payments:vnpay-reconcile')->assertSuccessful();
     Http::assertSentCount(2);
     expect($payment->refresh()->status)->toBe('succeeded');
+    expect($payment->vnpay_check_issue)->toBeNull();
 })->with(['api error', 'bad signature', 'wrong reference', 'wrong amount', 'reversed']);
 
 test('a verified VNPAY query can confirm a failed payment and allow the buyer to retry', function (): void {

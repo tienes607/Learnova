@@ -16,6 +16,12 @@ Khi thêm tính năng hoặc đổi vị trí mã và test, cập nhật bản �
 
 Khi học viên bấm **Thanh toán bằng VNPAY**, Learnova ký URL và chuyển trình duyệt đến Sandbox. Trang quay về hiển thị trạng thái đã lưu. IPN hợp lệ xác nhận thanh toán và cấp quyền học. Đơn cũ đang có giao dịch chưa xác minh cần được đối soát trước khi thu tiền lại. [Tài liệu tích hợp VNPAY](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)
 
+## VNPAY thực tế và đối soát
+
+Mặc định thu tiền thật bị tắt. Với môi trường `APP_ENV=production`, đặt `VNPAY_ALLOW_SANDBOX_IN_PRODUCTION=false` và cấu hình riêng nhóm `VNPAY_PRODUCTION_*` trong [mẫu cấu hình](.env.example). Dùng mã merchant, khóa, URL thanh toán và URL tra cứu HTTPS do VNPAY cung cấp, địa chỉ IP công khai dùng để tra cứu và địa chỉ HTTPS công khai của Learnova. Đăng ký đường dẫn IPN như trên. Chỉ đặt `VNPAY_PRODUCTION_ENABLED=true` tại nơi được phép thu tiền thật. Lệnh chi trả bằng thẻ thử nghiệm vẫn chỉ dùng ở Sandbox.
+
+Chạy migration và làm mới cache cấu hình sau khi triển khai. Bật Laravel Scheduler mỗi phút với cache dùng chung giữa web và scheduler. Nếu dùng tiến trình có sẵn trong image Railway, đặt `ENABLE_SCHEDULER=true`. Xem [cảnh báo và quy trình xử lý giao dịch tồn](docs/features/payment/README.md#trung-tâm-đối-soát).
+
 ## Kiểm thử
 
 Chạy migration trên database phát triển để nạp bảng quyền. Để chạy Pest, tạo database MySQL riêng tên `learnova_test` và chạy các lệnh sau từ thư mục project.

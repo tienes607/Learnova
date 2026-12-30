@@ -428,6 +428,9 @@ Giao dịch thanh toán qua cổng thanh toán (VNPAY…).
 | `verification_source` | VARCHAR(24) | Có | NULL | Nguồn xác minh theo CHECK của payments. |
 | `reconciliation_status` | VARCHAR(24) | Không | `none` | Trạng thái đối soát |
 | `next_reconcile_at` | DATETIME(6) | Có | NULL | Lần đối soát tiếp theo |
+| `last_vnpay_check_at` | DATETIME(6) | Có | NULL | Lần tra cứu VNPAY gần nhất |
+| `vnpay_check_issue` | VARCHAR(255) | Có | NULL | Lý do chưa xác minh được |
+| `assigned_admin_id` | BIGINT UNSIGNED | Có | NULL | FK → `users.id` · Người tiếp nhận đối soát |
 | `reconciled_by` | BIGINT UNSIGNED | Có | NULL | FK → `users.id` · Người hoàn tất đối soát. |
 | `reconciled_at` | DATETIME(6) | Có | NULL | Thời điểm hoàn tất đối soát. |
 | `reconciliation_outcome` | VARCHAR(40) | Có | NULL | Kết quả đối soát. |
@@ -438,7 +441,7 @@ Giao dịch thanh toán qua cổng thanh toán (VNPAY…).
 
 **Khóa duy nhất**  `provider, environment, merchant_account, request_id` · `provider, environment, merchant_account, provider_order_id` · `provider, environment, merchant_account, provider_transaction_id` · `order_id, id`
 
-Nguồn migration — [create_payments_table](../../database/migrations/2026_11_17_120008_create_payments_table.php) · [add_pay_url_to_payments_table](../../database/migrations/2026_12_01_065758_add_pay_url_to_payments_table.php) · [enable_vnpay_payments](../../database/migrations/2026_12_11_104926_enable_vnpay_payments.php).
+Nguồn migration — [create_payments_table](../../database/migrations/2026_11_17_120008_create_payments_table.php) · [add_pay_url_to_payments_table](../../database/migrations/2026_12_01_065758_add_pay_url_to_payments_table.php) · [enable_vnpay_payments](../../database/migrations/2026_12_11_104926_enable_vnpay_payments.php) · [theo dõi đối soát](../../database/migrations/2026_12_30_053714_add_reconciliation_tracking_to_payments_and_payouts.php).
 
 ### 18. `payment_notifications`
 
@@ -563,6 +566,8 @@ Thanh toán doanh thu cho giảng viên.
 | `amount` | DECIMAL(19,2) | Không | — |  |
 | `method` | VARCHAR(40) | Không | `manual_bank_transfer` | Phương thức chi trả |
 | `vnpay_checkout_url` | TEXT | Có | NULL | URL chi trả VNPAY Sandbox |
+| `last_vnpay_check_at` | DATETIME(6) | Có | NULL | Lần tra cứu VNPAY gần nhất |
+| `vnpay_check_issue` | VARCHAR(255) | Có | NULL | Lý do chưa xác minh được |
 | `channel_account` | VARCHAR(100) | Không | — | Tài khoản phía kênh thực hiện chi trả. |
 | `external_reference` | VARCHAR(200) | Có | NULL | Mã tham chiếu bên ngoài |
 | `destination_snapshot` | TEXT | Không | — | Snapshot thông tin tài khoản nhận |
@@ -581,7 +586,7 @@ Thanh toán doanh thu cho giảng viên.
 
 **Khóa duy nhất**  `payout_number` · `idempotency_key` · `environment, method, channel_account, external_reference`
 
-Nguồn migration — [create_payouts_table](../../database/migrations/2026_11_17_120018_create_payouts_table.php) · [create_demo_wallets_table](../../database/migrations/2026_12_11_120035_create_demo_wallets_table.php) · [enable_vnpay_sandbox_payouts](../../database/migrations/2026_12_11_144811_enable_vnpay_sandbox_payouts.php) · [add_assigned_admin](../../database/migrations/2026_12_27_154211_add_assigned_admin_to_payouts_table.php).
+Nguồn migration — [create_payouts_table](../../database/migrations/2026_11_17_120018_create_payouts_table.php) · [create_demo_wallets_table](../../database/migrations/2026_12_11_120035_create_demo_wallets_table.php) · [enable_vnpay_sandbox_payouts](../../database/migrations/2026_12_11_144811_enable_vnpay_sandbox_payouts.php) · [add_assigned_admin](../../database/migrations/2026_12_27_154211_add_assigned_admin_to_payouts_table.php) · [theo dõi đối soát](../../database/migrations/2026_12_30_053714_add_reconciliation_tracking_to_payments_and_payouts.php).
 
 ### 23. `payout_items`
 

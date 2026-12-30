@@ -3,6 +3,7 @@
 use App\Models\Order;
 use App\Services\ReconcileVnpayPayments;
 use App\Services\VnpayGateway;
+use App\Services\VnpayReconciliationMonitor;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 
@@ -16,19 +17,21 @@ Artisan::command('orders:expire', function (): void {
         ->update(['status' => 'expired', 'expired_at' => $timestamp]);
 })->purpose('Đánh dấu đơn quá hạn thanh toán')->everyMinute()->withoutOverlapping();
 
-Artisan::command('payments:vnpay-reconcile {order? : Mã đơn hàng cần tra cứu ngay}', function (VnpayGateway $gateway, ReconcileVnpayPayments $reconciliation): int {
+Artisan::command('payments:vnpay-reconcile {order? : Mã đơn hàng cần tra cứu ngay}', function (VnpayGateway $gateway, ReconcileVnpayPayments $reconciliation, VnpayReconciliationMonitor $monitor): int {
     $orderNumber = $this->argument('order');
-    if (! $gateway->hasCredentials()) {
-        if ($orderNumber !== null) {
-            $this->error('Chưa cấu hình thông tin kết nối VNPAY.');
+    if ($orderNumber !== null && ! $gateway->queryReady()) {
+        $this->error('Chưa cấu hình thông tin kết nối VNPAY.');
 
-            return 1;
-        }
+        return 1;
+    }
+
+    $result = $orderNumber === null ? $monitor->run($reconciliation) : $reconciliation->handle($orderNumber);
+    if ($result === null) {
+        $this->warn('Chưa cấu hình thông tin kết nối VNPAY.');
 
         return 0;
     }
-
-    ['checked' => $checked, 'confirmed' => $confirmed] = $reconciliation->handle($orderNumber);
+    ['checked' => $checked, 'confirmed' => $confirmed] = $result;
     $this->info("Đã tra cứu {$checked} giao dịch. Đã xác minh kết quả {$confirmed} giao dịch.");
 
     return 0;

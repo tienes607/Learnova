@@ -8,10 +8,12 @@ use App\Models\Payment;
 use App\Models\RevenuePolicy;
 use App\Services\AllocatePaymentRevenue;
 use App\Services\ReconcileVnpayPayments;
+use App\Services\ReviewOverduePayment;
 use App\Services\SettlePurchase;
 use App\Services\VnpayGateway;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,7 +24,7 @@ class VnpayPaymentActions
     /** @param Builder<Payment> $query */
     public static function withContext(Builder $query): Builder
     {
-        return $query->with(['order', 'reconciler:id,name'])->withExists([
+        return $query->with(['order', 'reconciler:id,name', 'assignedAdmin:id,name,status,role,deleted_at'])->withExists([
             'allocation',
             'grant',
             'verifiedQueryNotifications',
@@ -58,6 +60,41 @@ class VnpayPaymentActions
                         $notice->title('VNPAY xác nhận thanh toán thất bại.')->warning();
                     }
                     $notice->send();
+                }),
+            Action::make('claim_review')
+                ->label('Tiếp nhận đối soát')
+                ->authorize(Gate::allows('create', RevenuePolicy::class))
+                ->visible(fn (Payment $record): bool => $record->environment === Payment::revenueEnvironment()
+                    && ($record->isOverdueForReview() || $record->reconciliation_status === 'required')
+                    && ($record->assignedAdmin === null || $record->assignedAdmin->trashed() || ! $record->assignedAdmin->isActive() || $record->assignedAdmin->role !== 'admin'))
+                ->requiresConfirmation()
+                ->action(function (Payment $record, ReviewOverduePayment $review): void {
+                    try {
+                        $review->claim(auth()->user(), $record);
+                        Notification::make()->title('Đã tiếp nhận giao dịch.')->success()->send();
+                    } catch (DomainException $exception) {
+                        Notification::make()->title($exception->getMessage())->danger()->send();
+                    }
+                }),
+            Action::make('confirm_uncharged')
+                ->label('Xác nhận chưa thu tiền')
+                ->authorize(Gate::allows('create', RevenuePolicy::class))
+                ->visible(fn (Payment $record): bool => $record->isOverdueForReview() && $record->assigned_admin_id === auth()->id())
+                ->requiresConfirmation()
+                ->modalDescription(fn (Payment $record): string => "Giao dịch {$record->provider_order_id} · ".Course::formatVnd($record->amount)
+                    .'. Chỉ xác nhận khi có chứng từ VNPAY cho biết chưa thu tiền. Học viên sẽ có thể thanh toán lại.')
+                ->schema([
+                    TextInput::make('reference')->label('Mã chứng từ xác nhận của VNPAY')->required()->maxLength(200),
+                    Textarea::make('reason')->label('Kết quả kiểm tra chứng từ')->required()->maxLength(500),
+                ])
+                ->modalSubmitActionLabel('Xác nhận và thông báo học viên')
+                ->action(function (Payment $record, array $data, ReviewOverduePayment $review): void {
+                    try {
+                        $review->confirmUncharged(auth()->user(), $record, $data['reference'], $data['reason']);
+                        Notification::make()->title('Đã xác nhận chưa thu tiền.')->success()->send();
+                    } catch (DomainException $exception) {
+                        Notification::make()->title($exception->getMessage())->danger()->send();
+                    }
                 }),
             Action::make('settle_late_payment')
                 ->label('Xác nhận cấp quyền học')

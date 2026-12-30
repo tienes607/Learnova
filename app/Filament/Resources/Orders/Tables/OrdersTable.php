@@ -8,7 +8,10 @@ use App\Filament\Support\PaymentDisplayStatus;
 use App\Models\Order;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\TextInput;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -64,11 +67,7 @@ class OrdersTable
 
                 TextColumn::make('payment_status')
                     ->label('Trạng thái thanh toán')
-                    ->state(function (Order $record): ?PaymentDisplayStatus {
-                        $payment = $record->settledPayment ?? $record->reconciliationPayment ?? $record->latestPayment;
-
-                        return $payment === null ? null : PaymentDisplayStatus::forPayment($payment, $record->settled_payment_id);
-                    })
+                    ->state(fn (Order $record): ?PaymentDisplayStatus => PaymentDisplayStatus::forOrder($record))
                     ->badge()
                     ->description(fn (Order $record): ?string => match (true) {
                         $record->settledPayment !== null => 'Giao dịch đã chốt',
@@ -90,6 +89,34 @@ class OrdersTable
                     ->placeholder('Chưa thanh toán'),
             ])
             ->filters([
+                SelectFilter::make('payment_status')
+                    ->label('Trạng thái thanh toán')
+                    ->options(['none' => 'Chưa có giao dịch'] + collect(PaymentDisplayStatus::cases())
+                        ->mapWithKeys(fn (PaymentDisplayStatus $status): array => [$status->value => $status->getLabel()])->all())
+                    ->query(function (Builder $query, array $data): Builder {
+                        $value = $data['value'] ?? '';
+
+                        return $value === 'none' ? $query->doesntHave('payments')
+                            : (PaymentDisplayStatus::tryFrom($value)?->filterOrders($query) ?? $query);
+                    }),
+                Filter::make('amount')->label('Khoảng tiền')->columns(2)
+                    ->schema([
+                        TextInput::make('min')->label('Từ (₫)')->integer()->minValue(0),
+                        TextInput::make('max')->label('Đến (₫)')->integer()->minValue(0),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query
+                        ->when(filled($data['min'] ?? null), fn (Builder $q): Builder => $q->where('amount', '>=', $data['min']))
+                        ->when(filled($data['max'] ?? null), fn (Builder $q): Builder => $q->where('amount', '<=', $data['max'])))
+                    ->indicateUsing(fn (array $data): array => self::rangeIndicators($data, 'min', 'max', 'Số tiền')),
+                Filter::make('created_at')->label('Ngày tạo')->columns(2)
+                    ->schema([
+                        DatePicker::make('from')->label('Tạo từ ngày'),
+                        DatePicker::make('until')->label('Đến hết ngày'),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query
+                        ->when(filled($data['from'] ?? null), fn (Builder $q): Builder => $q->where('created_at', '>=', $data['from'].' 00:00:00'))
+                        ->when(filled($data['until'] ?? null), fn (Builder $q): Builder => $q->where('created_at', '<=', $data['until'].' 23:59:59.999999')))
+                    ->indicateUsing(fn (array $data): array => self::rangeIndicators($data, 'from', 'until', 'Ngày tạo')),
                 SelectFilter::make('status')
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
                         ? $query->withEffectiveStatus($data['value']) : $query)
@@ -109,5 +136,14 @@ class OrdersTable
             ->emptyStateHeading(fn (ListOrders $livewire): string => $livewire->getOrdersEmptyStateHeading())
             ->defaultSort('created_at', 'desc')
             ->recordUrl(fn (Order $record): string => OrderResource::getUrl('view', ['record' => $record]));
+    }
+
+    /** @return array<string, string> */
+    private static function rangeIndicators(array $data, string $start, string $end, string $label): array
+    {
+        return array_filter([
+            $start => filled($data[$start] ?? null) ? $label.' từ '.$data[$start] : null,
+            $end => filled($data[$end] ?? null) ? $label.' đến '.$data[$end] : null,
+        ]);
     }
 }

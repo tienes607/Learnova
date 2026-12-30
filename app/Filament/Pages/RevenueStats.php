@@ -6,6 +6,7 @@ use App\Filament\Support\HasQuickReportPeriods;
 use App\Filament\Support\RevenueReportDateRange;
 use App\Filament\Widgets\BusinessPerformanceOverview;
 use App\Filament\Widgets\CategoryRevenueWidget;
+use App\Filament\Widgets\CheckoutFunnelWidget;
 use App\Filament\Widgets\RevenueReportChartWidget;
 use App\Filament\Widgets\RevenueStatsOverview;
 use App\Filament\Widgets\TopRevenueCoursesWidget;
@@ -112,6 +113,7 @@ class RevenueStats extends Dashboard
         return [
             RevenueStatsOverview::class,
             BusinessPerformanceOverview::class,
+            CheckoutFunnelWidget::class,
             RevenueReportChartWidget::class,
             TopRevenueCoursesWidget::class,
             CategoryRevenueWidget::class,

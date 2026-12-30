@@ -83,6 +83,7 @@ afterEach(function (): void {
         $models['Instructor']->demoWallet()->delete();
         $models['Attempt']->notifications()->delete();
         $models['Attempt']->grant()->delete();
+        $models['Buyer']->notifications()->delete();
         $models['Buyer']->enrollments()->delete();
         $models['Instructor']->revenueAllocations()->delete();
         $models['Admin']->approvedRevenuePolicies()->delete();
@@ -160,6 +161,7 @@ test('simultaneous IPNs for the same purchase grant access and allocate revenue 
     expect($results)->toEqualCanonicalizing(['00', '02', '02']);
     $this->assertDatabaseHas('orders', ['id' => $payment->order_id, 'settled_payment_id' => $payment->id]);
     expect($payment->grant()->count())->toBe(1);
+    expect($models['Buyer']->notifications()->sole()->data['title'])->toContain('Thanh toán thành công');
     expect($payment->auditLogs()->where('action', 'payment.settled')->count())->toBe(1)
         ->and($payment->auditLogs()->where('action', 'enrollment.paid_granted')->count())->toBe(1);
     $allocation = $payment->allocation()->sole();

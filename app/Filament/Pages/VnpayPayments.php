@@ -57,7 +57,9 @@ class VnpayPayments extends Page implements HasTable
     public function getSubheading(): ?string
     {
         if (! Payment::usesSandbox()) {
-            return 'VNPAY Sandbox đang tắt. Chỉ bật VNPAY_ALLOW_SANDBOX_IN_PRODUCTION trên bản chạy thử.';
+            $gateway = app(VnpayGateway::class);
+
+            return 'VNPAY thực tế · '.($gateway->checkoutConfigurationError() ?? 'Địa chỉ IPN '.$gateway->ipnUrl());
         }
 
         $wallet = DemoWallet::query()->findOrFail(DemoWallet::PLATFORM);

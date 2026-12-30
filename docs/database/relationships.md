@@ -67,6 +67,7 @@ Cột cho phép NULL liệt kê các thành phần có thể bỏ trống ở b�
 | `orders` | `id, settled_payment_id` | `payments(order_id, id)` | `settled_payment_id` | RESTRICT | RESTRICT |
 | `payments` | `order_id` | `orders(id)` | — | RESTRICT | RESTRICT |
 | `payments` | `reconciled_by` | `users(id)` | `reconciled_by` | RESTRICT | RESTRICT |
+| `payments` | `assigned_admin_id` | `users(id)` | `assigned_admin_id` | RESTRICT | RESTRICT |
 | `payment_notifications` | `payment_id` | `payments(id)` | `payment_id` | RESTRICT | RESTRICT |
 | `payment_notifications` | `payout_id` | `payouts(id)` | `payout_id` | RESTRICT | RESTRICT |
 
