@@ -47,7 +47,7 @@ class AdminKpiOverview extends StatsOverviewWidget
             // FR-68 / FR-69: Tổng tiền thanh toán xác minh (không gọi là doanh thu ròng)
             Stat::make('Tổng tiền thanh toán xác minh', number_format($summary['verifiedRevenue'], 0, ',', '.').' ₫')
                 ->description(
-                    'IPN xác nhận · Hoàn tiền và điều chỉnh: '
+                    'VNPAY xác nhận · Hoàn tiền và điều chỉnh: '
                     .number_format($summary['adjustments'], 0, ',', '.').' ₫'
                 )
                 ->descriptionIcon('heroicon-o-banknotes')
@@ -59,8 +59,8 @@ class AdminKpiOverview extends StatsOverviewWidget
                 ->color('success'),
 
             // FR-70 / FR-72: Học viên mới ghi danh tháng này
-            Stat::make('Học viên mới ghi danh', number_format($summary['newEnrollments']))
-                ->description('Tổng tích lũy: '.number_format($summary['students']).' học viên')
+            Stat::make('Học viên ghi danh', number_format($summary['enrolledStudents']))
+                ->description(number_format($summary['newEnrollments']).' lượt ghi danh · '.number_format($summary['students']).' học viên toàn hệ thống')
                 ->descriptionIcon('heroicon-o-academic-cap')
                 ->descriptionColor('primary')
                 ->icon('heroicon-o-users')
@@ -70,8 +70,8 @@ class AdminKpiOverview extends StatsOverviewWidget
                 ->color('primary'),
 
             // FR-71: Khóa học đang hoạt động
-            Stat::make('Khóa học đang hoạt động', number_format($summary['courses']))
-                ->description($summary['publishedCourses'].' mở bán · '.$summary['draftAndArchived'].' nháp/lưu trữ')
+            Stat::make('Khóa học đang mở bán', number_format($summary['publishedCourses']))
+                ->description($summary['courses'].' khóa học · '.$summary['draftAndArchived'].' nháp/lưu trữ')
                 ->descriptionIcon('heroicon-o-book-open')
                 ->descriptionColor('info')
                 ->icon('heroicon-o-book-open')

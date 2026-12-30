@@ -1,4 +1,10 @@
 <x-filament-panels::page>
+    <div wire:poll.60s.visible class="flex flex-wrap items-center gap-3 text-sm">
+        <x-filament::badge :color="$monitor['issue'] ? 'warning' : 'success'">
+            {{ $monitor['issue'] ?? 'Đối soát tự động đang chạy' }}
+        </x-filament::badge>
+        <span class="text-gray-600 dark:text-gray-400">{{ $monitor['description'] }}</span>
+    </div>
     <nav aria-label="Nhóm đối soát" class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="font-semibold text-gray-950 dark:text-white">Cần theo dõi</h2>

@@ -36,6 +36,15 @@ return [
 
     'vnpay' => [
         'allow_sandbox_in_production' => env('VNPAY_ALLOW_SANDBOX_IN_PRODUCTION', false),
+        'production' => [
+            'enabled' => env('VNPAY_PRODUCTION_ENABLED', false),
+            'tmn_code' => env('VNPAY_PRODUCTION_TMN_CODE'),
+            'hash_secret' => env('VNPAY_PRODUCTION_HASH_SECRET'),
+            'payment_url' => env('VNPAY_PRODUCTION_PAYMENT_URL'),
+            'query_url' => env('VNPAY_PRODUCTION_QUERY_URL'),
+            'callback_base_url' => env('VNPAY_PRODUCTION_CALLBACK_BASE_URL'),
+            'query_ip_address' => env('VNPAY_PRODUCTION_QUERY_IP_ADDRESS'),
+        ],
         'railway_public_domain' => env('RAILWAY_PUBLIC_DOMAIN'),
         'tmn_code' => $vnpayTmnCode,
         'hash_secret' => env('VNPAY_HASH_SECRET'),

@@ -30,6 +30,7 @@ class SettlePurchase
         if ($this->revenue->record($order, $payment) === null) {
             $payment->forceFill(['reconciliation_status' => 'required'])->save();
         }
+        $order->notifyBuyer('Thanh toán thành công', 'Bạn đã được cấp quyền học.');
     }
 
     public function settleLatePayment(User $actor, Payment $payment): void
@@ -77,6 +78,7 @@ class SettlePurchase
             if ($refundReference !== null) {
                 $outcome = $order->status === 'paid' ? Payment::DUPLICATE_EXTERNAL_REFUND : Payment::EXTERNAL_REFUND;
                 $this->markRefunded($actor, $payment, $refundReference, $outcome);
+                $order->notifyBuyer('Đã ghi nhận hoàn tiền', 'Khoản thanh toán này đã được hoàn bên ngoài Learnova.');
 
                 return;
             }

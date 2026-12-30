@@ -7,6 +7,7 @@ use App\Filament\Resources\Revenue\Pages\CreateRevenuePolicy;
 use App\Filament\Resources\Revenue\Pages\ViewInstructorBalance;
 use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Filament\Support\PaymentDisplayStatus;
+use App\Filament\Support\RevenueReportMetrics;
 use App\Filament\Widgets\EnrollmentCoursesTableWidget;
 use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
 use App\Filament\Widgets\TopRevenueCoursesWidget;
@@ -145,6 +146,8 @@ test('a late success on the first attempt cannot double count a purchase settled
 
     $this->assertDatabaseHas('orders', ['id' => $order->id, 'settled_payment_id' => $retry->id, 'status' => 'paid']);
     $this->assertDatabaseHas('payments', ['id' => $first->id, 'status' => 'succeeded', 'reconciliation_status' => 'required']);
+    expect(app(RevenueReportMetrics::class)->checkoutFunnel(now()->startOfDay(), now()->endOfDay()))
+        ->toMatchArray(['orders' => 1, 'started' => 1, 'paid' => 1, 'granted' => 1]);
     $this->get(route('orders.index'))->assertSeeTextInOrder([$order->order_number, 'Đã thanh toán', 'Thanh toán thành công.'])
         ->assertDontSeeText('Thanh toán thất bại.');
     $this->assertDatabaseMissing('revenue_allocations', ['payment_id' => $first->id]);

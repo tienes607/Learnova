@@ -11,6 +11,7 @@ use App\Filament\Widgets\EnrollmentChartWidget;
 use App\Filament\Widgets\PopularCoursesChartWidget;
 use App\Filament\Widgets\RecentOrdersWidget;
 use App\Filament\Widgets\RevenueChartWidget;
+use App\Filament\Widgets\TodayTasksWidget;
 use App\Models\Category;
 use App\Services\AdminDashboardMetrics;
 use App\Services\CreateAdminAnnouncement;
@@ -141,6 +142,7 @@ class AdminDashboard extends Dashboard
         $enrollmentReportUrl = EnrollmentManagement::canAccess() ? EnrollmentManagement::getUrl() : null;
 
         return [
+            TodayTasksWidget::class,
             AdminKpiOverview::class,
             RevenueChartWidget::make(['reportUrl' => RevenueStats::canAccess() ? RevenueStats::getUrl() : null]),
             EnrollmentChartWidget::make(['reportUrl' => $enrollmentReportUrl]),

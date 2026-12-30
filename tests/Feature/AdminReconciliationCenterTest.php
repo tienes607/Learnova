@@ -4,10 +4,13 @@ use App\Filament\Pages\ReconciliationCenter;
 use App\Filament\Resources\Revenue\PayoutResource;
 use App\Models\Payment;
 use App\Models\User;
+use App\Notifications\DecisionNotification;
+use App\Services\ReviewOverduePayment;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../Support/ModelFixture.php';
@@ -24,6 +27,39 @@ beforeEach(function (): void {
         'services.vnpay.callback_base_url' => 'https://learnova.example.test',
     ]);
     Http::preventStrayRequests();
+});
+
+test('only the assigned reviewer can release a stale checkout with evidence and a late IPN reopens it', function (): void {
+    Notification::fake();
+    $admin = User::factory()->admin()->create();
+    $other = User::factory()->admin()->create();
+    $order = vnpayOrder();
+    $this->actingAs($order->buyer)->post(route('orders.payment.vnpay', $order->order_number))->assertStatus(303);
+    $payment = $order->payments()->sole();
+    $claim = TestAction::make('claim_review')->table($payment);
+    $confirm = TestAction::make('confirm_uncharged')->table($payment);
+    Livewire::actingAs($admin)->test(ReconciliationCenter::class)->assertActionHidden($claim);
+    $this->travel(25)->hours();
+    Livewire::test(ReconciliationCenter::class)->assertSeeText('Quá 24 giờ')
+        ->callAction($claim)->assertNotified('Đã tiếp nhận giao dịch.');
+    expect($payment->refresh()->assigned_admin_id)->toBe($admin->id);
+    $review = app(ReviewOverduePayment::class);
+    expect(fn () => $review->confirmUncharged($other, $payment, 'DOC-01', 'Không thu tiền'))->toThrow(DomainException::class);
+    Livewire::test(ReconciliationCenter::class)
+        ->callAction($confirm, ['reference' => '', 'reason' => ''])->assertHasActionErrors(['reference', 'reason'])
+        ->unmountAction()
+        ->callAction($confirm, ['reference' => 'DOC-01', 'reason' => 'VNPAY xác nhận không thu tiền'])
+        ->assertNotified('Đã xác nhận chưa thu tiền.');
+    expect($payment->refresh()->reconciliation_outcome)->toBe('confirmed_failed');
+    $this->assertDatabaseHas('audit_logs', ['action' => 'payment.confirmed_failed', 'payment_id' => $payment->id, 'evidence_key' => 'DOC-01']);
+    Notification::assertSentToTimes($order->buyer, DecisionNotification::class, 1);
+    $next = vnpayOrder($order->course, $order->buyer);
+    $this->actingAs($order->buyer)->post(route('orders.payment.vnpay', $next->order_number))->assertStatus(303);
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment)))->assertJsonPath('RspCode', '00');
+    expect($payment->refresh()->reconciliation_status)->toBe('required')
+        ->and($payment->status)->toBe('succeeded')->and($payment->grant()->exists())->toBeFalse();
+    expect(fn () => $review->confirmUncharged($admin, $payment, 'DOC-02', 'Kết quả cũ'))->toThrow(DomainException::class);
+    $this->assertDatabaseHas('audit_logs', ['payment_id' => $payment->id, 'action' => 'payment.late_success']);
 });
 
 test('the center separates pending, duplicate and unallocated payments in the current environment', function (): void {
@@ -55,6 +91,7 @@ test('the center separates pending, duplicate and unallocated payments in the cu
 });
 
 test('late payment evidence and refund decisions move to history without exposing the signed payload', function (): void {
+    Notification::fake();
     $admin = User::factory()->admin()->create();
     $payment = vnpayAttempt(vnpayOrder());
     $this->travel(61)->minutes();
@@ -76,6 +113,8 @@ test('late payment evidence and refund decisions move to history without exposin
         ->assertCanNotSeeTableRecords([$payment]);
 
     expect($payment->refresh()->reconciliation_outcome)->toBe(Payment::EXTERNAL_REFUND);
+    Notification::assertSentTo($payment->order->buyer, DecisionNotification::class,
+        fn (DecisionNotification $notice): bool => $notice->title === '[Thử nghiệm] Đã ghi nhận hoàn tiền');
     Livewire::withQueryParams(['group' => 'resolved'])->test(ReconciliationCenter::class)
         ->assertCanSeeTableRecords([$payment])->assertActionHidden($refund)
         ->mountAction($evidence)->assertMountedActionModalSee(['RETURN-2050', $admin->name, 'Ghi nhận hoàn tiền bên ngoài']);

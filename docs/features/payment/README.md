@@ -16,7 +16,13 @@
 
 Khi sửa luồng từ đăng nhập đến lúc quản trị viên thấy đơn đã thanh toán, xem [CheckoutTest](../../../tests/Feature/EndToEnd/CheckoutTest.php).
 
+[Trang thanh toán](../../../resources/views/order-payment.blade.php) đếm ngược theo số giây còn lại do máy chủ tính. [Trình duyệt](../../../resources/js/order-payment.js) đọc trạng thái đã lưu qua GET JSON trong hai phút khi đang chờ xác nhận. Nút kiểm tra thủ công vẫn gọi POST để tra cứu cổng. Hướng dẫn lỗi dùng [mã phản hồi VNPAY](https://sandbox.vnpayment.vn/apis/docs/bang-ma-loi/) sau khi xác minh. Xem [test giao diện](../../../tests/Unit/OrderPayment.test.js).
+
+Sau khi lưu giao dịch thành công, kết luận đối soát hoặc ghi nhận hoàn tiền, [DecisionNotification](../../../app/Notifications/DecisionNotification.php) gửi thông báo vào hộp thư và email của người mua. Nếu dùng hàng đợi bất đồng bộ, cần worker xử lý thông báo.
+
 ## Quản trị viên
+
+[Bộ lọc đơn](../../../app/Filament/Resources/Orders/Tables/OrdersTable.php) hỗ trợ giá, ngày tạo và trạng thái thanh toán. [Xuất Excel](../../../app/Services/OrderWorkbook.php) lấy tất cả hàng theo tab, tìm kiếm, bộ lọc và thứ tự đang chọn. Người tải cần cả `orders.manage` và `reports.export`.
 
 - [FR-97](../../use-cases/FR-97.md), [FR-98](../../use-cases/FR-98.md) và [FR-99](../../use-cases/FR-99.md) dùng [OrderResource](../../../app/Filament/Resources/Orders/OrderResource.php), [OrdersTable](../../../app/Filament/Resources/Orders/Tables/OrdersTable.php) và [ViewOrder](../../../app/Filament/Resources/Orders/Pages/ViewOrder.php). Kiểm tra `getPages()` để biết trang nào được đăng ký. [OrderFilamentTest](../../../tests/Feature/OrderFilamentTest.php) kiểm tra quyền chỉ đọc.
 - [FR-100](../../use-cases/FR-100.md) dùng [VnpayPayments](../../../app/Filament/Pages/VnpayPayments.php). Khi danh sách đơn và chi tiết hiển thị trạng thái khác nhau, tra [PaymentDisplayStatus](../../../app/Filament/Support/PaymentDisplayStatus.php) và phân biệt lần thử mới nhất với giao dịch đã chốt.
@@ -29,6 +35,10 @@ Khi sửa luồng từ đăng nhập đến lúc quản trị viên thấy đơn
 [SettlePurchase](../../../app/Services/SettlePurchase.php) ghi nhật ký cấp quyền trả phí và tất toán một lần theo mã thanh toán trong cùng giao dịch. Kiểm tra [OrderPaymentControllerTest](../../../tests/Feature/OrderPaymentControllerTest.php) và [PaymentIntegrationTest](../../../tests/Feature/PaymentIntegrationTest.php) khi sửa luồng này. [RevenuePolicyConcurrencyTest](../../../tests/Feature/RevenuePolicyConcurrencyTest.php) đối chiếu cả quyền học lẫn nhật ký khi nhiều IPN đến đồng thời.
 
 ## Trung tâm đối soát
+
+Trang ưu tiên hồ sơ chờ lâu, hiển thị lần tra cứu, nguyên nhân và người phụ trách. Khi giao dịch chờ quá 24 giờ, người có cả `orders.manage` và `revenue-policies.manage` có thể [tiếp nhận](../../../app/Services/ReviewOverduePayment.php). Chỉ người đã tiếp nhận được xác nhận chưa thu tiền sau khi đối chiếu chứng từ VNPAY, nhập mã tham chiếu và lý do. Kết luận `confirmed_failed` cho phép thử lại nếu đủ điều kiện. Thời gian chờ tự nó không xác định thất bại. IPN thành công đến sau kết luận sẽ mở lại đối soát và giữ chứng cứ cũ trong nhật ký.
+
+[Giám sát đối soát](../../../app/Services/VnpayReconciliationMonitor.php) ghi kết quả lần chạy `payments:vnpay-reconcile` không kèm mã đơn vào cache, tách theo môi trường và merchant. Dashboard và trang đối soát cảnh báo khi thiếu cấu hình, lệnh lỗi hoặc không có kết quả trong 5 phút. Tra cứu riêng từng đơn không cập nhật mốc này.
 
 Trong mục Tài chính, [ReconciliationCenter](../../../app/Filament/Pages/ReconciliationCenter.php) dùng [ReconciliationCases](../../../app/Filament/Support/ReconciliationCases.php) để đếm và lọc giao dịch theo môi trường hiện tại. Quyền `orders.manage` mở các nhóm thanh toán chưa xác định, muộn, trùng, chưa phân bổ và lịch sử thanh toán. Quyền `payouts.manage` mở riêng phần [chi trả](../revenue/README.md).
 

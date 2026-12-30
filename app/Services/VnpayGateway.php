@@ -13,8 +13,6 @@ use Illuminate\Support\Str;
 
 class VnpayGateway
 {
-    public const ENVIRONMENT = 'sandbox';
-
     private const TIMEZONE = 'Asia/Ho_Chi_Minh';
 
     private const PAYMENT_URL = 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html';
@@ -31,7 +29,28 @@ class VnpayGateway
 
     public function merchantAccount(): string
     {
-        return trim((string) config('services.vnpay.tmn_code'));
+        return trim((string) $this->setting('tmn_code'));
+    }
+
+    private function setting(string $key): mixed
+    {
+        return config((Payment::usesSandbox() ? 'services.vnpay.' : 'services.vnpay.production.').$key);
+    }
+
+    private function paymentUrl(): string
+    {
+        return Payment::usesSandbox() ? self::PAYMENT_URL : (string) $this->setting('payment_url');
+    }
+
+    private function queryUrl(): string
+    {
+        return Payment::usesSandbox() ? self::QUERY_URL : (string) $this->setting('query_url');
+    }
+
+    private function isProductionEndpoint(string $url): bool
+    {
+        return filter_var($url, FILTER_VALIDATE_URL) !== false
+            && preg_match('~\Ahttps://(?:pay|merchant|api|payment)\.(?:vnpay|vnpayment)\.vn/[a-zA-Z0-9._/-]+\z~D', $url) === 1;
     }
 
     public function hasCredentials(): bool
@@ -42,23 +61,28 @@ class VnpayGateway
     /** @return list<string> */
     private function credentialErrors(): array
     {
-        if (! Payment::usesSandbox()) {
-            return ['VNPAY Sandbox đang tắt.'];
+        $live = config('services.vnpay.production.enabled') === true;
+        if ($live && Payment::usesSandbox()) {
+            return ['Không thể bật VNPAY thực tế cùng môi trường thử nghiệm.'];
+        }
+        if (! Payment::usesSandbox() && ! $live) {
+            return ['VNPAY thực tế chưa được bật.'];
         }
 
         $errors = [];
+        $prefix = $live ? 'VNPAY_PRODUCTION_' : 'VNPAY_';
         $merchant = $this->merchantAccount();
         if ($merchant === '') {
-            $errors[] = config('services.vnpay.tmn_code') === null
-                ? 'Chưa cấu hình VNPAY_TMN_CODE.'
-                : 'VNPAY_TMN_CODE đang trống.';
+            $errors[] = $this->setting('tmn_code') === null
+                ? "Chưa cấu hình {$prefix}TMN_CODE."
+                : "{$prefix}TMN_CODE đang trống.";
         } elseif (! preg_match('/\A[A-Za-z0-9]{8}\z/', $merchant)) {
-            $errors[] = 'VNPAY_TMN_CODE phải gồm đúng 8 ký tự chữ hoặc số.';
+            $errors[] = "{$prefix}TMN_CODE phải gồm đúng 8 ký tự chữ hoặc số.";
         }
 
-        $secret = config('services.vnpay.hash_secret');
+        $secret = $this->setting('hash_secret');
         if (! is_string($secret) || blank($secret)) {
-            $errors[] = 'Chưa cấu hình VNPAY_HASH_SECRET.';
+            $errors[] = "Chưa cấu hình {$prefix}HASH_SECRET.";
         }
 
         return $errors;
@@ -72,13 +96,17 @@ class VnpayGateway
     public function checkoutConfigurationError(): ?string
     {
         $errors = $this->credentialErrors();
+        if (! Payment::usesSandbox() && (! $this->isProductionEndpoint($this->paymentUrl()) || ! $this->queryReady())) {
+            $errors[] = 'Kiểm tra địa chỉ thanh toán, tra cứu và IP của VNPAY thực tế.';
+        }
         $base = $this->callbackBaseUrl();
         $url = parse_url($base);
+        $key = Payment::usesSandbox() ? 'VNPAY_CALLBACK_BASE_URL' : 'VNPAY_PRODUCTION_CALLBACK_BASE_URL';
 
         if (! filter_var($base, FILTER_VALIDATE_URL) || ($url['scheme'] ?? null) !== 'https' || ! isset($url['host'])) {
-            $errors[] = 'Hãy đặt VNPAY_CALLBACK_BASE_URL thành địa chỉ HTTPS công khai của ứng dụng.';
+            $errors[] = "Hãy đặt {$key} thành địa chỉ HTTPS công khai của ứng dụng.";
         } elseif (isset($url['user']) || isset($url['pass']) || isset($url['query']) || isset($url['fragment'])) {
-            $errors[] = 'VNPAY_CALLBACK_BASE_URL không được chứa thông tin đăng nhập, chuỗi truy vấn hoặc dấu #.';
+            $errors[] = "{$key} không được chứa thông tin đăng nhập, chuỗi truy vấn hoặc dấu #.";
         }
 
         return $errors === [] ? null : implode(' ', $errors);
@@ -98,6 +126,10 @@ class VnpayGateway
 
     public function createPayoutPayment(Payout $payout, string $ipAddress): string
     {
+        if (! Payment::usesSandbox() || $payout->environment !== 'sandbox') {
+            throw new \DomainException('Chi trả qua thẻ chỉ dùng cho thử nghiệm.');
+        }
+
         return $this->checkoutUrl($payout->channel_account, $payout->amount, $payout->vnpayReference(),
             'Chi tra demo giang vien '.$payout->getKey(), route('filament.admin.resources.revenue.payouts.view', $payout, absolute: false),
             $ipAddress, $payout->approved_at->addHour());
@@ -128,7 +160,7 @@ class VnpayGateway
 
         $query = $this->canonicalQuery($fields);
 
-        return self::PAYMENT_URL.'?'.$query.'&vnp_SecureHash='.$this->signature($query);
+        return $this->paymentUrl().'?'.$query.'&vnp_SecureHash='.$this->signature($query);
     }
 
     /** @param array<string, string> $fields */
@@ -140,14 +172,22 @@ class VnpayGateway
         return hash_equals($this->signature($this->canonicalQuery($fields)), strtolower($signature));
     }
 
+    public function queryReady(): bool
+    {
+        return $this->hasCredentials() && (Payment::usesSandbox() || (
+            $this->isProductionEndpoint($this->queryUrl())
+            && filter_var($this->setting('query_ip_address'), FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)
+        ));
+    }
+
     public function canQuery(Payment|Payout $transaction): bool
     {
-        if (! $this->hasCredentials() || $transaction->environment !== self::ENVIRONMENT) {
+        if (! $this->queryReady() || $transaction->environment !== Payment::revenueEnvironment()) {
             return false;
         }
 
         if ($transaction instanceof Payout) {
-            return $transaction->method === Payout::VNPAY_SANDBOX && $transaction->approved_at !== null
+            return Payment::usesSandbox() && $transaction->method === Payout::VNPAY_SANDBOX && $transaction->approved_at !== null
                 && in_array($transaction->status, ['processing', 'unknown'], true)
                 && $transaction->channel_account === $this->merchantAccount()
                 && $this->isHostedPaymentUrl((string) $transaction->vnpay_checkout_url);
@@ -182,13 +222,13 @@ class VnpayGateway
             'vnp_TxnRef' => $reference,
             'vnp_TransactionDate' => $transactionDate,
             'vnp_CreateDate' => now(self::TIMEZONE)->format('YmdHis'),
-            'vnp_IpAddr' => (string) config('services.vnpay.query_ip_address'),
+            'vnp_IpAddr' => (string) $this->setting('query_ip_address'),
             'vnp_OrderInfo' => 'Tra cuu giao dich '.$reference,
         ];
         $fields['vnp_SecureHash'] = $this->signature(implode('|', $fields));
 
         try {
-            $response = Http::acceptJson()->withoutRedirecting()->connectTimeout(2)->timeout(4)->post(self::QUERY_URL, $fields);
+            $response = Http::acceptJson()->withoutRedirecting()->connectTimeout(2)->timeout(4)->post($this->queryUrl(), $fields);
         } catch (ConnectionException) {
             return null;
         }
@@ -240,6 +280,10 @@ class VnpayGateway
 
     public function isHostedPaymentUrl(string $url): bool
     {
+        if (! Payment::usesSandbox()) {
+            return $this->isProductionEndpoint($this->paymentUrl()) && str_starts_with($url, $this->paymentUrl().'?');
+        }
+
         return str_starts_with($url, self::PAYMENT_URL.'?')
             || str_starts_with($url, self::PREVIOUS_PAYMENT_URL.'?');
     }
@@ -254,12 +298,15 @@ class VnpayGateway
 
     private function signature(string $query): string
     {
-        return hash_hmac('sha512', $query, (string) config('services.vnpay.hash_secret'));
+        return hash_hmac('sha512', $query, (string) $this->setting('hash_secret'));
     }
 
     private function callbackBaseUrl(): string
     {
-        $callback = trim((string) config('services.vnpay.callback_base_url'));
+        $callback = trim((string) $this->setting('callback_base_url'));
+        if (! Payment::usesSandbox()) {
+            return rtrim($callback, '/');
+        }
         $appUrl = trim((string) config('app.url'));
         $domain = trim((string) config('services.vnpay.railway_public_domain'));
         if (filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)

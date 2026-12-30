@@ -7,6 +7,7 @@ use App\Filament\Support\RevenueReportDateRange;
 use App\Filament\Support\RevenueReportMetrics;
 use App\Filament\Widgets\BusinessPerformanceOverview;
 use App\Filament\Widgets\CategoryRevenueWidget;
+use App\Filament\Widgets\CheckoutFunnelWidget;
 use App\Filament\Widgets\RevenueReportChartWidget;
 use App\Filament\Widgets\RevenueStatsOverview;
 use App\Filament\Widgets\TopRevenueCoursesWidget;
@@ -45,6 +46,7 @@ test('admins can view the revenue report with the recent thirty day default', fu
         ->assertSee('Khoảng thời gian')
         ->assertSee('Tổng quan doanh thu')
         ->assertSee('Hiệu quả kinh doanh')
+        ->assertSee('Hành trình thanh toán')
         ->assertSee('Thanh toán thành công đã xác minh')
         ->assertSee('Giá trị giao dịch trung bình')
         ->assertSee('Người mua')
@@ -139,7 +141,7 @@ test('students cannot view the revenue report', function (): void {
     $this->get(RevenueReportDetails::getUrl(['from' => '2026-11-20', 'until' => '2026-11-21 23:59:59.999999'], panel: 'admin'))
         ->assertForbidden();
 
-    foreach ([BusinessPerformanceOverview::class, TopRevenueCoursesWidget::class, CategoryRevenueWidget::class] as $widget) {
+    foreach ([BusinessPerformanceOverview::class, CheckoutFunnelWidget::class, TopRevenueCoursesWidget::class, CategoryRevenueWidget::class] as $widget) {
         Livewire::actingAs($student)->withoutLazyLoading()->test($widget)->assertForbidden();
     }
 });
@@ -162,6 +164,7 @@ test('business performance compares equivalent periods and counts orders once ac
     $filters = ['startDate' => '2026-11-18', 'endDate' => '2026-11-18'];
     $report = app(RevenueReportMetrics::class);
     $range = RevenueReportDateRange::fromFilters($filters);
+    expect($report->checkoutFunnel(...$range))->toMatchArray(['orders' => 3, 'started' => 2, 'paid' => 1, 'granted' => 0]);
     expect($report->performance(...$range))->toMatchArray([
         'sales' => '5', 'previous_sales' => '5', 'platform' => '0', 'incomplete' => 0,
         'orders' => 3, 'started' => 2, 'paid' => 1, 'abandoned' => 1,

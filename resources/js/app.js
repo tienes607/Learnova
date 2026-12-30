@@ -1,3 +1,4 @@
+import { initOrderPayment } from './order-payment';
 import {
     initLearnovaCompletionForms,
     initLearnovaLearningTabs,
@@ -5,6 +6,7 @@ import {
 } from './video-player';
 
 const bootLearnovaLearning = () => {
+    initOrderPayment();
     initLearnovaVideoPlayers();
     initLearnovaCompletionForms();
     initLearnovaLearningTabs();

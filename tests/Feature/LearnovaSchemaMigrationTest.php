@@ -49,8 +49,11 @@ test('the documented application tables and foreign keys are created', function 
     $publishedRevisionForeignKey = collect(Schema::getForeignKeys('courses'))
         ->first(fn (array $foreignKey): bool => $foreignKey['columns'] === ['id', 'published_revision_id']);
 
-    expect($foreignKeys)->toHaveCount(78)
-        ->and($columnCount)->toBe(352)
+    expect($foreignKeys)->toHaveCount(79)
+        ->and($columnCount)->toBe(357)
+        ->and(Schema::hasColumns('payments', ['last_vnpay_check_at', 'vnpay_check_issue']))->toBeTrue()
+        ->and(Schema::hasColumns('payouts', ['last_vnpay_check_at', 'vnpay_check_issue']))->toBeTrue()
+        ->and(collect(Schema::getForeignKeys('payments'))->firstWhere('columns', ['assigned_admin_id'])['foreign_table'])->toBe('users')
         ->and(collect(Schema::getForeignKeys('payouts'))->firstWhere('columns', ['assigned_admin_id'])['foreign_table'])->toBe('users')
         ->and(Schema::getColumnType('notifications', 'read_at'))->toBe('datetime')
         ->and(Schema::hasColumns('revenue_allocations', ['disputed_at', 'fee_before_split']))->toBeTrue()

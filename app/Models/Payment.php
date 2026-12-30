@@ -37,6 +37,7 @@ class Payment extends Model
             'succeeded_at' => 'immutable_datetime',
             'provider_paid_at' => 'immutable_datetime',
             'next_reconcile_at' => 'immutable_datetime',
+            'last_vnpay_check_at' => 'immutable_datetime',
             'reconciled_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
@@ -74,15 +75,45 @@ class Payment extends Model
     public function scopeWithGatewayEvidence(Builder $query): Builder
     {
         return $query->where(fn (Builder $query): Builder => $query->where('verification_source', 'ipn')
+            ->orWhere(fn (Builder $query): Builder => $query->where('verification_source', 'reconciliation')
+                ->where('reconciliation_status', 'resolved')->where('reconciliation_outcome', 'confirmed_failed')->where('payments.status', 'failed'))
             ->orWhere(fn (Builder $query): Builder => $query->where('verification_source', 'query')->has('verifiedQueryNotifications')));
+    }
+
+    public function scopeForReconciliationDisplay(Builder $query): Builder
+    {
+        return $query->where('status', 'succeeded')->withGatewayEvidence()
+            ->where(fn (Builder $query): Builder => $query->where('reconciliation_status', 'required')
+                ->orWhereIn('reconciliation_outcome', self::EXTERNAL_REFUND_OUTCOMES))
+            ->orderByRaw("CASE WHEN reconciliation_status = 'required' THEN 0 ELSE 1 END")
+            ->latest('id');
     }
 
     public function hasVerifiedGatewayResult(): bool
     {
         return $this->verified_at !== null && match ($this->verification_source) {
             'ipn' => true,
+            'reconciliation' => $this->status === 'failed' && $this->reconciliation_status === 'resolved'
+                && $this->reconciliation_outcome === 'confirmed_failed',
             'query' => $this->verified_query_notifications_exists ?? $this->verifiedQueryNotifications()->exists(),
             default => false,
+        };
+    }
+
+    public function failureAdvice(): ?string
+    {
+        if ($this->status !== 'failed' || ! $this->hasVerifiedGatewayResult() || $this->reconciliation_status === 'required') {
+            return null;
+        }
+
+        return match ($this->verification_source === 'ipn' ? $this->result_code : null) {
+            '09' => 'Thẻ chưa bật thanh toán trực tuyến. Hãy liên hệ ngân hàng hoặc chọn thẻ khác.',
+            '11' => 'Phiên thanh toán đã hết thời gian chờ. Hãy kiểm tra hạn đơn trước khi thử lại.',
+            '24' => 'Bạn đã hủy giao dịch tại VNPAY. Bạn có thể thử lại nếu vẫn muốn mua.',
+            '51' => 'Số dư chưa đủ. Hãy kiểm tra tài khoản hoặc chọn thẻ khác.',
+            '65' => 'Giao dịch vượt hạn mức trong ngày. Hãy kiểm tra hạn mức với ngân hàng.',
+            '75' => 'Ngân hàng đang bảo trì. Hãy thử lại sau hoặc chọn ngân hàng khác.',
+            default => 'Hãy kiểm tra thông tin thanh toán. Nếu tài khoản đã bị trừ tiền, hãy liên hệ hỗ trợ kèm mã đơn trước khi thử lại.',
         };
     }
 
@@ -155,6 +186,19 @@ class Payment extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'order_id', 'id');
+    }
+
+    public function assignedAdmin(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_admin_id')->withTrashed();
+    }
+
+    public function isOverdueForReview(): bool
+    {
+        return $this->provider === 'vnpay' && $this->environment === self::revenueEnvironment()
+            && $this->reconciliation_status === 'none' && $this->pay_url !== null
+            && $this->created_at->lt(now()->subHours(self::VNPAY_RETRY_HOURS))
+            && in_array($this->status, ['pending', 'processing', 'unknown'], true);
     }
 
     public function reconciler(): BelongsTo

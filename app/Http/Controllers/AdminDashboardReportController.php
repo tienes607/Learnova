@@ -39,6 +39,7 @@ class AdminDashboardReportController extends Controller
             ['Tổng tiền thanh toán xác minh', $summary['verifiedRevenue'], 'VND'],
             ['Hoàn tiền và điều chỉnh', $summary['adjustments'], 'VND'],
             [$enrollmentLabel, $summary['newEnrollments'], 'lượt'],
+            ['Học viên ghi danh không trùng', $summary['enrolledStudents'], 'học viên'],
             ['Tổng học viên toàn hệ thống', $summary['students'], 'học viên'],
             ['Tổng số khóa học', $summary['courses'], 'khóa học'],
             ['Khóa học đang mở bán', $summary['publishedCourses'], 'khóa học'],

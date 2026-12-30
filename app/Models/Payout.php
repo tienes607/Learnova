@@ -48,6 +48,7 @@ class Payout extends Model
         return [
             'amount' => 'decimal:2',
             'approved_at' => 'immutable_datetime',
+            'last_vnpay_check_at' => 'immutable_datetime',
             'confirmed_at' => 'immutable_datetime',
             'paid_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
