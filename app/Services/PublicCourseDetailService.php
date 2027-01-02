@@ -56,7 +56,7 @@ class PublicCourseDetailService
         abort_unless($course->isPubliclyAvailable(), 404);
 
         $course->load([
-            'instructor:id,name,bio,experience',
+            'instructor:id,name,avatar,bio,experience',
             'publishedRevision:id,course_id,version_no,title,category_id,level,thumbnail,content_snapshot,created_at',
             'publishedRevision.category:id,parent_id,name,slug',
             'publishedRevision.category.parent:id,name,slug',
@@ -160,6 +160,7 @@ class PublicCourseDetailService
             'totals' => $parsedSyllabus['totals'],
             'instructor' => [
                 'name' => (string) ($instructorModel?->name ?? 'Giảng viên Learnova'),
+                'avatar_url' => filled($instructorModel?->avatar) ? route('catalog.courses.instructor-avatar', $course) : null,
                 'bio' => $this->normalizeOptionalText($instructorModel?->bio),
                 'experience' => $this->normalizeOptionalText($instructorModel?->experience),
                 'published_courses_count' => $instructorPublishedCount,

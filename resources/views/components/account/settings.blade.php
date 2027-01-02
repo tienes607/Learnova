@@ -26,7 +26,7 @@
 
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
                 <x-account.avatar :user="$user" :initials="$initials" class="size-20 text-2xl" />
-                <x-form-field name="avatar" label="Ảnh đại diện" hint="JPG, PNG hoặc WebP, tối đa 2 MB. Để trống nếu muốn giữ ảnh hiện tại." class="min-w-0 flex-1">
+                <x-form-field name="avatar" label="Ảnh đại diện" :hint="'JPG, PNG hoặc WebP, tối đa 2 MB. Để trống nếu muốn giữ ảnh hiện tại.'.($user->role === User::ROLE_INSTRUCTOR ? ' Ảnh hiển thị công khai trên trang khóa học của bạn.' : '')" class="min-w-0 flex-1">
                     <input id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/webp" class="block w-full min-w-0 text-xs text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-4 file:py-3 file:font-semibold file:text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand" aria-invalid="{{ $errors->has('avatar') ? 'true' : 'false' }}" aria-describedby="avatar-hint{{ $errors->has('avatar') ? ' avatar-error' : '' }}">
                 </x-form-field>
             </div>

@@ -10,7 +10,9 @@ use App\Models\Review;
 use App\Models\User;
 use App\Services\PublicCourseDetailService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 uses(DatabaseTransactions::class);
@@ -469,4 +471,22 @@ test('course detail executes a constant number of queries regardless of review c
     DB::disableQueryLog();
 
     expect($queriesForEightReviews)->toBe($queriesForTwoReviews);
+});
+
+test('the instructor avatar is public only through a publicly available course', function (): void {
+    Storage::fake('local');
+    config(['filesystems.default' => 'local']);
+    Storage::put('avatars/teacher.png', UploadedFile::fake()->image('teacher.png')->getContent());
+    $course = createDetailPublishedCourse();
+    $url = route('catalog.courses.instructor-avatar', $course);
+
+    $this->get(route('catalog.courses.show', $course))->assertOk()->assertDontSee($url);
+    $this->get($url)->assertNotFound();
+
+    $course->instructor->update(['avatar' => 'avatars/teacher.png']);
+    $this->get(route('catalog.courses.show', $course))->assertOk()->assertSee($url);
+    $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/png');
+
+    $course->forceFill(['status' => 'unpublished'])->save();
+    $this->get($url)->assertNotFound();
 });

@@ -29,16 +29,51 @@
         </div>
     </section>
 
-    <section aria-labelledby="recent-students" class="mt-5 rounded-panel border border-line bg-surface p-5 sm:p-6">
-        <div class="flex items-center justify-between gap-3"><div><h2 id="recent-students" class="font-heading text-lg font-bold text-ink">Ghi danh gần đây</h2><p class="mt-1 text-sm text-muted">Tối đa 50 lượt ghi danh mới nhất.</p></div><span class="rounded-lg bg-tint px-3 py-2 text-xs font-semibold text-brand">{{ $report['students']->count() }} lượt</span></div>
-        <div class="mt-5 overflow-x-auto">
-            <table class="w-full min-w-[680px] text-left text-sm"><thead class="border-y border-line bg-canvas text-xs uppercase tracking-wide text-muted"><tr><th class="px-4 py-3">Học viên</th><th class="px-4 py-3">Email</th><th class="px-4 py-3">Khóa học</th><th class="px-4 py-3 text-right">Ngày ghi danh</th></tr></thead><tbody class="divide-y divide-line">
-                @forelse ($report['students'] as $enrollment)
-                    <tr><td class="px-4 py-4 font-semibold text-ink">{{ $enrollment->learner?->name ?? 'Học viên' }}</td><td class="px-4 py-4 text-muted">{{ $enrollment->learner?->email ?? '—' }}</td><td class="px-4 py-4 text-ink">{{ $enrollment->course?->title ?? '—' }}</td><td class="px-4 py-4 text-right text-muted">{{ $enrollment->enrolled_at?->format('d/m/Y') }}</td></tr>
-                @empty
-                    <tr><td colspan="4" class="px-4 py-10 text-center text-muted">Chưa có học viên ghi danh.</td></tr>
-                @endforelse
-            </tbody></table>
+    <section id="student-list" aria-labelledby="student-list-heading" class="mt-5 scroll-mt-20 rounded-panel border border-line bg-surface p-5 sm:p-6">
+        <div class="flex items-center justify-between gap-3">
+            <h2 id="student-list-heading" class="font-heading text-lg font-bold text-ink">Danh sách ghi danh</h2>
+            <span class="shrink-0 rounded-lg bg-tint px-3 py-2 text-xs font-semibold text-brand">{{ number_format($report['students']->total(), 0, ',', '.') }} lượt</span>
         </div>
+
+        @if ($errors->any())
+            <p role="alert" class="mt-4 rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger">{{ $errors->first() }}</p>
+        @endif
+
+        <form method="GET" action="{{ route('instructor.students.index') }}#student-list" class="mt-5 grid grid-cols-1 items-end gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <div>
+                <label for="student-search" class="mb-2 block text-sm font-semibold text-ink">Tìm học viên</label>
+                <input id="student-search" type="search" name="q" value="{{ $filters['q'] }}" maxlength="100" placeholder="Tên hoặc email" class="learnova-control h-12 py-0">
+            </div>
+            <div>
+                <label for="student-course" class="mb-2 block text-sm font-semibold text-ink">Khóa học</label>
+                <select id="student-course" name="course_id" class="learnova-control h-12 py-0">
+                    <option value="">Tất cả khóa học</option>
+                    @foreach ($report['courses'] as $course)
+                        <option value="{{ $course->id }}" @selected($filters['course_id'] === $course->id)>{{ $course->title }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="flex items-center gap-3">
+                <button type="submit" class="learnova-primary h-12">Lọc</button>
+                @if ($filters['q'] !== null || $filters['course_id'] !== null)
+                    <a href="{{ route('instructor.students.index') }}#student-list" class="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-brand hover:underline">Xóa bộ lọc</a>
+                @endif
+            </div>
+        </form>
+
+        @if ($report['students']->isEmpty())
+            <p class="mt-5 border-t border-line py-10 text-center text-sm text-muted">{{ $filters['q'] !== null || $filters['course_id'] !== null ? 'Không tìm thấy học viên phù hợp.' : 'Chưa có học viên ghi danh.' }}</p>
+        @else
+            <div class="mt-5 overflow-x-auto">
+                <table class="w-full min-w-[680px] text-left text-sm"><thead class="border-y border-line bg-canvas text-xs uppercase tracking-wide text-muted"><tr><th class="px-4 py-3">Học viên</th><th class="px-4 py-3">Email</th><th class="px-4 py-3">Khóa học</th><th class="px-4 py-3 text-right">Ngày ghi danh</th></tr></thead><tbody class="divide-y divide-line">
+                    @foreach ($report['students'] as $enrollment)
+                        <tr><td class="px-4 py-4 font-semibold text-ink">{{ $enrollment->learner?->name ?? 'Học viên' }}</td><td class="px-4 py-4 text-muted">{{ $enrollment->learner?->email ?? '—' }}</td><td class="px-4 py-4 text-ink">{{ $enrollment->course?->title ?? '—' }}</td><td class="px-4 py-4 text-right text-muted">{{ $enrollment->enrolled_at?->format('d/m/Y') }}</td></tr>
+                    @endforeach
+                </tbody></table>
+            </div>
+        @endif
+        @if ($report['students']->hasPages())
+            <div class="mt-5">{{ $report['students']->links() }}</div>
+        @endif
     </section>
 @endsection

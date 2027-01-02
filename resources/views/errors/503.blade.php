@@ -1,0 +1,1 @@
+<x-error-page code="503" title="Tạm thời chưa phục vụ được" :message="in_array($exception->getMessage(), ['', 'Service Unavailable'], true) ? 'Chức năng này đang tạm ngừng. Vui lòng thử lại sau.' : $exception->getMessage()"></x-error-page>

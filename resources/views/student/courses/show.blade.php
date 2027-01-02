@@ -452,9 +452,7 @@
                     <div id="panel-instructor" role="tabpanel" aria-labelledby="tab-instructor" data-tab-panel="instructor" class="mt-8 hidden">
                         <article class="rounded-2xl border border-line bg-surface p-6 sm:p-7">
                             <div class="flex flex-wrap items-center gap-4">
-                                <div class="inline-flex size-16 shrink-0 items-center justify-center rounded-full bg-tint font-heading text-xl font-bold text-brand select-none">
-                                    {{ $instructorInitials }}
-                                </div>
+                                <x-account.avatar :src="$instructor['avatar_url']" :initials="$instructorInitials" class="size-16 text-xl" />
                                 <div>
                                     <h2 class="font-heading text-xl font-bold text-ink">{{ $instructor['name'] }}</h2>
                                     <p class="mt-1 text-xs text-muted">

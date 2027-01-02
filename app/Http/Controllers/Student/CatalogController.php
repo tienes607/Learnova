@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Student;
 use App\Http\Controllers\Controller;
 use App\Models\Course;
 use App\Services\CourseThumbnailStorage;
+use App\Services\ManageOwnAccount;
 use App\Services\PublicCatalogService;
 use App\Services\PublicCourseDetailService;
 use Illuminate\Contracts\View\View;
@@ -91,5 +92,12 @@ class CatalogController extends Controller
         abort_unless(is_string($path) && CourseThumbnailStorage::isManagedPath($path), 404);
 
         return $this->thumbnails->stream($path);
+    }
+
+    public function instructorAvatar(Course $course, ManageOwnAccount $accounts): StreamedResponse
+    {
+        abort_unless($course->isPubliclyAvailable() && $course->instructor !== null, 404);
+
+        return $accounts->streamAvatar($course->instructor);
     }
 }

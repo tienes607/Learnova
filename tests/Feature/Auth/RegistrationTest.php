@@ -163,3 +163,14 @@ test('registration validates required fields when payload is empty', function ()
 
     $this->assertGuest();
 });
+
+test('registration stores the submitted full name and rejects one that is too long', function (): void {
+    $input = ['email' => 'hoten@example.test', 'password' => 'secret123', 'password_confirmation' => 'secret123'];
+
+    $this->get(route('register'))->assertOk()->assertSee('name="name"', false);
+    $this->post(route('register.store'), [...$input, 'name' => str_repeat('a', 256)])
+        ->assertSessionHasErrors(['name' => 'Họ và tên không được vượt quá 255 ký tự.']);
+    $this->post(route('register.store'), [...$input, 'name' => '  Nguyễn Minh Anh '])->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('users', ['email' => 'hoten@example.test', 'name' => 'Nguyễn Minh Anh', 'role' => 'student']);
+});

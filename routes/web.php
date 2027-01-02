@@ -26,6 +26,7 @@ use Illuminate\Support\HtmlString;
 Route::get('/', [CatalogController::class, 'home'])->name('home');
 Route::get('/courses', [CatalogController::class, 'index'])->name('catalog.index');
 Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumbnail'])->name('catalog.courses.thumbnail');
+Route::get('/courses/{course:slug}/instructor-avatar', [CatalogController::class, 'instructorAvatar'])->name('catalog.courses.instructor-avatar');
 Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->withTrashed()->name('catalog.courses.show');
 Route::post('/courses/{course:slug}/orders', [OrderController::class, 'store'])->withTrashed()->name('orders.store');
 Route::post('/courses/{course:slug}/enroll-free', [FreeEnrollmentController::class, 'store'])->withTrashed()->name('courses.enroll-free');
