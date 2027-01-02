@@ -2,6 +2,7 @@
 
 use App\Filament\Pages\RevenueReportDetails;
 use App\Filament\Pages\VnpayPayments;
+use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Filament\Support\PaymentDisplayStatus;
 use App\Filament\Support\RevenueReportMetrics;
@@ -9,6 +10,7 @@ use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
 use App\Models\Payment;
 use App\Models\RevenuePolicy;
 use App\Models\User;
+use App\Notifications\DecisionNotification;
 use App\Services\AdminSystemStatsMetrics;
 use App\Services\AllocatePaymentRevenue;
 use App\Services\InstructorRevenueSummary;
@@ -18,6 +20,7 @@ use App\Services\VnpayCheckout;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../Support/VnpayPurchase.php';
@@ -143,6 +146,7 @@ test('a late charge on an expired order cannot be reconciled as a missing alloca
 });
 
 test('only an admin can settle a verified late purchase once using the purchased revision and original policy', function (): void {
+    Notification::fake();
     $order = vnpayOrder();
     $payment = vnpayAttempt($order);
     $request = route('payments.vnpay.ipn', vnpayIpn($payment));
@@ -175,6 +179,8 @@ test('only an admin can settle a verified late purchase once using the purchased
         ->and(fn () => $purchases->recordExternalRefund($admin, $payment, 'RF-123'))->toThrow(DomainException::class)
         ->and($order->fresh()->settled_payment_id)->toBe($payment->id)
         ->and($order->fresh()->paid_at->equalTo($payment->succeeded_at))->toBeTrue()
+        ->and($payment->auditLogs()->where('action', 'payment.settled')->sole()->actor_id)->toBe($admin->id)
+        ->and($payment->auditLogs()->where('action', 'enrollment.paid_granted')->sole()->actor_id)->toBe($admin->id)
         ->and($payment->grant()->sole()->granted_at->equalTo(now()))->toBeTrue()
         ->and($payment->grant()->sole()->granted_revision_id)->toBe($order->purchased_revision_id)
         ->and($payment->allocation()->sole()->policy_id)->toBe($policy->id);
@@ -182,6 +188,7 @@ test('only an admin can settle a verified late purchase once using the purchased
         'id' => $payment->id, 'reconciliation_status' => 'resolved', 'reconciled_by' => $admin->id, 'reconciliation_outcome' => 'settled',
     ]);
     $this->assertDatabaseHas('audit_logs', ['action' => 'revenue.allocated', 'actor_id' => $admin->id, 'payment_id' => $payment->id]);
+    Notification::assertSentToTimes($order->buyer, DecisionNotification::class, 1);
     $this->actingAs($order->buyer)->get(route('orders.payment.show', $order->order_number))->assertSee('Thanh toán thành công.');
 });
 
@@ -214,6 +221,8 @@ test('an external refund requires a reference and releases checkout without gran
         ->assertActionHidden(TestAction::make('settle_late_payment')->table($payment))
         ->assertTableColumnStateSet('status', PaymentDisplayStatus::Refunded, $payment->refresh());
     Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertSee('RF-123');
+    Livewire::test(ListOrders::class)->filterTable('payment_status', 'refunded')
+        ->assertCanSeeTableRecords([$order])->assertCanNotSeeTableRecords([$newOrder]);
     $report = app(RevenueReportMetrics::class);
     $from = now()->startOfDay();
     $until = now()->endOfDay();

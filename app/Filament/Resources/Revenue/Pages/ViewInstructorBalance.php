@@ -5,12 +5,15 @@ namespace App\Filament\Resources\Revenue\Pages;
 use App\Filament\Resources\Revenue\InstructorBalanceResource;
 use App\Filament\Resources\Revenue\PayoutResource;
 use App\Filament\Resources\Revenue\Schemas\CreatePayoutForm;
+use App\Filament\Support\ExportInstructorStatementAction;
 use App\Models\Payout;
 use App\Models\User;
 use App\Services\InstructorRevenueSummary;
 use App\Services\ManageInstructorPayouts;
+use App\Services\UserAccountGovernance;
 use DomainException;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Textarea;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
@@ -18,6 +21,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Gate;
+use InvalidArgumentException;
 
 class ViewInstructorBalance extends ViewRecord
 {
@@ -29,6 +33,9 @@ class ViewInstructorBalance extends ViewRecord
         $instructor = $this->getRecord();
 
         return [
+            ExportInstructorStatementAction::make($instructor),
+            $this->restrictionAction(true),
+            $this->restrictionAction(false),
             Action::make('create_payout')
                 ->label('Tạo lệnh chi trả')
                 ->icon(Heroicon::OutlinedBanknotes)
@@ -59,19 +66,43 @@ class ViewInstructorBalance extends ViewRecord
         ];
     }
 
+    private function restrictionAction(bool $block): Action
+    {
+        $label = $block ? 'Chặn chi trả' : 'Mở lại chi trả';
+
+        return Action::make($block ? 'block_payouts' : 'unblock_payouts')
+            ->label($label)
+            ->color($block ? 'danger' : 'warning')
+            ->authorize('managePayoutRestriction')
+            ->visible(fn (User $record): bool => $record->payouts_blocked !== $block)
+            ->modalHeading(fn (User $record): string => $label.' cho '.$record->name)
+            ->modalDescription($block
+                ? 'Giảng viên vẫn đăng nhập được. Hệ thống sẽ chặn tạo và xác nhận lệnh chi, đồng thời giữ nguyên các khoản đang chờ xử lý.'
+                : 'Các lệnh vẫn phải đáp ứng điều kiện chi trả. Thao tác này không mở khóa đăng nhập hoặc tự động chuyển tiền.')
+            ->modalSubmitActionLabel($label)
+            ->schema([
+                Textarea::make('reason')->label('Lý do')->trim()->required()->maxLength(1000)
+                    ->helperText('Lý do sẽ được lưu trong nhật ký quản trị.'),
+            ])
+            ->action(function (Action $action, User $record, array $data, UserAccountGovernance $accounts) use ($block): void {
+                try {
+                    $accounts->setPayoutRestriction(auth()->user(), $record, $block, $data['reason']);
+                } catch (InvalidArgumentException $exception) {
+                    Notification::make()->title($exception->getMessage())->danger()->send();
+                    $action->halt();
+                }
+
+                $record->refresh();
+                Notification::make()->title($block ? 'Đã chặn chi trả.' : 'Đã mở lại chi trả.')->success()->send();
+            });
+    }
+
     public function infolist(Schema $schema): Schema
     {
         /** @var User $instructor */
         $instructor = $this->getRecord();
         $summary = app(InstructorRevenueSummary::class);
         $balance = $summary->calculate($instructor);
-        $payoutStatus = match (true) {
-            $balance['requires_review'] => 'Cần kiểm tra dữ liệu số dư',
-            ! $instructor->canReceivePayouts() => 'Đang hạn chế chi trả',
-            $balance['available'] === '0' => 'Đang chờ số dư khả dụng',
-            ! $instructor->hasPayoutDestination() => 'Chờ giảng viên lưu tài khoản nhận tiền',
-            default => 'Có thể chi trả',
-        };
 
         return $schema->components([
             Section::make('Thông tin giảng viên')
@@ -82,13 +113,26 @@ class ViewInstructorBalance extends ViewRecord
                     TextEntry::make('created_at')->label('Ngày đăng ký')->dateTime('d/m/Y H:i', 'Asia/Ho_Chi_Minh'),
                     TextEntry::make('payout_restriction')
                         ->label('Trạng thái chi trả')
-                        ->state($payoutStatus)
+                        ->state(fn (User $record): string => match (true) {
+                            $balance['requires_review'] => 'Cần kiểm tra dữ liệu số dư',
+                            ! $record->canReceivePayouts() => 'Đang hạn chế chi trả',
+                            $balance['available'] === '0' => 'Đang chờ số dư khả dụng',
+                            ! $record->hasPayoutDestination() => 'Chờ giảng viên lưu tài khoản nhận tiền',
+                            default => 'Có thể chi trả',
+                        })
                         ->badge()
-                        ->color(match ($payoutStatus) {
+                        ->color(fn (string $state): string => match ($state) {
                             'Có thể chi trả' => 'success',
                             'Đang chờ số dư khả dụng' => 'gray',
                             default => 'warning',
                         }),
+                    TextEntry::make('restriction_reason')
+                        ->label('Lý do chặn chi trả')
+                        ->visible(fn (User $record): bool => $record->payouts_blocked)
+                        ->state(fn (User $record): ?string => $record->subjectAuditLogs()
+                            ->where('action', 'user.payouts_blocked')->latest('id')->value('reason'))
+                        ->placeholder('Chưa ghi nhận lý do.')
+                        ->columnSpanFull(),
                 ]),
             Section::make('Tài khoản nhận tiền')
                 ->columns(3)

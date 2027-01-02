@@ -3,7 +3,10 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\HasQuickReportPeriods;
+use App\Filament\Support\RevenueReportDateRange;
+use App\Filament\Widgets\BusinessPerformanceOverview;
 use App\Filament\Widgets\CategoryRevenueWidget;
+use App\Filament\Widgets\CheckoutFunnelWidget;
 use App\Filament\Widgets\RevenueReportChartWidget;
 use App\Filament\Widgets\RevenueStatsOverview;
 use App\Filament\Widgets\TopRevenueCoursesWidget;
@@ -12,6 +15,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\Widget;
 use Illuminate\Contracts\Support\Htmlable;
+use Livewire\Attributes\Locked;
 use UnitEnum;
 
 /**
@@ -19,7 +23,14 @@ use UnitEnum;
  */
 class RevenueStats extends Dashboard
 {
-    use HasQuickReportPeriods;
+    use HasQuickReportPeriods {
+        mountHasFilters as protected loadReportFilters;
+        updatedFilters as protected persistReportFilters;
+    }
+
+    /** @var array<string, mixed> */
+    #[Locked]
+    public array $appliedFilters = [];
 
     protected static string $routePath = '/reports/revenue';
 
@@ -41,6 +52,41 @@ class RevenueStats extends Dashboard
     public static function canAccess(): bool
     {
         return auth()->user()?->hasPermission('reports.view') ?? false;
+    }
+
+    public function mountHasFilters(): void
+    {
+        $key = $this->getFiltersSessionKey();
+        $saved = session()->get($key) ?? [];
+        $requested = $this->filters ?: $saved;
+        $this->normalizeTableFilterValuesFromQueryString($requested);
+
+        $field = RevenueReportDateRange::invalidField($requested);
+        if ($field !== null) {
+            $this->filters = null;
+            if (RevenueReportDateRange::invalidField($saved)) {
+                session()->forget($key);
+            }
+        }
+
+        $this->loadReportFilters();
+        $this->appliedFilters = $this->filters ?? [];
+        if ($field !== null) {
+            $this->addError("filters.{$field}", RevenueReportDateRange::INVALID_RANGE);
+        }
+    }
+
+    public function updatedFilters(): void
+    {
+        $this->resetValidation(['filters.startDate', 'filters.endDate']);
+        if ($field = RevenueReportDateRange::invalidField($this->filters ?? [])) {
+            $this->getFiltersForm()->fill($this->appliedFilters);
+            $this->addError("filters.{$field}", RevenueReportDateRange::INVALID_RANGE);
+        } else {
+            $this->appliedFilters = $this->filters ?? [];
+        }
+
+        $this->persistReportFilters();
     }
 
     public function filtersForm(Schema $schema): Schema
@@ -66,6 +112,8 @@ class RevenueStats extends Dashboard
     {
         return [
             RevenueStatsOverview::class,
+            BusinessPerformanceOverview::class,
+            CheckoutFunnelWidget::class,
             RevenueReportChartWidget::class,
             TopRevenueCoursesWidget::class,
             CategoryRevenueWidget::class,

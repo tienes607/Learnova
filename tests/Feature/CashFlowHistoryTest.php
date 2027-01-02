@@ -3,17 +3,21 @@
 use App\Filament\Instructor\Pages\InstructorCashFlowHistory;
 use App\Filament\Pages\CashFlowHistory;
 use App\Filament\Resources\Revenue\Pages\ListPayouts;
+use App\Filament\Resources\Revenue\Pages\ViewInstructorBalance;
 use App\Filament\Resources\Revenue\PayoutResource;
 use App\Filament\Widgets\PayoutHistoryTableWidget;
 use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
 use App\Models\FinancialAdjustment;
 use App\Models\PayoutItem;
 use App\Models\User;
+use App\Services\InstructorMonthlyStatement;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Livewire\Livewire;
+use OpenSpout\Reader\XLSX\Reader;
 
 require_once __DIR__.'/../Support/ModelFixture.php';
 
@@ -23,6 +27,73 @@ beforeEach(function (): void {
     $this->withoutVite();
     Livewire::withoutLazyLoading();
     $this->travelTo(Carbon::parse('2026-12-03 02:00:00'));
+});
+
+test('a monthly workbook reconciles opening balance, effective adjustments, actual payouts and current holds', function (): void {
+    $previous = cashFlowHistoryFixture('PREVIOUS', '2026-10-31 16:59:59.999999');
+    $teacher = $previous['Instructor'];
+    $current = cashFlowHistoryFixture('NOVEMBER', '2026-10-31 17:00:00', $teacher);
+    $current['Order']->forceFill(['course_title' => '=Learnova & Co'])->saveOrFail();
+    $current['RevenueAllocation']->forceFill(['disputed_at' => now(), 'gateway_fee_amount' => 1])->saveOrFail();
+    $previous['RevenueAllocation']->forceFill(['eligible_at' => now()->addDay()])->saveOrFail();
+    $paidAt = '2026-11-30 16:59:59.999999';
+    $previous['Payout']->forceFill([
+        'status' => 'succeeded', 'approved_at' => $paidAt, 'confirmed_at' => $paidAt,
+        'confirmed_by' => $previous['Admin']->id, 'paid_at' => $paidAt, 'external_reference' => 'BANK-REF',
+        'evidence_key' => 'private/receipt', 'evidence_hash' => str_repeat('e', 64),
+    ])->saveOrFail();
+    $foreign = cashFlowHistoryFixture('FOREIGN', '2026-11-24 00:00:00', $teacher);
+    $foreign['Payment']->forceFill(['environment' => 'production'])->saveOrFail();
+    $foreign['Payout']->forceFill(['environment' => 'production'])->saveOrFail();
+    cashFlowHistoryFixture('OTHER');
+
+    $download = Livewire::actingAs($previous['Admin'])->test(CashFlowHistory::class)
+        ->callAction('export_statement', ['instructor_id' => $teacher->id, 'month' => '2026-11'])
+        ->assertHasNoActionErrors()->assertFileDownloaded("sao-ke-{$teacher->id}-2026-11.xlsx");
+    $path = tempnam(sys_get_temp_dir(), 'statement-');
+    $reader = new Reader;
+    try {
+        file_put_contents($path, base64_decode($download->effects['download']['content'], true));
+        $reader->open($path);
+        $sheets = [];
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $sheets[$sheet->getName()][] = $row->toArray();
+            }
+        }
+        expect(array_column($sheets['Tổng hợp'], 1, 0))->toMatchArray([
+            'Số dư đầu kỳ' => 3, 'Doanh thu được chia' => 4, 'Điều chỉnh' => -1, 'Đã chi trả' => 2,
+            'Số dư cuối kỳ' => 4, 'Phí cổng của các giao dịch trong kỳ' => 1,
+            'Giữ cho lệnh chi trả' => 2, 'Đang tranh chấp' => 1, 'Chưa đến hạn chi' => 1,
+        ])->and($sheets['Theo khóa học'][1][1])->toBe('=Learnova & Co')
+            ->and($sheets['Giao dịch'])->toHaveCount(2)
+            ->and($sheets['Giao dịch'][1][0])->toBe('01/11/2026 00:00:00')
+            ->and($sheets['Điều chỉnh'][1][6])->toBe('Điều chỉnh NOVEMBER')
+            ->and($sheets['Đã chi trả'][1][3])->toBe('BANK-REF')
+            ->and($sheets['Đang giữ lúc xuất'])->toHaveCount(4)
+            ->and(json_encode($sheets, JSON_UNESCAPED_SLASHES))->not->toContain('FOREIGN', 'OTHER', 'private/receipt');
+    } finally {
+        $reader->close();
+        unlink($path);
+    }
+});
+
+test('statement downloads enforce ownership, the selected month and the balance page record', function (): void {
+    $own = cashFlowHistoryFixture('OWN');
+    $other = cashFlowHistoryFixture('OTHER');
+    $instructor = $own['Instructor'];
+    Livewire::actingAs($instructor)->test(InstructorCashFlowHistory::class)
+        ->callAction('export_statement', ['month' => '2026-11', 'instructor_id' => $other['Instructor']->id])
+        ->assertFileDownloaded("sao-ke-{$instructor->id}-2026-11.xlsx");
+    expect(fn () => app(InstructorMonthlyStatement::class)->generate($other['Instructor'], '2026-11'))
+        ->toThrow(AuthorizationException::class);
+    $report = app(InstructorMonthlyStatement::class)->generate($instructor, '2026-11');
+    expect($report['fees'])->toBeNull()->and($report['sales'][0][2])->toBe('VNPAY-OWN');
+    Livewire::test(InstructorCashFlowHistory::class)
+        ->callAction('export_statement', ['month' => '2027-01'])
+        ->assertHasActionErrors(['month'])->assertNoFileDownloaded();
+    Livewire::actingAs($own['Admin'])->test(ViewInstructorBalance::class, ['record' => $instructor->id])
+        ->callAction('export_statement', ['month' => '2026-12'])->assertFileDownloaded("sao-ke-{$instructor->id}-2026-12.xlsx");
 });
 
 test('admins see all allocations, adjustments and payouts with their transaction references', function (): void {

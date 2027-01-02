@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Courses\Tables;
 
+use App\Filament\Support\AccessActions;
 use App\Filament\Support\CourseManagementActions;
 use App\Models\Category;
 use App\Models\Course;
@@ -32,6 +33,8 @@ class CoursesTable
                     CourseManagementActions::rejectAction(),
                     CourseManagementActions::publishAction(),
                     CourseManagementActions::unpublishAction(),
+                    AccessActions::course(true),
+                    AccessActions::course(false),
                     CourseManagementActions::deleteAction(),
                 ])->icon('heroicon-m-ellipsis-vertical')->tooltip('Tùy chọn')->dropdownPlacement('bottom-end'),
             ])
@@ -146,6 +149,7 @@ class CoursesTable
                     ->toggleable(),
 
                 TextColumn::make('status')
+                    ->description(fn (Course $record): ?string => $record->blocked_at ? 'Đã chặn truy cập' : null)
                     ->label('Trạng thái')
                     ->badge()
                     ->color(fn (string $state): string => match ($state) {

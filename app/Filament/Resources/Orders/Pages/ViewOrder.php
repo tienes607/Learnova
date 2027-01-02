@@ -3,13 +3,16 @@
 namespace App\Filament\Resources\Orders\Pages;
 
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\OrderActivityTimeline;
 use App\Filament\Support\PaymentDisplayStatus;
+use App\Models\Order;
 use App\Models\Payment;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -100,16 +103,24 @@ class ViewOrder extends ViewRecord
 
                     TextEntry::make('created_at')
                         ->label('Ngày tạo đơn')
-                        ->dateTime('d/m/Y H:i:s'),
+                        ->dateTime('d/m/Y H:i:s', 'Asia/Ho_Chi_Minh'),
 
                     TextEntry::make('expires_at')
                         ->label('Hạn thanh toán')
-                        ->dateTime('d/m/Y H:i:s'),
+                        ->dateTime('d/m/Y H:i:s', 'Asia/Ho_Chi_Minh'),
 
                     TextEntry::make('paid_at')
                         ->label('Ngày thanh toán')
-                        ->dateTime('d/m/Y H:i:s')
+                        ->dateTime('d/m/Y H:i:s', 'Asia/Ho_Chi_Minh')
                         ->placeholder('Chưa thanh toán'),
+                ]),
+
+            Section::make('Dòng thời gian đơn hàng')
+                ->description('Theo giờ Việt Nam, từ lúc tạo đơn đến lần xử lý gần nhất.')
+                ->collapsible()
+                ->schema([
+                    View::make('filament.components.order-activity-timeline')
+                        ->viewData(fn (Order $record): array => ['events' => OrderActivityTimeline::events($record)]),
                 ]),
 
             Section::make('Lịch sử giao dịch thanh toán')
@@ -161,7 +172,7 @@ class ViewOrder extends ViewRecord
                             TextEntry::make('reconciled_at')
                                 ->label('Thời điểm đối soát')
                                 ->visible(fn (Payment $record): bool => $record->reconciled_at !== null)
-                                ->dateTime('d/m/Y H:i:s'),
+                                ->dateTime('d/m/Y H:i:s', 'Asia/Ho_Chi_Minh'),
 
                             TextEntry::make('reconciler.name')
                                 ->label('Người đối soát')
@@ -169,16 +180,16 @@ class ViewOrder extends ViewRecord
 
                             TextEntry::make('created_at')
                                 ->label('Thời điểm tạo giao dịch')
-                                ->dateTime('d/m/Y H:i:s'),
+                                ->dateTime('d/m/Y H:i:s', 'Asia/Ho_Chi_Minh'),
 
                             TextEntry::make('verified_at')
                                 ->label('Thời điểm xác minh')
-                                ->dateTime('d/m/Y H:i:s')
+                                ->dateTime('d/m/Y H:i:s', 'Asia/Ho_Chi_Minh')
                                 ->placeholder('Chưa xác minh'),
 
                             TextEntry::make('succeeded_at')
                                 ->label('Thời điểm thanh toán thành công')
-                                ->dateTime('d/m/Y H:i:s')
+                                ->dateTime('d/m/Y H:i:s', 'Asia/Ho_Chi_Minh')
                                 ->placeholder('Chưa có'),
                         ]),
                 ]),

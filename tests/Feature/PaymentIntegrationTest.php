@@ -7,6 +7,7 @@ use App\Filament\Resources\Revenue\Pages\CreateRevenuePolicy;
 use App\Filament\Resources\Revenue\Pages\ViewInstructorBalance;
 use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Filament\Support\PaymentDisplayStatus;
+use App\Filament\Support\RevenueReportMetrics;
 use App\Filament\Widgets\EnrollmentCoursesTableWidget;
 use App\Filament\Widgets\RevenueAllocationsHistoryTableWidget;
 use App\Filament\Widgets\TopRevenueCoursesWidget;
@@ -15,6 +16,7 @@ use App\Models\CourseRevision;
 use App\Models\DemoWallet;
 use App\Models\Payout;
 use App\Models\User;
+use App\Notifications\DecisionNotification;
 use App\Notifications\PayoutConfirmationCode;
 use App\Services\InstructorPayoutAccount;
 use App\Services\InstructorRevenueSummary;
@@ -81,6 +83,8 @@ test('an explicitly enabled Railway sandbox carries a signed purchase through to
     $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '00');
     $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '02');
 
+    expect($instructor->notifications()->where('type', DecisionNotification::class)->count())->toBe(1);
+
     expect(app(InstructorRevenueSummary::class)->calculate($instructor))
         ->toMatchArray(['earned' => '349304', 'paid' => '5000', 'available' => '344304', 'pending_payout' => '0']);
     $this->get(route('instructor.payouts.index', ['tab' => 'payouts', 'course_id' => $order->course_id]))
@@ -142,6 +146,8 @@ test('a late success on the first attempt cannot double count a purchase settled
 
     $this->assertDatabaseHas('orders', ['id' => $order->id, 'settled_payment_id' => $retry->id, 'status' => 'paid']);
     $this->assertDatabaseHas('payments', ['id' => $first->id, 'status' => 'succeeded', 'reconciliation_status' => 'required']);
+    expect(app(RevenueReportMetrics::class)->checkoutFunnel(now()->startOfDay(), now()->endOfDay()))
+        ->toMatchArray(['orders' => 1, 'started' => 1, 'paid' => 1, 'granted' => 1]);
     $this->get(route('orders.index'))->assertSeeTextInOrder([$order->order_number, 'Đã thanh toán', 'Thanh toán thành công.'])
         ->assertDontSeeText('Thanh toán thất bại.');
     $this->assertDatabaseMissing('revenue_allocations', ['payment_id' => $first->id]);

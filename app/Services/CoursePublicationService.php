@@ -11,7 +11,6 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use InvalidArgumentException;
 
 class CoursePublicationService
 {
@@ -30,7 +29,7 @@ class CoursePublicationService
      *     stats: array{sections: int, lessons: int, video_lessons: int, text_lessons: int, total_duration_minutes: int}
      * }
      */
-    public function evaluatePreflight(Course $course): array
+    public function evaluatePreflight(Course $course, ?string $snapshotHash = null): array
     {
         $course->loadMissing('category:id,name');
 
@@ -167,6 +166,21 @@ class CoursePublicationService
             ],
         ];
 
+        $latest = $course->latestSubmission;
+        if ($latest?->status === 'rejected') {
+            $snapshotHash ??= $this->governance->snapshotHash($course, $this->governance->buildContentSnapshot($course));
+            $changed = $latest->revision->snapshot_hash !== $snapshotHash;
+            $items[] = [
+                'key' => 'revised_content',
+                'label' => 'Cập nhật nội dung sau khi bị từ chối',
+                'detail' => $changed
+                    ? 'Nội dung đã thay đổi so với bản bị từ chối.'
+                    : 'Vui lòng cập nhật nội dung khóa học trước khi gửi duyệt lại.',
+                'passed' => $changed,
+                'required' => true,
+            ];
+        }
+
         $blockingMessages = [];
         foreach ($items as $item) {
             if ($item['required'] && ! $item['passed']) {
@@ -285,26 +299,14 @@ class CoursePublicationService
                 abort(409, 'Khóa học hiện đang có bản gửi chờ quản trị viên xét duyệt.');
             }
 
-            $preflight = $this->evaluatePreflight($freshCourse);
+            $snapshot = $this->governance->buildContentSnapshot($freshCourse);
+            $snapshotHash = $this->governance->snapshotHash($freshCourse, $snapshot);
+            $preflight = $this->evaluatePreflight($freshCourse, $snapshotHash);
             if (! $preflight['can_submit']) {
                 throw ValidationException::withMessages([
                     'publication' => $preflight['blocking_messages'][0] ?? 'Khóa học chưa đủ điều kiện gửi xét duyệt.',
                 ]);
             }
-
-            $snapshot = $this->governance->buildContentSnapshot($freshCourse);
-            $envelope = [
-                'title' => $freshCourse->title,
-                'category_id' => (string) $freshCourse->category_id,
-                'level' => $freshCourse->level,
-                'thumbnail' => $freshCourse->thumbnail,
-                'content_snapshot' => $snapshot,
-            ];
-
-            $snapshotHash = hash(
-                'sha256',
-                json_encode($this->canonicalize($envelope), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-            );
 
             $now = CarbonImmutable::now();
             $nextVersion = ((int) CourseRevision::query()
@@ -380,26 +382,5 @@ class CoursePublicationService
         }
 
         return true;
-    }
-
-    private function canonicalize(mixed $value): mixed
-    {
-        if (is_float($value)) {
-            throw new InvalidArgumentException('Snapshot values cannot contain floating point numbers.');
-        }
-
-        if (! is_array($value)) {
-            return $value;
-        }
-
-        if (! array_is_list($value)) {
-            ksort($value, SORT_STRING);
-        }
-
-        foreach ($value as $key => $item) {
-            $value[$key] = $this->canonicalize($item);
-        }
-
-        return $value;
     }
 }

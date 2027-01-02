@@ -11,7 +11,6 @@ use App\Models\Payout;
 use App\Models\RevenueAllocation;
 use App\Models\User;
 use App\Services\InstructorRevenueSummary;
-use Brick\Math\BigInteger;
 use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -62,14 +61,6 @@ class RevenueHistoryController extends Controller
         $summary = $this->revenueSummary->calculate($instructor);
         $demoWallet = Payment::usesSandbox() ? $instructor->demoWallet()->first() : null;
 
-        $pendingBalance = null;
-        if (! $summary['requires_review']) {
-            $pendingBalance = (string) BigInteger::of($summary['earned'] ?? 0)->minus($summary['paid'] ?? 0);
-            if (BigInteger::of($pendingBalance)->isNegative()) {
-                $pendingBalance = '0';
-            }
-        }
-
         $overview = [
             'sandbox' => Payment::usesSandbox(),
             'requires_review' => $summary['requires_review'],
@@ -82,7 +73,7 @@ class RevenueHistoryController extends Controller
             'paid' => $this->revenueSummary->formatAmount($summary['paid']),
             'available' => $this->revenueSummary->formatAmount($summary['available']),
             'pending_payout' => $this->revenueSummary->formatAmount($summary['pending_payout']),
-            'remaining' => $this->revenueSummary->formatAmount($pendingBalance),
+            'remaining' => $this->revenueSummary->formatAmount($summary['remaining']),
         ];
 
         $allocations = null;

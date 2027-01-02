@@ -234,7 +234,7 @@ test('admin card checkout credits only the instructor wallet once after a verifi
     $this->assertDatabaseHas('payment_notifications', ['payout_id' => $payout->id, 'payment_id' => null, 'processing_status' => 'applied']);
 });
 
-test('a verified failure releases reserved earnings and a late success is flagged for reconciliation', function (): void {
+test('a late VNPAY success restores the hold on a closed payout exactly once', function (string $closedStatus): void {
     [$admin, $instructor, $wallet] = vnpayPayoutRecipients();
     $service = app(ManageInstructorPayouts::class);
     $payout = $service->create($admin, $instructor, ['request_key' => (string) Str::uuid(), 'amount' => '5000', 'channel_account' => Payout::VNPAY_SANDBOX]);
@@ -242,13 +242,27 @@ test('a verified failure releases reserved earnings and a late success is flagge
     $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '99');
     expect(fn () => $service->startVnpay($instructor, $payout, '127.0.0.1'))->toThrow(AuthorizationException::class);
     $service->startVnpay($admin, $payout, '127.0.0.1');
-    $failed = vnpayPayoutIpn($payout, ['vnp_ResponseCode' => '24', 'vnp_TransactionStatus' => '02']);
-    $this->getJson(route('payments.vnpay.ipn', $failed))->assertJsonPath('RspCode', '00');
-    expect($payout->refresh()->status)->toBe('failed');
+    if ($closedStatus === 'failed') {
+        $failed = vnpayPayoutIpn($payout, ['vnp_ResponseCode' => '24', 'vnp_TransactionStatus' => '02']);
+        $this->getJson(route('payments.vnpay.ipn', $failed))->assertJsonPath('RspCode', '00');
+    } else {
+        $this->travel(61)->minutes();
+        $service->cancel($admin, $payout, 'Chưa thanh toán');
+    }
+    expect($payout->refresh()->status)->toBe($closedStatus);
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor)['available'])->toBe('10004');
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '99');
     $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '99');
     expect($payout->refresh()->failure_reason)->toContain('Cần đối soát');
-    expect((int) $wallet->balance())->toBe(0)->and(app(InstructorRevenueSummary::class)->calculate($instructor)['available'])->toBe('10004');
-});
+    expect($payout->status)->toBe('unknown')->and($payout->canCancel())->toBeFalse()
+        ->and($payout->external_reference)->toBe($ipn['vnp_TransactionNo']);
+    expect((int) $wallet->balance())->toBe(0);
+    expect(app(InstructorRevenueSummary::class)->calculate($instructor))->toMatchArray(['available' => '5004', 'pending_payout' => '5000']);
+    expect($payout->auditLogs()->where('action', 'payout.late_success')->sole()->from_status)->toBe($closedStatus);
+    expect(fn () => $service->create($admin, $instructor, [
+        'request_key' => (string) Str::uuid(), 'amount' => '6000', 'channel_account' => Payout::VNPAY_SANDBOX,
+    ]))->toThrow(DomainException::class, 'vượt số dư');
+})->with(['failed', 'cancelled']);
 
 test('payout card checkout requires a sandbox configuration and supported amount', function (): void {
     [$admin, $instructor] = vnpayPayoutRecipients();

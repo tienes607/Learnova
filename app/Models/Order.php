@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\DecisionNotification;
 use Carbon\CarbonInterface;
 use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -33,6 +34,14 @@ class Order extends Model
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];
+    }
+
+    public function notifyBuyer(string $title, string $message): void
+    {
+        if ($this->buyer !== null) {
+            $prefix = Payment::usesSandbox() ? '[Thử nghiệm] ' : '';
+            (new DecisionNotification($prefix.$title, "Đơn {$this->order_number} · {$this->course_title}. ".$message))->deliver($this->buyer);
+        }
     }
 
     public function buyer(): BelongsTo
@@ -141,12 +150,7 @@ class Order extends Model
     public function reconciliationPayment(): HasOne
     {
         return $this->hasOne(Payment::class, 'order_id', 'id')
-            ->where('status', 'succeeded')
-            ->withGatewayEvidence()->withExists('verifiedQueryNotifications')
-            ->where(fn (Builder $query): Builder => $query->where('reconciliation_status', 'required')
-                ->orWhereIn('reconciliation_outcome', Payment::EXTERNAL_REFUND_OUTCOMES))
-            ->orderByRaw("CASE WHEN reconciliation_status = 'required' THEN 0 ELSE 1 END")
-            ->latest('id');
+            ->forReconciliationDisplay()->withExists('verifiedQueryNotifications');
     }
 
     public function auditLogs(): HasMany

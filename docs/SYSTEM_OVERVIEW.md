@@ -79,7 +79,7 @@ Schema chi tiết: `docs/database/FINAL_DATABASE_SCHEMA.md` và `docs/database/v
 **Đăng ký khóa free:** `EnrollFreeCourse` tạo enrollment và grant với `source=free`. Không tạo order 0đ, không tạo revenue allocation.
 
 **Mua khóa trả phí (VNPAY):**
-1. `POST /courses/{slug}/orders` → `CreateOrder` lưu snapshot giá và revision, đặt `expires_at`.
+1. `POST /courses/{slug}/orders` → `CreateOrder` lưu snapshot giá và revision, đặt `expires_at` sau 60 phút ([quyết định 001](decisions/001-payment-timeout.md)).
 2. `POST /orders/{order}/payments/vnpay` → `VnpayCheckout::start` tạo `Payment`, ký URL bằng `VnpayGateway`, chuyển trình duyệt sang VNPAY.
 3. VNPAY gọi `GET /payments/vnpay/ipn` → `ApplyVnpayNotification` kiểm chữ ký, merchant, số tiền và chống xử lý trùng, rồi `SettlePurchase::fromVerifiedPayment` cấp grant và gọi `AllocatePaymentRevenue::record`.
 4. **Redirect từ trình duyệt không bao giờ cấp quyền học.** Lệnh `payments:vnpay-reconcile` tra cứu lại các giao dịch chưa rõ kết quả. Tiền về sau khi order đã hết hạn được đánh dấu `reconciliation_status=required` để admin tự đối soát (OD-04B).
@@ -125,7 +125,6 @@ npm run build                                          # hoặc npm run dev
 
 | Chủ đề | Nghiệp vụ | Code hiện tại |
 | --- | --- | --- |
-| Hạn thanh toán order | 30 phút | 60 phút (`CreateOrder`, migration `extend_order_payment_deadline_to_sixty_minutes`) |
 | Phí cổng thanh toán | Platform chịu toàn bộ | `RevenuePolicy.fee_rule` có thêm tùy chọn `deduct_before_split` (trừ phí trước khi chia) |
 | Phương thức payout | Chỉ chuyển khoản thủ công | Có thêm `demo_wallet` và `vnpay_sandbox` cho môi trường demo |
 
@@ -133,6 +132,7 @@ npm run build                                          # hoặc npm run dev
 
 ## 10. Tài liệu sâu hơn
 
+- Tra cứu theo tính năng hoặc mã FR: `docs/FEATURE_MAP.md`
 - Nghiệp vụ: `docs/NGHIEP_VU_LEARNOVA_MVP.md`
 - Database: `docs/database/`
 - Triển khai trên Railway: `docs/devops/LEARNOVA_RAILWAY_RUNBOOK.md`, `LEARNOVA_RAILWAY_ARCHITECTURE.md`

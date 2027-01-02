@@ -9,6 +9,11 @@ use Illuminate\Auth\Access\Response;
 
 class EnrollmentPolicy
 {
+    public function manageAccess(User $user, Enrollment $enrollment): bool
+    {
+        return ! $user->trashed() && $user->hasPermission('users.manage') && $user->hasPermission('reports.view');
+    }
+
     /**
      * Authorize learner access to a published (or previously published and unpublished) course.
      *

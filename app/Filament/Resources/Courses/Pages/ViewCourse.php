@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\Support\AccessActions;
 use App\Filament\Support\CourseCurriculumPreview;
 use App\Filament\Support\CourseManagementActions;
+use App\Filament\Support\CourseRevisionComparison;
 use App\Models\Course;
 use App\Models\CourseSubmission;
 use App\Services\CourseGovernance;
@@ -18,6 +20,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -173,6 +176,7 @@ class ViewCourse extends ViewRecord
                                 default => 'Chưa gửi duyệt',
                             }),
 
+                        TextEntry::make('block_reason')->label('Đã chặn truy cập · Lý do')->color('danger')->visible(fn (Course $record): bool => $record->blocked_at !== null),
                         TextEntry::make('publishedRevision.version_no')
                             ->label('Phiên bản đang xuất bản')
                             ->placeholder('Chưa xuất bản')
@@ -235,6 +239,9 @@ class ViewCourse extends ViewRecord
                         ->label('Thời gian gửi')
                         ->dateTime('d/m/Y H:i')
                         ->placeholder('—'),
+                    View::make('filament.components.course-revision-comparison')
+                        ->columnSpanFull()
+                        ->viewData(fn (): array => ['comparison' => CourseRevisionComparison::forSubmission($this->previewSubmission)]),
                 ]),
 
             Section::make('Xem trước nội dung chương trình học')
@@ -380,6 +387,8 @@ class ViewCourse extends ViewRecord
                 name: 'unpublishCourse',
                 afterAction: fn () => $this->record->refresh(),
             ),
+            AccessActions::course(true),
+            AccessActions::course(false),
             CourseManagementActions::deleteAction(label: 'Xóa khóa học'),
         ];
     }

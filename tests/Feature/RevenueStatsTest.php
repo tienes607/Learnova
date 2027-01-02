@@ -1,18 +1,23 @@
 <?php
 
 use App\Filament\Pages\RevenueReportDetails;
+use App\Filament\Pages\RevenueStats;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\RevenueReportDateRange;
 use App\Filament\Support\RevenueReportMetrics;
+use App\Filament\Widgets\BusinessPerformanceOverview;
 use App\Filament\Widgets\CategoryRevenueWidget;
+use App\Filament\Widgets\CheckoutFunnelWidget;
 use App\Filament\Widgets\RevenueReportChartWidget;
 use App\Filament\Widgets\RevenueStatsOverview;
 use App\Filament\Widgets\TopRevenueCoursesWidget;
 use App\Models\Category;
 use App\Models\Course;
 use App\Models\CourseRevision;
+use App\Models\Enrollment;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Review;
 use App\Models\User;
 use App\Services\AdminDashboardMetrics;
 use App\Services\AdminSystemStatsMetrics;
@@ -20,6 +25,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 use function Pest\Laravel\travelTo;
@@ -39,6 +45,8 @@ test('admins can view the revenue report with the recent thirty day default', fu
         ->assertSee('Áp dụng bộ lọc 30 ngày gần nhất.')
         ->assertSee('Khoảng thời gian')
         ->assertSee('Tổng quan doanh thu')
+        ->assertSee('Hiệu quả kinh doanh')
+        ->assertSee('Hành trình thanh toán')
         ->assertSee('Thanh toán thành công đã xác minh')
         ->assertSee('Giá trị giao dịch trung bình')
         ->assertSee('Người mua')
@@ -62,6 +70,67 @@ test('admins can view the revenue report with the recent thirty day default', fu
         ]);
 });
 
+test('reversed revenue dates keep the last valid report and allow a same-day correction', function (): void {
+    travelTo('2026-11-30 12:00:00');
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(RevenueStats::class)
+        ->set('filters.startDate', '2026-11-12')
+        ->set('filters.endDate', '2026-11-20')
+        ->set('filters.endDate', '2026-11-11')
+        ->assertHasErrors('filters.endDate')
+        ->assertSee('Chọn khoảng thời gian hợp lệ.')
+        ->assertSet('filters.startDate', '2026-11-12')
+        ->assertSet('filters.endDate', '2026-11-20');
+
+    expect(session($page->instance()->getFiltersSessionKey())['endDate'])->toBe('2026-11-20');
+    $page->set('filters.endDate', '2026-11-12')
+        ->assertHasNoErrors()
+        ->assertSet('filters.endDate', '2026-11-12');
+});
+
+test('an invalid revenue range from the URL cannot reach the widgets or persist in the session', function (string $endDate): void {
+    travelTo('2026-11-30 12:00:00');
+    $filters = ['startDate' => '2026-11-20', 'endDate' => $endDate];
+    $page = Livewire::actingAs(User::factory()->admin()->create())
+        ->withQueryParams(['filters' => $filters])
+        ->test(RevenueStats::class)
+        ->assertHasErrors('filters.endDate')
+        ->assertSee('Chọn khoảng thời gian hợp lệ.')
+        ->assertSee('Áp dụng bộ lọc 30 ngày gần nhất.')
+        ->assertSet('filters.startDate', null)
+        ->assertSet('filters.endDate', null);
+
+    expect(session($page->instance()->getFiltersSessionKey())['startDate'] ?? null)->toBeNull();
+    expect(fn () => RevenueReportDateRange::fromFilters($filters))->toThrow(ValidationException::class);
+})->with(['reversed dates' => '2026-11-19', 'invalid calendar date' => '2026-11-31']);
+
+test('a reversed revenue URL restores a previously valid report period from the session', function (): void {
+    travelTo('2026-11-30 12:00:00');
+    $admin = User::factory()->admin()->create();
+    $report = Livewire::actingAs($admin)->test(RevenueStats::class)
+        ->set('filters.startDate', '2026-11-01')
+        ->set('filters.endDate', '2026-11-10');
+
+    Livewire::withQueryParams(['filters' => ['startDate' => '2026-11-20', 'endDate' => '2026-11-15']])
+        ->test(RevenueStats::class)
+        ->assertHasErrors('filters.endDate')
+        ->assertSet('filters.startDate', '2026-11-01')
+        ->assertSet('filters.endDate', '2026-11-10');
+
+    expect(session($report->instance()->getFiltersSessionKey())['endDate'])->toBe('2026-11-10');
+});
+
+test('the revenue report recovers from invalid dates saved before validation was enabled', function (): void {
+    travelTo('2026-11-30 12:00:00');
+    $admin = User::factory()->admin()->create();
+    $key = Livewire::actingAs($admin)->test(RevenueStats::class)->instance()->getFiltersSessionKey();
+    session()->put($key, ['startDate' => '2026-11-20', 'endDate' => '2026-11-10']);
+
+    Livewire::test(RevenueStats::class)
+        ->assertHasErrors('filters.endDate')
+        ->assertSee('Áp dụng bộ lọc 30 ngày gần nhất.');
+    Livewire::test(RevenueStats::class)->assertHasNoErrors();
+});
+
 test('students cannot view the revenue report', function (): void {
     $student = User::factory()->create(['role' => 'student']);
 
@@ -72,9 +141,70 @@ test('students cannot view the revenue report', function (): void {
     $this->get(RevenueReportDetails::getUrl(['from' => '2026-11-20', 'until' => '2026-11-21 23:59:59.999999'], panel: 'admin'))
         ->assertForbidden();
 
-    foreach ([TopRevenueCoursesWidget::class, CategoryRevenueWidget::class] as $widget) {
+    foreach ([BusinessPerformanceOverview::class, CheckoutFunnelWidget::class, TopRevenueCoursesWidget::class, CategoryRevenueWidget::class] as $widget) {
         Livewire::actingAs($student)->withoutLazyLoading()->test($widget)->assertForbidden();
     }
+});
+
+test('business performance compares equivalent periods and counts orders once across payment attempts', function (): void {
+    travelTo('2026-11-21 12:00:00');
+    $models = modelFixture('FinancialAdjustment')['models'];
+    $models['FinancialAdjustment']->forceFill(['gateway_fee_delta' => 1])->saveOrFail();
+    Payment::factory()->forOrder($models['Order'])->failed()->create();
+    modelFixture('Payment');
+    modelFixture('Order');
+    $foreign = modelFixture('Payment')['root'];
+    $foreign->forceFill(['environment' => 'production'])->saveOrFail();
+    modelFixture('RevenueAllocation')['models']['Payment']->forceFill([
+        'environment' => 'production', 'succeeded_at' => '2026-11-17 23:59:59.999999',
+    ])->saveOrFail();
+    $baseline = modelFixture('RevenueAllocation')['models'];
+    $baseline['Payment']->forceFill(['succeeded_at' => '2026-11-17 23:59:59.999999'])->saveOrFail();
+    $baseline['Order']->forceFill(['created_at' => '2026-11-17 22:00:00', 'expires_at' => '2026-11-17 23:00:00'])->saveOrFail();
+    $filters = ['startDate' => '2026-11-18', 'endDate' => '2026-11-18'];
+    $report = app(RevenueReportMetrics::class);
+    $range = RevenueReportDateRange::fromFilters($filters);
+    expect($report->checkoutFunnel(...$range))->toMatchArray(['orders' => 3, 'started' => 2, 'paid' => 1, 'granted' => 0]);
+    expect($report->performance(...$range))->toMatchArray([
+        'sales' => '5', 'previous_sales' => '5', 'platform' => '0', 'incomplete' => 0,
+        'orders' => 3, 'started' => 2, 'paid' => 1, 'abandoned' => 1,
+    ]);
+    Livewire::actingAs($models['Admin'])->withoutLazyLoading()->test(BusinessPerformanceOverview::class, ['pageFilters' => $filters])
+        ->assertSeeText(['17/11/2026', '50,0%', '33,3%', 'Nền tảng thực nhận', '0 ₫']);
+    modelFixture('RevenueAllocation');
+    expect($report->performance(...$range))->toMatchArray(['sales' => '10', 'platform' => null, 'incomplete' => 1]);
+    Livewire::test(BusinessPerformanceOverview::class, ['pageFilters' => $filters])
+        ->assertSeeText(['100,0%', '1 giao dịch thiếu phí']);
+});
+
+test('platform earnings deduct a shared gateway fee once and include dated corrections only once', function (): void {
+    travelTo('2026-11-21 12:00:00');
+    $models = modelFixture('RevenueAllocation')['models'];
+    $models['RevenueAllocation']->forceFill([
+        'gateway_fee_amount' => 1, 'fee_before_split' => 1, 'instructor_amount' => 3,
+        'platform_amount' => 1, 'rounding_delta' => '0.200000',
+    ])->saveOrFail();
+    foreach (['2026-11-18', '2026-11-19'] as $date) {
+        $models['RevenueAllocation']->adjustments()->forceCreate([
+            'idempotency_key' => (string) Str::uuid(), 'kind' => 'manual', 'instructor_delta' => 0,
+            'platform_delta' => -1, 'basis_delta' => -1, 'gateway_fee_delta' => 0, 'reason' => 'Giảm phí nền tảng',
+            'approved_by' => $models['Admin']->id, 'approved_at' => $date, 'effective_at' => $date,
+            'evidence_key' => 'proof/'.$date, 'evidence_hash' => str_repeat('e', 64),
+        ]);
+    }
+
+    $metrics = app(RevenueReportMetrics::class);
+    $start = now()->parse('2026-11-18');
+    expect($metrics->performance($start, $start->copy()->endOfDay()))->toMatchArray(['sales' => '5', 'platform' => '0'])
+        ->and($metrics->performance($start, now()))->toMatchArray(['sales' => '5', 'platform' => '-1']);
+});
+
+test('all time includes abandoned orders before the first payment', function (): void {
+    travelTo('2026-11-21 12:00:00');
+    modelFixture('Order');
+    $range = RevenueReportDateRange::fromFilters(['period' => 'all_time']);
+    expect(app(RevenueReportMetrics::class)->performance(...$range))
+        ->toMatchArray(['orders' => 1, 'abandoned' => 1, 'started' => 0, 'paid' => 0]);
 });
 
 test('revenue report counts settled verified payments once and separates approved adjustments', function (): void {
@@ -318,6 +448,12 @@ test('course rankings and category totals reflect verified sales at purchase tim
         $courses[$index] = $course;
     }
     $settle($courses[6], User::factory()->create());
+    foreach ([1, 2] as $rating) {
+        $enrollment = Enrollment::query()->forceCreate([
+            'user_id' => User::factory()->create()->id, 'course_id' => $courses[6]->id, 'enrolled_at' => now(),
+        ]);
+        Review::query()->forceCreate(['enrollment_id' => $enrollment->id, 'rating' => $rating, 'comment' => 'Cần bổ sung ví dụ.']);
+    }
     $courses[6]->category()->associate($design)->saveOrFail();
     $courses[6]->delete();
 
@@ -327,7 +463,9 @@ test('course rankings and category totals reflect verified sales at purchase tim
         ->assertCanSeeTableRecords([$courses[6], $courses[11], $courses[10]], inOrder: true)
         ->assertCanNotSeeTableRecords([$courses[1]])
         ->assertTableColumnStateSet('payment_total', '120000.00', $courses[6])
-        ->assertTableColumnStateSet('payment_count', 2, $courses[6]);
+        ->assertTableColumnStateSet('payment_count', 2, $courses[6])
+        ->assertSeeText('1,50 ★ · 2 lượt')
+        ->filterTable('low_rating')->assertCountTableRecords(1)->assertCanSeeTableRecords([$courses[6]]);
     Livewire::test(CategoryRevenueWidget::class, ['pageFilters' => $filters])
         ->assertCanSeeTableRecords([$programming, $design], inOrder: true)
         ->assertTableColumnStateSet('payment_total', '610000.00', $programming)

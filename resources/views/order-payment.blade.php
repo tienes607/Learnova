@@ -3,7 +3,9 @@
 @use('App\Models\Course')
 
 @section('content')
-    <section class="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-8 sm:px-6 sm:py-12">
+    <section class="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-8 sm:px-6 sm:py-12"
+        id="order-payment" data-status-url="{{ route('orders.payment.show', $order->order_number) }}"
+        data-order="{{ $order->status }}" data-payment="{{ $paymentStatus }}" data-watch="{{ (int) $canCheck }}">
         <h1 class="font-heading text-heading-2">Trạng thái thanh toán</h1>
         @if (session('order_created'))
             <p role="status" class="rounded-panel bg-success-bg px-4 py-3 text-sm text-success">{{ session('order_created') }}</p>
@@ -20,6 +22,13 @@
                 <dt class="text-muted">Trạng thái giao dịch</dt>
                 <dd class="text-right">{{ $paymentStatus }}</dd>
                 @if ($order->status === 'pending')
+                    <dt class="self-center text-muted">Thời gian còn lại</dt>
+                    <dd class="text-right">
+                        @php($seconds = max(0, (int) ceil(now()->diffInSeconds($order->expires_at, false))))
+                        <span role="timer" data-seconds="{{ $seconds }}" class="inline-block rounded-lg bg-tint px-3 py-1 text-lg font-semibold text-brand tabular-nums">
+                            {{ sprintf('%02d:%02d', intdiv($seconds, 60), $seconds % 60) }}
+                        </span>
+                    </dd>
                     <dt class="text-muted">Hạn thanh toán</dt>
                     <dd class="text-right tabular-nums">
                         <time datetime="{{ $order->expires_at->toIso8601String() }}">
@@ -49,9 +58,13 @@
             @error('payment')
                 <p role="alert" class="text-sm text-danger">{{ $message }}</p>
             @enderror
+            @if ($failureAdvice)
+                <p role="status" class="rounded-panel bg-warning-bg px-4 py-3 text-sm text-warning">{{ $failureAdvice }}</p>
+            @endif
             @if ($canCheck)
                 <div role="status" class="rounded-panel bg-tint px-4 py-3 text-sm leading-6 text-ink">
                     {{ session('payment_check', 'Đang chờ VNPAY xác nhận. Nếu đã thanh toán, hãy kiểm tra kết quả trước khi tiếp tục.') }}
+                    <span data-watch-message class="mt-1 block text-muted"></span>
                 </div>
                 <form method="post" action="{{ route('orders.payment.check', $order->order_number) }}">
                     @csrf
@@ -59,13 +72,15 @@
                 </form>
             @endif
             @if ($canPay)
-                <p class="text-sm text-muted">VNPAY Sandbox · Chỉ dùng thẻ thử nghiệm.</p>
+                @if ($sandbox)
+                    <p class="text-sm text-muted">VNPAY Sandbox · Chỉ dùng thẻ thử nghiệm.</p>
+                @endif
                 <form method="post" action="{{ route('orders.payment.vnpay', ['order' => $order->order_number]) }}">
                     @csrf
                     @if ($canCheck)
                         <button type="submit" class="w-full rounded-lg border border-line px-4 py-3 text-sm font-semibold text-brand hover:bg-tint">Tiếp tục phiên VNPAY</button>
                     @else
-                        <button type="submit" class="learnova-primary w-full">Thanh toán bằng VNPAY</button>
+                        <button type="submit" class="learnova-primary w-full">{{ $failureAdvice ? 'Thử lại với VNPAY' : 'Thanh toán bằng VNPAY' }}</button>
                     @endif
                 </form>
             @elseif ((! $canCheck || ! $courseAvailable) && $order->status === 'pending' && ! $errors->has('payment'))

@@ -15,6 +15,8 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
+require_once __DIR__.'/../Support/ModelFixture.php';
+
 uses(DatabaseTransactions::class);
 
 test('admin can list instructors and only see instructor accounts', function () {
@@ -150,6 +152,37 @@ test('admin can view instructor details', function () {
         ->assertSee('Chuyên gia hệ thống phân tán')
         ->assertSee('Thống kê giảng dạy')
         ->assertSee('Chưa có ghi danh');
+});
+
+test('instructor profile revenue includes effective adjustments in the current payment environment only', function (): void {
+    $this->travelTo(now()->setDate(2026, 12, 3));
+    $sale = modelFixture('FinancialAdjustment')['models'];
+    $instructor = $sale['Instructor'];
+    $sale['FinancialAdjustment']->forceFill(['kind' => 'manual', 'instructor_delta' => -1, 'basis_delta' => -1])->saveOrFail();
+    $other = modelFixture('RevenueAllocation')['models'];
+    $other['Payment']->forceFill(['environment' => 'production'])->saveOrFail();
+    foreach (['Course', 'Order', 'RevenueAllocation'] as $model) {
+        $other[$model]->forceFill(['instructor_id' => $instructor->id])->saveOrFail();
+    }
+
+    Livewire::actingAs($sale['Admin'])->test(ViewInstructor::class, ['record' => $instructor->id])
+        ->assertSchemaComponentStateSet('total_revenue', '3 ₫', 'infolist')
+        ->assertSeeText('3 ₫');
+});
+
+test('an outstanding instructor balance rolls back a role change and the accompanying profile edits', function (): void {
+    $this->travelTo(now()->setDate(2026, 12, 3));
+    $sale = modelFixture('RevenueAllocation')['models'];
+    $instructor = $sale['Instructor'];
+
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->test(EditInstructor::class, ['record' => $instructor->id])
+        ->fillForm(['role' => 'student', 'name' => 'Tài khoản đổi vai trò'])
+        ->call('save')->assertNoRedirect()
+        ->assertNotified('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý. Số dư còn lại là 4 ₫.');
+
+    $this->assertDatabaseHas('users', ['id' => $instructor->id, 'role' => 'instructor', 'name' => $instructor->name]);
+    $this->assertDatabaseMissing('audit_logs', ['subject_user_id' => $instructor->id, 'action' => 'user.role_changed']);
 });
 
 test('admin can update an instructor from filament edit page', function () {

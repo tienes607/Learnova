@@ -8,6 +8,7 @@ use App\Http\Controllers\Instructor\InstructorReportController;
 use App\Http\Controllers\Instructor\PayoutAccountController;
 use App\Http\Controllers\Instructor\RevenueHistoryController;
 use App\Http\Controllers\LessonCompletionController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderPaymentController;
 use App\Http\Controllers\ProfileController;
@@ -47,6 +48,10 @@ Route::delete('/reviews/{review}', [ReviewController::class, 'destroy'])
     ->middleware('auth')->name('reviews.destroy');
 
 Route::middleware('auth')->group(function (): void {
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markRead'])
+        ->whereUuid('notification')->name('notifications.read');
+
     Route::get('/my-courses', [LearningController::class, 'index'])->name('learning.index');
     Route::get('/learn/{course:slug}/thumbnail', [LearningController::class, 'thumbnail'])->name('learning.courses.thumbnail');
     Route::get('/learn/{course:slug}', [LearningController::class, 'show'])->name('learning.show');

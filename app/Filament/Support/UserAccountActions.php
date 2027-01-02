@@ -198,6 +198,18 @@ class UserAccountActions
         }
     }
 
+    public static function studentDeletionConfirmation(): Checkbox
+    {
+        return Checkbox::make('confirm_delete')
+            ->label('Tôi hiểu và xác nhận muốn xóa tài khoản học viên đã chọn')
+            ->accepted()
+            ->required()
+            ->validationMessages([
+                'accepted' => 'Vui lòng tích xác nhận trước khi xóa tài khoản.',
+                'required' => 'Vui lòng tích xác nhận trước khi xóa tài khoản.',
+            ]);
+    }
+
     public static function deleteStudentAction(string $label = 'Xóa'): DeleteAction
     {
         return DeleteAction::make()
@@ -205,16 +217,7 @@ class UserAccountActions
             ->modalHeading('Xóa học viên')
             ->modalDescription('Cảnh báo: Thao tác này sẽ xóa tài khoản học viên và không thể hoàn tác. Học viên có lịch sử đơn hàng hoặc khóa học đã ghi danh sẽ không thể xóa.')
             ->modalSubmitActionLabel('Xác nhận xóa')
-            ->form([
-                Checkbox::make('confirm_delete')
-                    ->label('Tôi hiểu và xác nhận muốn xóa tài khoản học viên này')
-                    ->accepted()
-                    ->required()
-                    ->validationMessages([
-                        'accepted' => 'Vui lòng tích xác nhận trước khi xóa tài khoản.',
-                        'required' => 'Vui lòng tích xác nhận trước khi xóa tài khoản.',
-                    ]),
-            ])
+            ->form([self::studentDeletionConfirmation()])
             ->before(function (User $record, DeleteAction $action): void {
                 if (app(UserAccountGovernance::class)->hasStudentDeletionConstraints($record)) {
                     Notification::make()

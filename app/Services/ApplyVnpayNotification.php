@@ -44,7 +44,7 @@ class ApplyVnpayNotification
 
         $account = [
             'provider' => 'vnpay',
-            'environment' => VnpayGateway::ENVIRONMENT,
+            'environment' => Payment::revenueEnvironment(),
             'merchant_account' => $this->gateway->merchantAccount(),
         ];
 
@@ -176,15 +176,31 @@ class ApplyVnpayNotification
 
         if (in_array($status, ['succeeded', 'failed'], true)) {
             $payment->next_reconcile_at = null;
+            $payment->vnpay_check_issue = null;
         }
 
         if ($status === 'succeeded') {
+            $reopened = $payment->reconciliation_outcome === 'confirmed_failed';
+            if ($reopened) {
+                $payment->auditLogs()->forceCreate([
+                    'action' => 'payment.late_success', 'order_id' => $order->id,
+                    'idempotency_key' => 'payment-reopened-'.$payment->id, 'occurred_at' => $verifiedAt,
+                    'from_status' => 'resolved', 'to_status' => 'required',
+                    'evidence_key' => $payment->reconciliation_reference,
+                ]);
+                $payment->forceFill([
+                    'reconciliation_status' => 'required', 'reconciled_by' => null, 'reconciled_at' => null,
+                    'reconciliation_reference' => null, 'reconciliation_outcome' => null,
+                ]);
+            }
             $payment->forceFill([
                 'provider_transaction_id' => $transactionId,
                 'succeeded_at' => $verifiedAt,
             ])->save();
 
-            $this->purchases->fromVerifiedPayment($order, $payment, $verifiedAt);
+            if (! $reopened) {
+                $this->purchases->fromVerifiedPayment($order, $payment, $verifiedAt);
+            }
 
             return;
         }

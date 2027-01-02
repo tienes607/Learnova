@@ -15,6 +15,8 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
+require_once __DIR__.'/../Support/ModelFixture.php';
+
 uses(DatabaseTransactions::class);
 
 test('admin can render student create page', function () {
@@ -357,6 +359,46 @@ test('admin can change student role and cannot change own role or keep unchanged
     }
 });
 
+test('a payment started after opening the role dialog prevents the change until resolved', function (): void {
+    $this->travelTo(now()->setDate(2026, 11, 18)->setTime(0, 10));
+    $fixture = modelFixture('Order')['models'];
+    $student = $fixture['User'];
+    $page = Livewire::actingAs(User::factory()->admin()->create())->test(ListUsers::class)
+        ->mountTableAction('changeRole', $student)
+        ->setTableActionData(['role' => 'instructor']);
+    $payment = $fixture['Order']->payments()->forceCreate([
+        'environment' => 'sandbox', 'merchant_account' => 'merchant', 'amount' => 5,
+        'request_id' => 'role-test', 'provider_order_id' => 'role-test', 'status' => 'processing',
+    ]);
+
+    $page->callMountedTableAction()->assertNotified('Không thể đổi vai trò khi còn nghĩa vụ tài chính chưa xử lý. Đơn '.$fixture['Order']->order_number.' đang chờ xác minh thanh toán.');
+    expect($student->refresh()->role)->toBe('student');
+    $this->assertDatabaseMissing('audit_logs', ['subject_user_id' => $student->id, 'action' => 'user.role_changed']);
+
+    $payment->forceFill(['status' => 'failed', 'verified_at' => now(), 'verification_source' => 'ipn'])->saveOrFail();
+    $page->callTableAction('changeRole', $student, data: ['role' => 'instructor'])->assertNotified('Cập nhật vai trò thành công.');
+    expect($student->refresh()->role)->toBe('instructor');
+});
+
+test('bulk student deletion requires explicit confirmation even for unconstrained accounts', function (): void {
+    $students = User::factory()->count(2)->create();
+    $admin = User::factory()->admin()->create();
+    Livewire::actingAs($admin)->test(ListUsers::class)
+        ->callTableBulkAction('delete', $students, ['confirm_delete' => false])
+        ->assertHasTableBulkActionErrors(['confirm_delete']);
+
+    foreach ($students as $student) {
+        $this->assertNotSoftDeleted($student);
+    }
+
+    Livewire::test(ListUsers::class)
+        ->callTableBulkAction('delete', $students, ['confirm_delete' => true])
+        ->assertHasNoTableBulkActionErrors();
+    foreach ($students as $student) {
+        $this->assertSoftDeleted($student);
+    }
+});
+
 test('admin must confirm two-step deletion and cannot delete students with orders or enrollments', function () {
     $admin = User::factory()->admin()->create();
     $cleanStudent = User::factory()->create();
@@ -419,7 +461,7 @@ test('admin must confirm two-step deletion and cannot delete students with order
     // Bulk delete also refuses deletion if any selected student has constraints
     Livewire::actingAs($admin)
         ->test(ListUsers::class)
-        ->callTableBulkAction('delete', [$buyerStudent]);
+        ->callTableBulkAction('delete', [$buyerStudent], ['confirm_delete' => true]);
 
     expect($buyerStudent->fresh()->deleted_at)->toBeNull();
 });

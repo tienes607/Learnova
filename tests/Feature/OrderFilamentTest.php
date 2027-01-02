@@ -10,12 +10,17 @@ use App\Models\CourseRevision;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\User;
+use App\Services\ManageRevenueDisputes;
+use App\Services\PublishRevenuePolicy;
 use Filament\Notifications\Notification;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Number;
 use Livewire\Livewire;
+use OpenSpout\Reader\XLSX\Reader;
+
+require_once __DIR__.'/../Support/VnpayPurchase.php';
 
 uses(DatabaseTransactions::class);
 
@@ -95,6 +100,10 @@ test('admin can search and filter orders while payment status follows the settle
         ->assertTableColumnStateSet('payment_status', null, $pending)
         ->assertSee('Giao dịch đã chốt')
         ->assertSee('Lần thanh toán gần nhất')
+        ->filterTable('payment_status', 'succeeded')->assertCanSeeTableRecords([$paid])->assertCountTableRecords(1)
+        ->filterTable('payment_status', 'processing')->assertCanSeeTableRecords([$expired])->assertCountTableRecords(1)
+        ->filterTable('payment_status', 'none')->assertCanSeeTableRecords([$pending])->assertCountTableRecords(1)
+        ->removeTableFilter('payment_status')
         ->searchTable('order.list@learnova.test')
         ->assertCanSeeTableRecords([$paid])
         ->assertCanNotSeeTableRecords([$expired, $pending])
@@ -104,6 +113,49 @@ test('admin can search and filter orders while payment status follows the settle
         ->assertCanNotSeeTableRecords([$paid, $pending])
         ->searchTable($paid->order_number)
         ->assertSee('Không tìm thấy đơn hàng phù hợp.');
+});
+
+test('Excel uses the same search, tab, date, price and verified payment status as the orders table', function (): void {
+    $this->travelTo('2050-03-01 12:00:00');
+    $admin = User::factory()->admin()->create();
+    $course = publishedCourseForOrder('=Khóa học lúc mua', ['price' => 250000, 'sale_price' => null]);
+    $buyer = User::factory()->create();
+    $chosen = Order::factory()->forCourse($course, $buyer)->create();
+    $otherBuyer = Order::factory()->forCourse($course, User::factory()->create())->create();
+    $earlier = Order::factory()->forCourse($course, $buyer)->create(['created_at' => now()->subDay()]);
+    $more = Order::factory()->forCourse(publishedCourseForOrder('Khác', ['price' => 500000, 'sale_price' => null]), $buyer)->create();
+    foreach ([$chosen, $earlier, $more, $otherBuyer] as $order) {
+        Payment::factory()->forOrder($order)->failed()->create(['verified_at' => now(), 'verification_source' => 'ipn']);
+    }
+
+    $download = Livewire::actingAs($admin)->test(ListOrders::class)
+        ->filterTable('payment_status', 'failed')->assertCountTableRecords(4)
+        ->filterTable('amount', ['min' => 250000, 'max' => 250000])->assertCountTableRecords(3)
+        ->filterTable('created_at', ['from' => '2050-03-01', 'until' => '2050-03-01'])->assertCountTableRecords(2)
+        ->set('activeTab', 'pending')->searchTable($buyer->email)
+        ->assertCanSeeTableRecords([$chosen])->assertCountTableRecords(1)
+        ->callAction('export_orders')->assertFileDownloaded('don-hang-2050-03-01.xlsx');
+
+    $path = tempnam(sys_get_temp_dir(), 'orders-');
+    $reader = new Reader;
+    try {
+        file_put_contents($path, base64_decode($download->effects['download']['content'], true));
+        $reader->open($path);
+        $rows = [];
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $rows[] = $row->toArray();
+            }
+        }
+        expect($rows)->toHaveCount(2)->and($rows[1][0])->toBe($chosen->order_number)
+            ->and($rows[1][3])->toBe('=Khóa học lúc mua')->and($rows[1][4])->toBe(250000)
+            ->and($rows[1][6])->toBe('Thất bại');
+    } finally {
+        $reader->close();
+        unlink($path);
+    }
+    DB::table('role_permissions')->where('role', 'admin')->where('permission', 'reports.export')->delete();
+    Livewire::test(ListOrders::class)->assertActionHidden('export_orders');
 });
 
 test('order details show the purchase price and identifiable payment attempts with verified outcomes', function () {
@@ -139,6 +191,37 @@ test('order details show the purchase price and identifiable payment attempts wi
         ->assertSee(Number::currency(379000, in: 'VND'))
         ->assertDontSee(Number::currency(599000, in: 'VND'))
         ->assertSeeInOrder(['ATTEMPT-UNVERIFIED', 'Đang xử lý', 'ATTEMPT-VERIFIED', 'TRANSACTION-VERIFIED', 'Thất bại', 'VNPAY IPN']);
+});
+
+test('the timeline orders verified events across attempts without treating an unverified failure as final', function (): void {
+    $this->travelTo('2050-03-01 01:00:00');
+    config(['services.vnpay.tmn_code' => 'TESTLN01', 'services.vnpay.hash_secret' => 'test-secret-key']);
+    $admin = User::factory()->admin()->create();
+    app(PublishRevenuePolicy::class)->publish($admin, [
+        'effective_from' => '2050-03-01 00:00:00', 'instructor_share_pct' => 70, 'waiting_period_days' => 0,
+    ]);
+    $order = vnpayOrder();
+    $this->travel(1)->minute();
+    vnpayAttempt($order, ['status' => 'failed', 'provider_order_id' => 'FIRST-TRY']);
+    $this->travel(1)->minute();
+    $payment = vnpayAttempt($order);
+    $this->travel(1)->minute();
+    $ipn = vnpayIpn($payment);
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '00');
+    $this->getJson(route('payments.vnpay.ipn', $ipn))->assertJsonPath('RspCode', '02');
+    $this->travel(1)->minute();
+    app(ManageRevenueDisputes::class)->change($admin, $payment->allocation, true, 'Thông tin nội bộ đối soát');
+    $this->travel(1)->minute();
+    app(ManageRevenueDisputes::class)->change($admin, $payment->allocation, false, 'Đã kiểm tra');
+
+    $response = $this->actingAs($admin)->get(OrderResource::getUrl('view', ['record' => $order]))
+        ->assertOk()->assertSeeTextInOrder([
+            'Dòng thời gian đơn hàng', '01/03/2050 08:00:00', 'Học viên tạo đơn hàng',
+            'FIRST-TRY', 'Khởi tạo thanh toán VNPAY', $payment->provider_order_id,
+            'Nhận phản hồi từ VNPAY IPN', 'Xác minh thanh toán thành công', 'Cấp quyền học', 'Phân bổ doanh thu',
+            'Tạm giữ doanh thu do tranh chấp', 'Đã giải quyết tranh chấp',
+        ])->assertDontSeeText(['Xác minh thanh toán thất bại', 'Thông tin nội bộ đối soát'])->assertDontSee($ipn['vnp_SecureHash']);
+    expect(substr_count($response->getContent(), 'Nhận phản hồi từ VNPAY IPN'))->toBe(1);
 });
 
 test('admin can search saved VNPAY payments by transaction code and follow the order link', function () {

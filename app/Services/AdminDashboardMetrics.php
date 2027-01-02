@@ -26,7 +26,7 @@ class AdminDashboardMetrics
 
     /**
      * @param  array{startDate?: ?string, endDate?: ?string, period?: ?string, orderStatus?: ?string, categoryId?: int|string|null}  $filters
-     * @return array{verifiedRevenue: int, adjustments: int, newEnrollments: int, students: int, publishedCourses: int, courses: int, draftAndArchived: int, pendingReports: int, averageRating: float, reviews: int}
+     * @return array{verifiedRevenue: int, adjustments: int, newEnrollments: int, enrolledStudents: int, students: int, publishedCourses: int, courses: int, draftAndArchived: int, pendingReports: int, averageRating: float, reviews: int}
      */
     public function summary(array $filters): array
     {
@@ -78,7 +78,8 @@ class AdminDashboardMetrics
                 ->whereYear('enrolled_at', now()->year);
         }
 
-        $newEnrollmentsCount = $newEnrollmentsQuery->count();
+        $enrollments = $newEnrollmentsQuery->toBase()
+            ->selectRaw('COUNT(*) AS total, COUNT(DISTINCT user_id) AS learners')->first();
 
         $totalStudents = User::query()
             ->where('role', 'student')
@@ -94,6 +95,7 @@ class AdminDashboardMetrics
 
         $publishedCourses = (clone $baseCoursesQuery)
             ->where('status', 'published')
+            ->whereNotNull('published_revision_id')->whereNull('blocked_at')
             ->count();
 
         $totalCourses = (clone $baseCoursesQuery)->count();
@@ -119,7 +121,8 @@ class AdminDashboardMetrics
         return [
             'verifiedRevenue' => (int) $totalVerifiedRevenue,
             'adjustments' => (int) $totalAdjustments,
-            'newEnrollments' => $newEnrollmentsCount,
+            'newEnrollments' => (int) $enrollments->total,
+            'enrolledStudents' => (int) $enrollments->learners,
             'students' => $totalStudents,
             'publishedCourses' => $publishedCourses,
             'courses' => $totalCourses,
@@ -143,14 +146,15 @@ class AdminDashboardMetrics
         $enrollments = Enrollment::query()
             ->when(filled($categoryId), fn (Builder $query): Builder => $query->whereHas('course', $inCategory));
         $courses = Course::query()
-            ->whereIn('status', ['published', 'approved'])
+            ->where('status', 'published')
+            ->whereNotNull('published_revision_id')->whereNull('blocked_at')
             ->when(filled($categoryId), $inCategory);
         $reports = ReviewReport::query()
             ->when(filled($categoryId), fn (Builder $query): Builder => $query->whereHas('review.enrollment.course', $inCategory));
 
         return [
             'revenue' => $this->monthlyTotals($payments, 'succeeded_at', $firstMonth, 'SUM(amount) / 1000000'),
-            'enrollment' => $this->monthlyTotals($enrollments, 'enrolled_at', $firstMonth),
+            'enrollment' => $this->monthlyTotals($enrollments, 'enrolled_at', $firstMonth, 'COUNT(DISTINCT user_id)'),
             'course' => $this->monthlyTotals($courses, 'created_at', $firstMonth),
             'alert' => $this->monthlyTotals($reports, 'created_at', $firstMonth),
         ];

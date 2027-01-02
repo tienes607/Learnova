@@ -8,6 +8,7 @@ use App\Filament\Widgets\AlertsWidget;
 use App\Filament\Widgets\CategoryDistributionWidget;
 use App\Filament\Widgets\RecentOrdersWidget;
 use App\Filament\Widgets\RevenueChartWidget;
+use App\Filament\Widgets\TodayTasksWidget;
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Course;
@@ -67,8 +68,8 @@ test('dashboard KPI cards and chart headings link to their reports', function ()
 
     foreach ([
         'Tổng tiền thanh toán xác minh' => '/admin/reports/revenue',
-        'Học viên mới ghi danh' => '/admin/enrollments',
-        'Khóa học đang hoạt động' => '/admin/reports/courses',
+        'Học viên ghi danh' => '/admin/enrollments',
+        'Khóa học đang mở bán' => '/admin/reports/courses',
         'Cảnh báo cần xử lý gấp' => '/admin/review-reports?tab=pending',
         'Thống kê Doanh thu' => '/admin/reports/revenue',
         'Thống kê Lượt Ghi danh' => '/admin/enrollments',
@@ -169,6 +170,7 @@ test('admin dashboard registers the correct widgets', function () {
     $widgets = array_map(fn (string|WidgetConfiguration $widget): string => $widget instanceof WidgetConfiguration ? $widget->widget : $widget, $page->getWidgets());
 
     expect($widgets)->toContain(AdminKpiOverview::class)
+        ->toContain(TodayTasksWidget::class)
         ->toContain(RecentOrdersWidget::class)
         ->toContain(AlertsWidget::class)
         ->toContain(CategoryDistributionWidget::class)
@@ -474,6 +476,28 @@ test('dashboard export links carry the current filters and update when cleared',
         ->assertDontSee(route('filament.admin.dashboard.report', ['format' => 'xlsx'] + $filters));
 });
 
+test('the dashboard separates learners and enrollments and only counts available courses as open', function (): void {
+    $learner = User::factory()->create();
+    $category = Category::factory()->create();
+    Course::factory()->for($category)->create(['status' => 'draft']);
+    foreach ([1, 2] as $number) {
+        $course = dashboardPublishedCourse(100000, $category);
+        Enrollment::query()->forceCreate(['course_id' => $course->id, 'user_id' => $learner->id, 'enrolled_at' => now()]);
+    }
+    $filters = ['categoryId' => $category->id, 'period' => 'all_time'];
+    expect(app(AdminDashboardMetrics::class)->summary($filters))->toMatchArray([
+        'enrolledStudents' => 1, 'newEnrollments' => 2, 'courses' => 3, 'publishedCourses' => 2,
+    ]);
+    Livewire::actingAs(User::factory()->admin()->create())->test(AdminKpiOverview::class, ['pageFilters' => $filters])
+        ->assertSeeText('2 lượt ghi danh')->assertSeeText('3 khóa học');
+});
+
+test('today tasks link to the work queues and flag a missing scheduler run', function (): void {
+    Livewire::actingAs(User::factory()->admin()->create())->withoutLazyLoading()->test(TodayTasksWidget::class)
+        ->assertSeeText(['Việc cần xử lý hôm nay', 'Giao dịch trùng', 'Lệnh chi cần xử lý', 'Chờ quá 24 giờ', 'Đối soát tự động'])
+        ->assertSee('group=duplicate')->assertSee('queue=failures');
+});
+
 test('the all time dashboard and its export include enrollments before this month', function (): void {
     $this->travelTo(now()->parse('2030-01-03 12:00:00'));
     modelFixture('Enrollment');
@@ -763,7 +787,7 @@ test('kpi overview respects page filters for date range, order status, and categ
         ->and($stats[0]->getChart())->toBe($expectedRevenue)
         ->and($stats[1]->getChart())->toBe($expectedEnrollments)
         ->and($stats[1]->getValue())->toBe('1')
-        ->and($stats[2]->getValue())->toBe('1');
+        ->and($stats[2]->getValue())->toBe('0');
 });
 
 test('all four dashboard trends load in four monthly aggregate queries', function (): void {

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\DecisionNotification;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,6 +33,15 @@ class ReviewReport extends Model
         $this->resolution = trim($resolution);
         $this->save();
         $this->recordStatusChange();
+        $reporter = $this->reporter;
+        if ($reporter && ! $reporter->trashed()) {
+            $result = match (true) {
+                $status === 'resolved' => 'Đánh giá đã được gỡ.',
+                $this->review()->whereNotNull('deleted_at')->exists() => 'Đánh giá đã được tác giả xóa.',
+                default => 'Đánh giá được giữ lại.',
+            };
+            (new DecisionNotification('Kết quả báo cáo đánh giá', "Báo cáo #{$this->id} đã được xử lý. ".$result))->deliver($reporter);
+        }
     }
 
     public function recordStatusChange(): void
@@ -44,6 +54,7 @@ class ReviewReport extends Model
             'action' => $action,
             'idempotency_key' => $action.'.'.$this->getKey(),
             'review_id' => $this->review_id,
+            'reason' => $submitted ? $this->reason : $this->resolution,
             'from_status' => $submitted ? null : 'pending',
             'to_status' => $this->status,
             'occurred_at' => $submitted ? $this->created_at : $this->resolved_at,

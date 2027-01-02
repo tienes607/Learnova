@@ -129,6 +129,11 @@
                 {{-- Khu vực tài khoản --}}
                 <div class="hidden items-center gap-3 md:flex">
                     @if ($resolvedUser !== null)
+                        <a href="{{ route('notifications.index') }}" aria-label="Thông báo" title="Thông báo"
+                            class="inline-flex size-11 items-center justify-center rounded-xl hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand">
+                            <img src="{{ asset('learnova-notification-icon.svg') }}" alt="" class="h-4 w-auto">
+                        </a>
+
                         <a
                             href="{{ route('profile.edit') }}"
                             title="{{ $displayName }}"
@@ -233,6 +238,10 @@
                             </a>
                         @endif
 
+                        <a href="{{ route('notifications.index') }}"
+                            class="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium {{ $activeNav === 'notifications' ? 'bg-tint font-semibold text-brand' : 'text-ink hover:bg-canvas' }}">
+                            Thông báo
+                        </a>
                         <a
                             href="{{ route('profile.edit') }}"
                             @if ($activeNav === 'profile') aria-current="page" @endif

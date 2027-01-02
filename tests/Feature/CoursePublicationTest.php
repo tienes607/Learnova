@@ -195,6 +195,28 @@ test('submitting a ready course creates immutable CourseRevision, pending Course
         ->assertSee('v1');
 });
 
+test('an unchanged rejected course cannot be resubmitted even after a version bump', function (): void {
+    Notification::fake();
+    $course = createSubmittableDraftCourse()['course'];
+    $submit = route('instructor.courses.submit', $course);
+    $message = 'Vui lòng cập nhật nội dung khóa học trước khi gửi duyệt lại.';
+
+    $this->actingAs($course->instructor)->post($submit, ['content_version' => 3])->assertSessionHasNoErrors();
+    app(CourseGovernance::class)->reject(User::factory()->admin()->create(), $course->fresh(), 'Bổ sung bài tập.');
+    $course->increment('content_version');
+
+    $this->get(route('instructor.courses.publication', $course))
+        ->assertOk()
+        ->assertViewHas('publication', fn (array $data): bool => ! $data['can_submit'])
+        ->assertSeeText($message);
+    $this->post($submit, ['content_version' => 4])
+        ->assertSessionHasErrors(['publication' => $message]);
+
+    expect($course->submissions()->sole()->status)->toBe('rejected')
+        ->and($course->revisions()->count())->toBe(1)
+        ->and(AuditLog::query()->where('course_id', $course->id)->where('action', 'course.submitted')->count())->toBe(1);
+});
+
 test('full lifecycle: instructor submits, admin rejects with reason, instructor resubmits v2, admin approves to published', function (): void {
     Notification::fake();
 
@@ -209,18 +231,22 @@ test('full lifecycle: instructor submits, admin rejects with reason, instructor 
         ->assertRedirect(route('instructor.courses.publication', $course));
 
     // 2. Admin rejects v1 with reason
-    $governance->reject($admin, $course->fresh(), 'Video bài 1 chưa có âm thanh rõ ràng.');
+    $governance->reject($admin, $course->fresh(), 'Bổ sung bài tập cho bài 2.');
 
     $this->actingAs($course->instructor)
         ->get(route('instructor.courses.publication', $course->fresh()))
         ->assertOk()
         ->assertSee('Bị từ chối')
-        ->assertSee('Video bài 1 chưa có âm thanh rõ ràng.')
+        ->assertSee('Bổ sung bài tập cho bài 2.')
         ->assertSee('Gửi duyệt lại');
 
     // 3. Instructor resubmits -> creates NEW revision v2 (respects uq_course_submissions_1)
+    $fx['textLesson']->forceFill(['content' => 'Bài tập thực hành cài đặt Docker trên máy cá nhân.'])->saveOrFail();
+    $course->increment('content_version');
+    $this->get(route('instructor.courses.publication', $course))
+        ->assertViewHas('publication', fn (array $data): bool => $data['can_submit']);
     $this->actingAs($course->instructor)
-        ->post(route('instructor.courses.submit', $course->fresh()), ['content_version' => 3])
+        ->post(route('instructor.courses.submit', $course->fresh()), ['content_version' => 4])
         ->assertRedirect(route('instructor.courses.publication', $course));
 
     $revisions = CourseRevision::query()->where('course_id', $course->id)->orderBy('version_no')->get();

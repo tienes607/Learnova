@@ -23,10 +23,10 @@ class Review extends Model
         throw new LogicException('Review deletion requires the approved moderation lifecycle.');
     }
 
-    public function removeForViolation(User $admin): void
+    public function removeForViolation(User $admin, string $reason = 'Vi phạm quy định đánh giá'): void
     {
         Gate::forUser($admin)->authorize('delete', $this);
-        $this->removeAndCloseReports($admin, 'resolved', 'Tự động đóng vì quản trị viên đã gỡ đánh giá.');
+        $this->removeAndCloseReports($admin, 'resolved', 'Tự động đóng vì quản trị viên đã gỡ đánh giá.', $reason);
     }
 
     public function removeByAuthor(User $author): void
@@ -35,9 +35,13 @@ class Review extends Model
         $this->removeAndCloseReports($author, 'dismissed', 'Tự động đóng vì tác giả đã xóa đánh giá.');
     }
 
-    private function removeAndCloseReports(User $actor, string $status, string $resolution): void
+    private function removeAndCloseReports(User $actor, string $status, string $resolution, ?string $reason = null): void
     {
-        DB::transaction(function () use ($actor, $status, $resolution): void {
+        DB::transaction(function () use ($actor, $status, $resolution, $reason): void {
+            $current = static::query()->lockForUpdate()->find($this->id);
+            if (! $current) {
+                return;
+            }
             $removedAt = now();
             $removed = static::query()->whereKey($this->getKey())->update([
                 'status' => 'deleted',
@@ -48,8 +52,17 @@ class Review extends Model
                 return;
             }
 
+            $current->auditLogs()->forceCreate([
+                'action' => $reason !== null ? 'review.removed' : 'review.deleted_by_author',
+                'actor_id' => $actor->id, 'reason' => $reason ?? $resolution,
+                'idempotency_key' => 'review-remove-'.$current->id,
+                'from_status' => $current->status, 'to_status' => 'deleted',
+                'before_data' => $current->only(['status', 'deleted_at']),
+                'after_data' => ['status' => 'deleted', 'deleted_at' => $removedAt],
+                'occurred_at' => $removedAt,
+            ]);
             $pending = $this->reports()->where('status', 'pending')
-                ->select(['id', 'review_id'])->lockForUpdate()->lazyById();
+                ->select(['id', 'review_id', 'user_id'])->with('reporter')->lockForUpdate()->lazyById();
             foreach ($pending as $report) {
                 $report->close($actor, $status, $resolution, $removedAt);
             }

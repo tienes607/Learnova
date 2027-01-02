@@ -168,6 +168,8 @@ class UsersTable
                         ->label('Xóa đã chọn')
                         ->modalHeading('Xóa các học viên đã chọn')
                         ->modalDescription('Chỉ những học viên không có ràng buộc dữ liệu mới có thể xóa.')
+                        ->modalSubmitActionLabel('Xác nhận xóa')
+                        ->schema([UserAccountActions::studentDeletionConfirmation()])
                         ->before(function (Collection $records, DeleteBulkAction $action): void {
                             $governance = app(UserAccountGovernance::class);
                             $hasConstraints = $records->contains(

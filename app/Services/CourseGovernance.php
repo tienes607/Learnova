@@ -224,12 +224,21 @@ class CourseGovernance
         return $submission;
     }
 
+    private function assertSellingInstructor(Course $course): void
+    {
+        if (! $course->isFree() && ! User::query()->whereKey($course->instructor_id)
+            ->where('role', User::ROLE_INSTRUCTOR)->sharedLock()->first(['id'])) {
+            throw new InvalidArgumentException('Chủ khóa học phải là giảng viên để bán khóa trả phí.');
+        }
+    }
+
     private function publishApprovedRevision(User $actor, Course $course, CourseSubmission $submission): void
     {
         if ($course->blocked_at !== null) {
             throw new InvalidArgumentException('Không thể xuất bản khóa học đang bị khóa.');
         }
 
+        $this->assertSellingInstructor($course);
         $this->validator->assertPublishablePricing($course);
         $fromStatus = $course->status;
         $course->forceFill([
@@ -361,6 +370,13 @@ class CourseGovernance
                 return $draft;
             }
 
+            if ($edited->status === 'published' && ! $edited->isFree()) {
+                try {
+                    $this->assertSellingInstructor($edited);
+                } catch (InvalidArgumentException $exception) {
+                    throw ValidationException::withMessages(['data.price' => $exception->getMessage()]);
+                }
+            }
             $this->validator->validateLivePriceChange($edited, 'data.');
             $draft->fill($changes);
             $draft->content_version++;
@@ -408,7 +424,7 @@ class CourseGovernance
     }
 
     /** @param array<string, mixed> $snapshot */
-    private function createRevision(User $actor, Course $course, array $snapshot, bool $forSubmission = true): CourseRevision
+    public function snapshotHash(Course $course, array $snapshot): string
     {
         $envelope = [
             'title' => $course->title,
@@ -418,11 +434,16 @@ class CourseGovernance
             'content_snapshot' => $snapshot,
         ];
 
-        $snapshotHash = hash(
+        return hash(
             'sha256',
             json_encode($this->canonicalize($envelope), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
         );
+    }
 
+    /** @param array<string, mixed> $snapshot */
+    private function createRevision(User $actor, Course $course, array $snapshot, bool $forSubmission = true): CourseRevision
+    {
+        $snapshotHash = $this->snapshotHash($course, $snapshot);
         $previous = $course->revisions()->latest('version_no')->first(['version_no', 'snapshot_hash']);
         if ($forSubmission && $previous?->snapshot_hash === $snapshotHash) {
             throw new InvalidArgumentException('Vui lòng cập nhật nội dung khóa học trước khi gửi duyệt lại.');

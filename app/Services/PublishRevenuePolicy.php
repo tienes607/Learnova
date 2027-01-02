@@ -83,6 +83,14 @@ class PublishRevenuePolicy
                 'approved_at' => $approvedAt,
             ])->save();
 
+            $policy->auditLogs()->forceCreate([
+                'action' => 'policy.published', 'actor_id' => $approver->id, 'occurred_at' => $approvedAt,
+                'idempotency_key' => 'policy-publish-'.$policy->id,
+                'before_data' => $previousPolicy ? ['version' => $previousPolicy->version, 'effective_to' => null] : null,
+                'after_data' => $policy->only(['version', 'fee_rule', 'instructor_rate', 'gateway_fee_rate',
+                    'waiting_period_days', 'effective_from', 'effective_to']),
+            ]);
+
             return $policy;
         };
 

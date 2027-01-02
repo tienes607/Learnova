@@ -7,7 +7,6 @@ use App\Filament\Resources\Revenue\Pages\ViewPayout;
 use App\Filament\Resources\Revenue\Tables\PayoutsTable;
 use App\Models\Payout;
 use App\Services\AdminDashboardNavigationMetrics;
-use App\Services\InstructorRevenueSummary;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -35,9 +34,7 @@ class PayoutResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        return app(AdminDashboardNavigationMetrics::class)->navigationBadge(
-            auth()->id(), 'payout', app(InstructorRevenueSummary::class)->environment(),
-        );
+        return app(AdminDashboardNavigationMetrics::class)->navigationBadge(auth()->id(), 'payout');
     }
 
     public static function getNavigationBadgeColor(): ?string

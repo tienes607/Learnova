@@ -7,11 +7,13 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\PaymentNotification;
 use App\Models\User;
+use App\Notifications\DecisionNotification;
 use App\Services\InstructorRevenueSummary;
 use App\Services\PublishRevenuePolicy;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
 require_once __DIR__.'/../Support/VnpayPurchase.php';
@@ -235,7 +237,26 @@ test('the browser return renders stored status regardless of the query parameter
         ->and($order->fresh()->status)->toBe('pending');
 });
 
+test('the buyer can poll stored status and see a verified failure reason before retrying', function (): void {
+    $order = vnpayOrder();
+    $status = route('orders.payment.show', $order->order_number);
+    $this->actingAs(User::factory()->create())->getJson($status)->assertNotFound();
+    $this->actingAs($order->buyer)->post(route('orders.payment.vnpay', $order->order_number))->assertStatus(303);
+    $payment = $order->payments()->sole();
+    $this->get($status.'?vnp_ResponseCode=51')->assertSee('data-seconds="3600"', false)
+        ->assertSee('data-watch="1"', false)->assertDontSee('Số dư chưa đủ');
+    $this->getJson($status)->assertExactJson(['order' => 'pending', 'payment' => 'Đang xử lý thanh toán.']);
+    $this->getJson(route('payments.vnpay.ipn', vnpayIpn($payment, ['vnp_ResponseCode' => '51', 'vnp_TransactionStatus' => '02'])))
+        ->assertJsonPath('RspCode', '00');
+    $this->getJson($status)->assertExactJson(['order' => 'pending', 'payment' => 'Thanh toán thất bại.']);
+    $this->get($status)->assertSee('Số dư chưa đủ')->assertSee('Thử lại với VNPAY')->assertSee('data-watch="0"', false);
+    $this->travel(60)->minutes();
+    $this->get($status)->assertDontSee('data-seconds=')->assertDontSee('Thử lại với VNPAY');
+    expect($order->payments()->count())->toBe(1);
+});
+
 test('a valid IPN pays the order and grants access and revenue only once', function (): void {
+    Notification::fake();
     $wallet = DemoWallet::findOrFail(DemoWallet::PLATFORM);
     $openingBalance = (int) $wallet->balance();
     $order = vnpayOrder();
@@ -259,6 +280,8 @@ test('a valid IPN pays the order and grants access and revenue only once', funct
         'provider_transaction_id' => (string) $payload['vnp_TransactionNo'],
         'verification_source' => 'ipn',
     ]);
+    expect($payment->auditLogs()->where('action', 'enrollment.paid_granted')->count())->toBe(1)
+        ->and($payment->auditLogs()->where('action', 'payment.settled')->count())->toBe(1);
     $this->assertDatabaseHas('enrollment_grants', [
         'payment_id' => $payment->id, 'source' => 'paid', 'granted_revision_id' => $order->purchased_revision_id,
     ]);
@@ -272,6 +295,7 @@ test('a valid IPN pays the order and grants access and revenue only once', funct
     ]);
     expect($payment->notifications()->where('processing_status', 'applied')->count())->toBe(3);
     expect((int) $wallet->balance())->toBe($openingBalance + 499005);
+    Notification::assertSentToTimes($order->buyer, DecisionNotification::class, 1);
 
     $this->actingAs($order->buyer)->get(route('orders.payment.show', ['order' => $order->order_number]))
         ->assertSee('Thanh toán thành công.')

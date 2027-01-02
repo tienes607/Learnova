@@ -20,6 +20,7 @@ use App\Notifications\CourseRejectedNotification;
 use App\Policies\CoursePolicy;
 use App\Services\CourseGovernance;
 use App\Services\CoursePublicationValidator;
+use App\Services\UserAccountGovernance;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -265,6 +266,45 @@ test('admin can preview course curriculum and submission history on view page an
     $this->actingAs($admin)
         ->get('/admin/courses/99999999')
         ->assertRedirect('/admin/courses');
+});
+
+test('reviewers compare submitted revisions and feedback without exposing draft content or private asset paths', function (): void {
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create(['status' => 'draft']);
+    $lesson = ['lesson_id' => '42', 'title' => 'Bài giữ nguyên tiêu đề', 'order_index' => 1];
+    $chapter = ['section_id' => '10', 'title' => 'Tổng quan', 'order_index' => 1];
+    $submit = function (string $title, array $lessons) use ($course, $chapter): CourseSubmission {
+        $revision = CourseRevision::factory()->for($course)->create([
+            'title' => $title, 'content_snapshot' => ['sections' => [[...$chapter, 'lessons' => $lessons]]],
+        ]);
+
+        return $course->submissions()->forceCreate([
+            'revision_id' => $revision->id, 'submitted_by' => $course->instructor_id,
+            'submitted_at' => now(), 'status' => 'pending',
+        ]);
+    };
+    $first = $submit('Phiên bản ban đầu', [$lesson]);
+    Livewire::actingAs($admin)->test(ViewCourse::class, ['record' => $course->id])->assertDontSeeText('So sánh phiên bản');
+    $first->forceFill(['status' => 'approved', 'reviewed_by' => $admin->id, 'reviewed_at' => now()])->saveOrFail();
+    $course->forceFill(['status' => 'published', 'published_revision_id' => $first->revision_id])->saveOrFail();
+    $rejected = $submit('Phiên bản cần sửa', [$lesson, ['lesson_id' => '43', 'title' => 'Bài cũ cần bỏ']]);
+    $rejected->forceFill([
+        'status' => 'rejected', 'reviewed_by' => $admin->id, 'reviewed_at' => now(), 'reason' => 'Cần video minh họa.',
+    ])->saveOrFail();
+    $submit('Phiên bản đang xét', [
+        [...$lesson, 'content' => 'Nội dung cập nhật', 'assets' => [['kind' => 'document', 'object_key' => 'private/lesson.pdf']]],
+        ['lesson_id' => '44', 'title' => 'Bài bổ sung', 'assets' => [['kind' => 'video']]],
+    ]);
+    $course->update(['description' => 'Mô tả nháp sau khi gửi']);
+
+    Livewire::test(ViewCourse::class, ['record' => $course->id])
+        ->assertSeeText(['Bản đã duyệt · v1', 'Lần gửi trước · v2', 'Chờ duyệt · v3', 'Phiên bản ban đầu',
+            'Lý do từ chối lần trước', 'Cần video minh họa.', 'Bài cũ cần bỏ', 'Bài bổ sung',
+            'Đã sửa nội dung, tệp đính kèm', 'Chỉ xem chương và bài học thay đổi'])
+        ->assertDontSee('private/lesson.pdf')->assertDontSeeText('Mô tả nháp sau khi gửi');
+    Livewire::test(ListCourses::class)->mountTableAction('approve', $course)
+        ->assertMountedActionModalSee(['So sánh phiên bản · v3', 'Cần video minh họa.', 'Bài cũ cần bỏ'])
+        ->assertMountedActionModalDontSee('private/lesson.pdf');
 });
 
 test('admin can edit course metadata and validation rejects invalid pricing', function () {
@@ -670,6 +710,19 @@ test('publication accepts free courses and supported effective VNPAY prices', fu
 
     expect($course->fresh()->status)->toBe('published');
 })->with([[0, null], [5000, null], [1000000001, 1000000000]]);
+
+test('an unpublished paid course cannot be sold again after the owner leaves the instructor role', function (): void {
+    Notification::fake();
+    $admin = User::factory()->admin()->create();
+    $course = Course::factory()->create(['price' => 50000, 'sale_price' => null]);
+    Lesson::factory()->for(Section::factory()->for($course))->create();
+    $service = app(CourseGovernance::class);
+    $service->approve($admin, $course, $service->submit($course->instructor, $course, 1));
+    $hidden = $service->unpublish($admin, $course);
+    app(UserAccountGovernance::class)->changeRole($admin, $course->instructor, 'student');
+    expect(fn () => $service->publish($admin, $hidden))->toThrow(InvalidArgumentException::class, 'giảng viên');
+    expect($course->fresh()->status)->toBe('unpublished');
+});
 
 test('an unsupported effective price blocks submission approval and republication', function (int $price, ?int $sale): void {
     Notification::fake();
