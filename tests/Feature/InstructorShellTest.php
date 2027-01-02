@@ -96,3 +96,13 @@ it('escapes untrusted user names and headings in the instructor shell', function
         ->not->toContain('<script>alert(1)</script>')
         ->not->toContain('<img src=x onerror=alert(1)>');
 });
+
+it('keeps only the current page of the header breadcrumbs on small screens', function () {
+    $items = [['label' => 'Không gian giảng viên'], ['label' => 'Tài khoản']];
+
+    expect(Blade::render('<x-navigation.breadcrumbs :items="$items" compact />', ['items' => $items]))
+        ->toMatch('/<li class="hidden shrink-0 sm:block">\s*<span[^>]*>\s*Không gian giảng viên/u')
+        ->toMatch('/<li class="min-w-0">\s*<span\s+aria-current="page"[^>]*>\s*Tài khoản/u')
+        ->and(Blade::render('<x-navigation.breadcrumbs :items="$items" />', ['items' => $items]))
+        ->not->toContain('sm:block');
+});

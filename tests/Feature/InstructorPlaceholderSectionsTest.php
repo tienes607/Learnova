@@ -11,19 +11,18 @@ beforeEach(function (): void {
     config(['course-basic.enabled' => true]);
 });
 
-test('active instructor can open every unimplemented sidebar section and sees an empty placeholder', function (string $routeName, string $heading): void {
+test('active instructor can open the account settings section from the sidebar', function (): void {
     $instructor = User::factory()->instructor()->create();
 
     $this->actingAs($instructor)
-        ->get(route($routeName))
+        ->get(route('instructor.profile.edit'))
         ->assertOk()
-        ->assertSee($heading)
-        ->assertSee('Chưa có nội dung');
-})->with([
-    'profile' => ['instructor.profile.edit', 'Cài đặt tài khoản'],
-]);
+        ->assertSee('Cài đặt tài khoản')
+        ->assertSee('Kinh nghiệm')
+        ->assertDontSee('Chưa có nội dung');
+});
 
-test('placeholder instructor sections enforce rollout flag authentication and instructor access', function (): void {
+test('instructor account settings enforce rollout flag authentication and instructor access', function (): void {
     config(['course-basic.enabled' => false]);
     $this->get(route('instructor.profile.edit'))->assertServiceUnavailable();
 

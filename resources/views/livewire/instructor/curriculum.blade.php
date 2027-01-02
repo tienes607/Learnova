@@ -151,7 +151,7 @@
                 >
                     {{-- Header chương --}}
                     <div class="flex flex-wrap items-center justify-between gap-3">
-                        <div class="flex min-w-0 flex-1 items-center gap-3">
+                        <div class="flex w-full min-w-0 items-center gap-3 sm:w-auto sm:flex-1">
                             <span
                                 class="inline-flex size-8 shrink-0 cursor-grab items-center justify-center rounded-md text-muted hover:bg-canvas active:cursor-grabbing"
                                 title="Kéo để thay đổi thứ tự chương"
@@ -167,7 +167,7 @@
                                 </svg>
                             </span>
 
-                            <h2 class="truncate font-heading text-[17px] leading-[26px] font-bold text-ink" title="{{ $section->title }}">
+                            <h2 class="min-w-0 wrap-anywhere sm:truncate font-heading text-[17px] leading-[26px] font-bold text-ink" title="{{ $section->title }}">
                                 {{ $sectionNumber }}. {{ $section->title }}
                             </h2>
                         </div>
@@ -233,7 +233,7 @@
                                     }
                                 @endphp
                                 <li wire:key="lesson-{{ $lesson->id }}" class="flex flex-wrap items-center justify-between gap-3 py-4">
-                                    <div class="flex min-w-0 flex-1 items-center gap-3">
+                                    <div class="flex w-full min-w-0 items-center gap-3 sm:w-auto sm:flex-1">
                                         <span class="inline-flex size-6 shrink-0 items-center justify-center text-muted/60" aria-hidden="true">
                                             <svg class="size-3.5" viewBox="0 0 16 16" fill="currentColor">
                                                 <circle cx="5.5" cy="3.5" r="1.2" />
@@ -259,7 +259,7 @@
                                         </span>
 
                                         <div class="min-w-0">
-                                            <p class="truncate text-[13px] leading-[22px] font-semibold text-ink">
+                                            <p class="text-[13px] leading-[22px] font-semibold wrap-anywhere text-ink sm:truncate">
                                                 {{ $lesson->title }}
                                             </p>
                                             <p class="text-[11px] leading-[18px] text-muted">

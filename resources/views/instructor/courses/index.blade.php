@@ -240,7 +240,7 @@
     @else
         {{-- Giao diện bảng cho màn hình từ md trở lên --}}
         <section aria-label="Danh sách khóa học" class="mt-6 hidden overflow-hidden rounded-panel border border-line bg-surface md:block">
-            <div class="overflow-x-auto">
+            <div class="relative overflow-x-auto">
                 <table class="w-full min-w-[760px] border-collapse text-left">
                     <thead class="border-b border-line bg-canvas text-xs leading-5 font-semibold tracking-wide text-muted uppercase">
                         <tr>

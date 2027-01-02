@@ -28,11 +28,11 @@
 
 @extends('layouts.instructor', [
     'title' => 'Kiểm tra & xuất bản',
-    'heading' => 'Kiểm tra & xuất bản',
+    'heading' => null,
     'activeNav' => 'courses',
     'breadcrumbs' => [
         ['label' => 'Không gian giảng viên'],
-        ['label' => 'Khóa học của tôi', 'href' => route('instructor.courses.index')],
+        ['label' => 'Khóa học của tôi', 'route' => 'instructor.courses.index'],
         ['label' => 'Kiểm tra & xuất bản'],
     ],
 ])

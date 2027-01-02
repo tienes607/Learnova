@@ -296,7 +296,7 @@
 
         {{-- 2. Nội dung chi tiết 4 tab (Tổng quan · Nội dung · Giảng viên · Đánh giá) --}}
         <section class="bg-canvas py-10 lg:py-12">
-            <div class="mx-auto grid w-full max-w-[1280px] items-start gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-12 lg:px-8">
+            <div class="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-start gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-12 lg:px-8">
                 <div data-course-tabs-root>
                     {{-- Thanh 4 tab --}}
                     <div role="tablist" aria-label="Nội dung chi tiết khóa học" class="flex flex-wrap items-center gap-6 border-b border-line">
