@@ -6,12 +6,12 @@ use App\Http\Controllers\Instructor\CourseController;
 use App\Http\Controllers\Instructor\InstructorDashboardController;
 use App\Http\Controllers\Instructor\InstructorReportController;
 use App\Http\Controllers\Instructor\PayoutAccountController;
-use App\Http\Controllers\Instructor\PlaceholderSectionController;
 use App\Http\Controllers\Instructor\RevenueHistoryController;
 use App\Http\Controllers\LessonCompletionController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderPaymentController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PurchaseHistoryController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\ReviewReportController;
@@ -26,6 +26,7 @@ use Illuminate\Support\HtmlString;
 Route::get('/', [CatalogController::class, 'home'])->name('home');
 Route::get('/courses', [CatalogController::class, 'index'])->name('catalog.index');
 Route::get('/courses/{course:slug}/thumbnail', [CatalogController::class, 'thumbnail'])->name('catalog.courses.thumbnail');
+Route::get('/courses/{course:slug}/instructor-avatar', [CatalogController::class, 'instructorAvatar'])->name('catalog.courses.instructor-avatar');
 Route::get('/courses/{course:slug}', [CatalogController::class, 'show'])->withTrashed()->name('catalog.courses.show');
 Route::post('/courses/{course:slug}/orders', [OrderController::class, 'store'])->withTrashed()->name('orders.store');
 Route::post('/courses/{course:slug}/enroll-free', [FreeEnrollmentController::class, 'store'])->withTrashed()->name('courses.enroll-free');
@@ -81,6 +82,13 @@ Route::middleware('auth')->group(function (): void {
         ->name('learning.lessons.complete');
 });
 
+Route::middleware('auth')->controller(ProfileController::class)->group(function (): void {
+    Route::get('/profile', 'edit')->name('profile.edit');
+    Route::put('/profile', 'update')->name('profile.update');
+    Route::put('/profile/password', 'updatePassword')->name('profile.password.update');
+    Route::get('/profile/avatar', 'avatar')->name('profile.avatar');
+});
+
 Route::get('/orders', [PurchaseHistoryController::class, 'index'])
     ->can('viewPurchaseHistory', Order::class)->name('orders.index');
 Route::get('/orders/{order:order_number}/payment', [OrderPaymentController::class, 'show'])
@@ -130,9 +138,7 @@ Route::prefix('instructor')->name('instructor.')
             ->name('payout-account.update');
         Route::post('demo-wallet', [PayoutAccountController::class, 'activateDemoWallet'])
             ->name('demo-wallet.activate');
-        Route::get('profile', PlaceholderSectionController::class)
-            ->defaults('section', 'profile')
-            ->name('profile.edit');
+        Route::get('profile', [ProfileController::class, 'editInstructor'])->name('profile.edit');
     });
 
 if (app()->isLocal()) {

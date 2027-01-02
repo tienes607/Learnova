@@ -1,0 +1,1 @@
+<x-error-page code="403" title="Bạn không có quyền truy cập" :message="in_array($exception->getMessage(), ['', 'Forbidden', 'This action is unauthorized.'], true) ? 'Tài khoản của bạn không được phép xem nội dung này.' : $exception->getMessage()"></x-error-page>

@@ -1,5 +1,6 @@
 @props([
     'items' => [],
+    'compact' => false,
 ])
 
 @php
@@ -15,7 +16,7 @@
 @endphp
 
 <nav aria-label="Đường dẫn" {{ $attributes->class(['min-w-0']) }}>
-    <ol class="flex flex-wrap items-center gap-1.5 text-sm leading-5 text-muted">
+    <ol class="flex items-center gap-1.5 text-sm leading-5 text-muted {{ $compact ? 'min-w-0' : 'flex-wrap' }}">
         @foreach ($normalizedItems as $index => $item)
             @php
                 $isLast = $index === $normalizedItems->count() - 1;
@@ -27,10 +28,10 @@
             @endphp
 
             @if ($index > 0)
-                <li aria-hidden="true" class="select-none text-muted/60">/</li>
+                <li aria-hidden="true" class="select-none text-muted/60 {{ $compact ? 'hidden sm:block' : '' }}">/</li>
             @endif
 
-            <li class="min-w-0">
+            <li class="{{ $compact && ! $isLast ? 'hidden shrink-0 sm:block' : 'min-w-0' }}">
                 @if (! $isLast && filled($href))
                     <a
                         href="{{ $href }}"
@@ -41,7 +42,7 @@
                 @else
                     <span
                         @if ($isLast) aria-current="page" @endif
-                        class="inline-flex min-h-8 items-center truncate px-1 {{ $isLast ? 'font-medium text-ink' : 'text-muted' }}"
+                        class="block truncate px-1 py-1.5 {{ $isLast ? 'font-medium text-ink' : 'text-muted' }}"
                     >
                         {{ $item['label'] }}
                     </span>

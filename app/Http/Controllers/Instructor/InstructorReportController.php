@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Instructor;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ListInstructorStudentsRequest;
 use App\Models\Course;
 use App\Models\User;
 use App\Services\InstructorReportMetrics;
@@ -22,10 +23,13 @@ class InstructorReportController extends Controller
         ]);
     }
 
-    public function students(Request $request): View
+    public function students(ListInstructorStudentsRequest $request): View
     {
+        $filters = $request->filters();
+
         return view('instructor.reports.students', [
-            'report' => $this->metrics->studentStats($this->instructor($request)),
+            'report' => $this->metrics->studentStats($this->instructor($request), $filters),
+            'filters' => $filters,
         ]);
     }
 

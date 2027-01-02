@@ -23,7 +23,7 @@
 @endphp
 
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="learnova">
+<html lang="vi" data-theme="learnova">
     <head>
         @include('partials.head', ['title' => $title, 'learnova' => true])
     </head>
@@ -134,13 +134,15 @@
                             <img src="{{ asset('learnova-notification-icon.svg') }}" alt="" class="h-4 w-auto">
                         </a>
 
-                        <div
-                            class="inline-flex size-10 items-center justify-center rounded-full bg-tint font-heading text-xs font-bold text-brand select-none"
+                        <a
+                            href="{{ route('profile.edit') }}"
                             title="{{ $displayName }}"
                             aria-label="Tài khoản {{ $displayName }}"
+                            @if ($activeNav === 'profile') aria-current="page" @endif
+                            class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         >
-                            {{ $initials }}
-                        </div>
+                            <x-account.avatar :user="$resolvedUser" :initials="$initials" class="size-10 text-xs" />
+                        </a>
 
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
@@ -239,6 +241,13 @@
                         <a href="{{ route('notifications.index') }}"
                             class="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium {{ $activeNav === 'notifications' ? 'bg-tint font-semibold text-brand' : 'text-ink hover:bg-canvas' }}">
                             Thông báo
+                        </a>
+                        <a
+                            href="{{ route('profile.edit') }}"
+                            @if ($activeNav === 'profile') aria-current="page" @endif
+                            class="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium {{ $activeNav === 'profile' ? 'bg-tint font-semibold text-brand' : 'text-ink hover:bg-canvas' }}"
+                        >
+                            Cài đặt tài khoản
                         </a>
 
                         <div class="mt-2 flex items-center justify-between border-t border-line pt-3">

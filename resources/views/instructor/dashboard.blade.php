@@ -53,7 +53,7 @@
         </article>
     </section>
 
-    <div class="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(16rem,1fr)]">
+    <div class="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(16rem,1fr)]">
         <section aria-labelledby="instructor-revenue-heading" class="rounded-panel border border-line bg-surface p-5 sm:p-6">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -63,16 +63,18 @@
                 <a href="{{ route('instructor.revenue.index') }}" class="text-sm font-semibold text-brand hover:underline">Xem chi tiết</a>
             </div>
 
-            <div role="img" aria-label="Biểu đồ doanh thu đủ điều kiện trong 6 tháng gần nhất" class="mt-6 grid grid-cols-6 items-end gap-3 border-b border-line px-1 pb-2 sm:gap-5">
-                @foreach ($metrics['monthly_revenue'] as $month)
-                    <div class="flex min-w-0 flex-col items-center gap-2">
-                        <span class="max-w-full truncate text-[10px] text-muted" title="{{ $month['amount_label'] }}">{{ $month['amount_label'] }}</span>
-                        <div class="flex h-28 w-full items-end justify-center">
-                            <div class="w-full max-w-12 rounded-t-md bg-brand/35" style="height: {{ $month['bar_height'] }}%" aria-hidden="true"></div>
+            <div tabindex="0" role="group" aria-label="Doanh thu theo tháng, cuộn ngang để xem thêm" class="relative mt-6 overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                <div role="img" aria-label="Biểu đồ doanh thu đủ điều kiện trong 6 tháng gần nhất" class="grid min-w-[30rem] grid-cols-6 items-end gap-3 border-b border-line px-1 pb-2 sm:gap-5">
+                    @foreach ($metrics['monthly_revenue'] as $month)
+                        <div class="flex min-w-0 flex-col items-center gap-2">
+                            <span class="max-w-full truncate text-[10px] text-muted" title="{{ $month['amount_label'] }}">{{ $month['amount_label'] }}</span>
+                            <div class="flex h-28 w-full items-end justify-center">
+                                <div class="w-full max-w-12 rounded-t-md bg-brand/35" style="height: {{ $month['bar_height'] }}%" aria-hidden="true"></div>
+                            </div>
+                            <span class="text-[11px] text-muted">{{ $month['label'] }}</span>
                         </div>
-                        <span class="text-[11px] text-muted">{{ $month['label'] }}</span>
-                    </div>
-                @endforeach
+                    @endforeach
+                </div>
             </div>
 
             <div class="mt-5 grid gap-4 sm:grid-cols-2">

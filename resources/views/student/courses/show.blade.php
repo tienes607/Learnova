@@ -296,7 +296,7 @@
 
         {{-- 2. Nội dung chi tiết 4 tab (Tổng quan · Nội dung · Giảng viên · Đánh giá) --}}
         <section class="bg-canvas py-10 lg:py-12">
-            <div class="mx-auto grid w-full max-w-[1280px] items-start gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-12 lg:px-8">
+            <div class="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-start gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-12 lg:px-8">
                 <div data-course-tabs-root>
                     {{-- Thanh 4 tab --}}
                     <div role="tablist" aria-label="Nội dung chi tiết khóa học" class="flex flex-wrap items-center gap-6 border-b border-line">
@@ -452,9 +452,7 @@
                     <div id="panel-instructor" role="tabpanel" aria-labelledby="tab-instructor" data-tab-panel="instructor" class="mt-8 hidden">
                         <article class="rounded-2xl border border-line bg-surface p-6 sm:p-7">
                             <div class="flex flex-wrap items-center gap-4">
-                                <div class="inline-flex size-16 shrink-0 items-center justify-center rounded-full bg-tint font-heading text-xl font-bold text-brand select-none">
-                                    {{ $instructorInitials }}
-                                </div>
+                                <x-account.avatar :src="$instructor['avatar_url']" :initials="$instructorInitials" class="size-16 text-xl" />
                                 <div>
                                     <h2 class="font-heading text-xl font-bold text-ink">{{ $instructor['name'] }}</h2>
                                     <p class="mt-1 text-xs text-muted">

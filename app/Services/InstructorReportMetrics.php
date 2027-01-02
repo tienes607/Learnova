@@ -43,8 +43,11 @@ class InstructorReportMetrics
         return ['summary' => $this->courseList->summary($instructor), 'courses' => $courses];
     }
 
-    /** @return array{summary: array{unique: int, enrollments: int, recent: int}, courses: Collection<int, Course>, students: Collection<int, Enrollment>} */
-    public function studentStats(User $instructor): array
+    /**
+     * @param  array{q: ?string, course_id: ?int}  $filters
+     * @return array{summary: array{unique: int, enrollments: int, recent: int}, courses: Collection<int, Course>, students: LengthAwarePaginator<int, Enrollment>}
+     */
+    public function studentStats(User $instructor, array $filters): array
     {
         $base = $this->activeInstructorEnrollments($instructor);
         $summary = (clone $base)->selectRaw('COUNT(*) as enrollments')
@@ -54,7 +57,14 @@ class InstructorReportMetrics
             ->withCount(['enrollments as learners_count' => fn (Builder $query): Builder => $query->whereHas('grant', fn (Builder $grant): Builder => $grant->whereNull('revoked_at'))])
             ->orderByDesc('learners_count')->orderBy('title')->get(['id', 'title', 'status']);
         $students = (clone $base)->with(['learner:id,name,email', 'course:id,title'])
-            ->latest('enrolled_at')->latest('id')->limit(50)->get();
+            ->when($filters['course_id'], fn (Builder $query, int $courseId): Builder => $query->where('enrollments.course_id', $courseId))
+            ->when($filters['q'], function (Builder $query, string $search): Builder {
+                $pattern = '%'.addcslashes($search, '%_\\').'%';
+
+                return $query->whereHas('learner', fn (Builder $learner): Builder => $learner
+                    ->where(fn (Builder $match): Builder => $match->where('name', 'like', $pattern)->orWhere('email', 'like', $pattern)));
+            })
+            ->latest('enrolled_at')->latest('id')->paginate(20)->withQueryString()->fragment('student-list');
 
         return [
             'summary' => ['unique' => (int) ($summary?->unique_learners ?? 0), 'enrollments' => (int) ($summary?->enrollments ?? 0), 'recent' => (int) ($summary?->recent_enrollments ?? 0)],

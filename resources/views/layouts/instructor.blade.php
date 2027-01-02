@@ -14,7 +14,7 @@
 @endphp
 
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="learnova">
+<html lang="vi" data-theme="learnova">
     <head>
         @include('partials.head', ['title' => $title, 'learnova' => true])
     </head>

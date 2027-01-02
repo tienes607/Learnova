@@ -285,3 +285,17 @@ test('blocked course allows instructor to inspect publication status read-only b
         ->post(route('instructor.courses.submit', $fx['course']), ['content_version' => 3])
         ->assertForbidden();
 });
+
+test('publication and lesson pages show one page heading and linked parent breadcrumbs', function (): void {
+    ['course' => $course, 'textLesson' => $lesson] = createSubmittableDraftCourse();
+    $this->actingAs($course->instructor);
+
+    $publication = $this->get(route('instructor.courses.publication', $course))->assertOk()->getContent();
+    expect(substr_count($publication, '<h1'))->toBe(1)
+        ->and($publication)->toMatch('/<a\s+href="'.preg_quote(route('instructor.courses.index'), '/').'"[^>]*>\s*Khóa học của tôi\s*<\/a>/u');
+
+    $curriculumLink = '/<a\s+href="'.preg_quote(route('instructor.courses.curriculum', $course), '/').'"[^>]*>\s*Nội dung &amp; bài học\s*<\/a>/u';
+    foreach (['edit', 'preview'] as $page) {
+        expect($this->get(route("instructor.courses.lessons.{$page}", [$course, $lesson]))->assertOk()->getContent())->toMatch($curriculumLink);
+    }
+});

@@ -3,6 +3,7 @@
 use App\Models\Course;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\DB;
 
 require_once __DIR__.'/../Support/ModelFixture.php';
@@ -92,4 +93,59 @@ test('report pages enforce active instructor access', function (): void {
     ] as $url) {
         $this->actingAs($student)->get($url)->assertForbidden();
     }
+});
+
+test('student list can be searched by name or email and filtered by owned course', function (): void {
+    $models = modelFixture('EnrollmentGrant')['models'];
+    $learner = $models['User'];
+    $learner->forceFill(['name' => 'Trần_Bảo Ngọc'])->save();
+    $emptyCourse = Course::factory()->create(['instructor_id' => $models['Instructor']->id]);
+    $this->actingAs($models['Instructor']);
+
+    foreach ([['q' => 'Bảo'], ['q' => $learner->email], ['q' => 'n_B'], ['course_id' => $models['Course']->id]] as $filters) {
+        $this->get(route('instructor.students.index', $filters))->assertOk()->assertSee($learner->email.'</td>', false);
+    }
+
+    foreach ([['q' => 'a_o'], ['q' => '%%'], ['course_id' => $emptyCourse->id]] as $filters) {
+        $this->get(route('instructor.students.index', $filters))->assertOk()
+            ->assertDontSee($learner->email.'</td>', false)
+            ->assertSee('Không tìm thấy học viên phù hợp.');
+    }
+});
+
+test('student list rejects a course owned by another instructor', function (): void {
+    $instructor = User::factory()->instructor()->create();
+    $foreignCourse = Course::factory()->create();
+
+    $this->actingAs($instructor)->get(route('instructor.students.index', ['course_id' => $foreignCourse->id]))
+        ->assertRedirectToRoute('instructor.students.index')
+        ->assertSessionHasErrors(['course_id' => 'Khóa học lọc không tồn tại.']);
+});
+
+test('student list pages through every enrollment and keeps the filters', function (): void {
+    Paginator::useTailwind();
+    $models = modelFixture('EnrollmentGrant')['models'];
+    $now = now();
+    foreach (range(1, 20) as $number) {
+        $learner = User::factory()->create(['email' => "paged-{$number}@example.test"]);
+        $enrollmentId = DB::table('enrollments')->insertGetId([
+            'user_id' => $learner->id, 'course_id' => $models['Course']->id, 'enrolled_at' => $now->addMinutes($number),
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('enrollment_grants')->insert([
+            'enrollment_id' => $enrollmentId, 'granted_revision_id' => $models['EnrollmentGrant']->granted_revision_id,
+            'source' => 'free', 'source_key' => "paged-{$number}",
+            'granted_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+    }
+    $filters = ['course_id' => $models['Course']->id];
+
+    $this->actingAs($models['Instructor'])->get(route('instructor.students.index', $filters))
+        ->assertOk()
+        ->assertSee('paged-20@example.test')
+        ->assertSee('Tiếp')
+        ->assertSee('course_id='.$models['Course']->id.'&amp;page=2', false)
+        ->assertDontSee($models['User']->email);
+
+    $this->get(route('instructor.students.index', [...$filters, 'page' => 2]))->assertOk()->assertSee($models['User']->email);
 });

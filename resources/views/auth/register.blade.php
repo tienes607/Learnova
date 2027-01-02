@@ -31,6 +31,30 @@
             @csrf
 
             <div>
+                <label for="name" class="block text-sm font-semibold text-ink">
+                    Họ và tên
+                </label>
+                <input
+                    id="name"
+                    name="name"
+                    value="{{ is_string(old('name')) ? old('name') : '' }}"
+                    maxlength="255"
+                    autofocus
+                    autocomplete="name"
+                    placeholder="Nguyễn Minh Anh"
+                    aria-describedby="name-hint"
+                    @class([
+                        'learnova-control mt-2',
+                        'border-danger focus:border-danger' => $errors->has('name'),
+                    ])
+                />
+                <p id="name-hint" class="mt-1.5 text-xs text-muted">Nếu để trống, tên sẽ lấy theo phần đầu của email.</p>
+                @error('name')
+                    <p class="mt-1.5 text-sm text-danger">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
                 <label for="email" class="block text-sm font-semibold text-ink">
                     Email
                 </label>
@@ -40,7 +64,6 @@
                     type="email"
                     value="{{ is_string(old('email')) ? old('email') : '' }}"
                     required
-                    autofocus
                     autocomplete="email"
                     placeholder="minhanh@learnova.vn"
                     @class([

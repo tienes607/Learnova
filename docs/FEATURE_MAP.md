@@ -65,6 +65,7 @@ Số mục trỏ tới [nghiệp vụ MVP](NGHIEP_VU_LEARNOVA_MVP.md). Kiểm tr
 | Đăng nhập | §5 | [routes/auth.php](../routes/auth.php) | [AuthenticationTest](../tests/Feature/Auth/AuthenticationTest.php) |
 | Đăng ký | §5 | [RegisterController](../app/Http/Controllers/Auth/RegisterController.php) | [RegistrationTest](../tests/Feature/Auth/RegistrationTest.php) |
 | Quên và đặt lại mật khẩu | §5 | [ForgotPasswordController](../app/Http/Controllers/Auth/ForgotPasswordController.php), [ResetPasswordController](../app/Http/Controllers/Auth/ResetPasswordController.php) | [PasswordResetTest](../tests/Feature/Auth/PasswordResetTest.php) |
+| Hồ sơ cá nhân và đổi mật khẩu | §5 | [ProfileController](../app/Http/Controllers/ProfileController.php), [ManageOwnAccount](../app/Services/ManageOwnAccount.php) | [ProfileControllerTest](../tests/Feature/ProfileControllerTest.php) |
 | Quyền theo vai trò | §5 | [User](../app/Models/User.php) | [RolePermissionsTest](../tests/Feature/RolePermissionsTest.php) |
 | Tìm khóa học công khai | §6 | [CatalogController](../app/Http/Controllers/Student/CatalogController.php) | [StudentCatalogTest](../tests/Feature/StudentCatalogTest.php) |
 | Danh sách khóa học của giảng viên | §7 | [CourseController](../app/Http/Controllers/Instructor/CourseController.php) | [InstructorCourseListTest](../tests/Feature/InstructorCourseListTest.php) |

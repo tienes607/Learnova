@@ -38,7 +38,7 @@
             </svg>
         </button>
 
-        <x-navigation.breadcrumbs :items="$breadcrumbs" />
+        <x-navigation.breadcrumbs :items="$breadcrumbs" compact />
     </div>
 
     <div class="flex shrink-0 items-center gap-3">
@@ -62,12 +62,13 @@
             />
         </a>
 
-        <div
-            class="inline-flex size-10 items-center justify-center rounded-full bg-tint font-heading text-sm font-semibold text-brand select-none"
+        <a
+            href="{{ route('instructor.profile.edit') }}"
             title="{{ $displayName }}"
             aria-label="Tài khoản {{ $displayName }}"
+            class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
-            {{ $initials }}
-        </div>
+            <x-account.avatar :user="$resolvedUser" :initials="$initials" class="size-10 text-sm" />
+        </a>
     </div>
 </header>

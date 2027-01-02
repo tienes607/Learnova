@@ -4,7 +4,7 @@
     'activeNav' => 'courses',
     'breadcrumbs' => [
         ['label' => 'Không gian giảng viên'],
-        ['label' => 'Nội dung & bài học', 'href' => route('instructor.courses.curriculum', $course)],
+        ['label' => 'Nội dung & bài học', 'url' => route('instructor.courses.curriculum', $course)],
         ['label' => $lesson !== null ? 'Chỉnh sửa bài học' : 'Thêm bài học mới'],
     ],
 ])

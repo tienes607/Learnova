@@ -54,6 +54,8 @@ class RegisterRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'name.string' => 'Họ và tên không hợp lệ.',
+            'name.max' => 'Họ và tên không được vượt quá 255 ký tự.',
             'email.required' => 'Vui lòng nhập địa chỉ email.',
             'email.email' => 'Địa chỉ email không đúng định dạng.',
             'email.max' => 'Địa chỉ email không được vượt quá 255 ký tự.',
